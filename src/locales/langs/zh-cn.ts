@@ -1,6 +1,6 @@
 const local: App.I18n.Schema = {
   system: {
-    title: 'RuoYi Plus Soybean',
+    title: '天枢大数据治理平台',
     updateTitle: '系统版本更新通知',
     updateContent: '检测到系统有新版本发布，是否立即刷新页面？',
     updateConfirm: '立即刷新',
@@ -405,8 +405,8 @@ const local: App.I18n.Schema = {
   page: {
     login: {
       common: {
-        title: '现代化的企业级多租户管理系统',
-        subTitle: '为开发者提供了完整的企业管理解决方案',
+        title: '天枢大数据治理平台',
+        subTitle: '全链路数据汇聚 · 标准治理 · 资产目录 · 安全管控一体化平台',
         loginOrRegister: '登录 / 注册',
         register: '注册',
         userNamePlaceholder: '请输入用户名',
@@ -419,7 +419,7 @@ const local: App.I18n.Schema = {
         back: '返回',
         validateSuccess: '验证成功',
         loginSuccess: '登录成功',
-        welcomeBack: '欢迎回来，{userName} ！'
+        welcomeBack: '欢迎回到天枢大数据治理平台，{userName}！'
       },
       pwdLogin: {
         title: '密码登录',
@@ -455,8 +455,8 @@ const local: App.I18n.Schema = {
     home: {
       branchDesc:
         '为了方便大家开发和更新合并，我们对main分支的代码进行了精简，只保留了首页菜单，其余内容已移至example分支进行维护。预览地址显示的内容即为example分支的内容。',
-      greeting: '早安，{userName}, 今天又是充满活力的一天!',
-      weatherDesc: '今日多云转晴，20℃ - 25℃!',
+      greeting: '欢迎回来，{userName}！',
+      weatherDesc: '天枢大数据治理工作台运行正常，数据源接入、质量核查与资产目录服务已就绪。',
       projectCount: '项目数',
       todo: '待办',
       message: '消息',
@@ -763,7 +763,7 @@ const local: App.I18n.Schema = {
         emptyMenu: '暂无菜单',
         menuDetail: '菜单详情',
         cascadeDeleteContent: '级联删除菜单将删除所选中的菜单，是否继续？',
-        iconifyTip: 'iconify 地址：https://icones.js.org',
+        iconifyTip: '支持内置图标集名称（如 carbon:dashboard）',
         isFrameTip: '选择是外链则路由地址需要以`http(s)://`开头',
         isCacheTip: '选择是则会被`keep-alive`缓存，需要匹配组件的`name`和地址保持一致',
         visibleTip: '选择隐藏则路由将不会出现在侧边栏，但仍然可以访问',
@@ -1216,7 +1216,7 @@ const local: App.I18n.Schema = {
     },
     about: {
       title: '关于',
-      introduction: `RuoYi-Plus-Soybean 是一个现代化的企业级多租户管理系统，它结合了 RuoYi-Vue-Plus 的强大后端功能和 Soybean Admin 的现代化前端特性，为开发者提供了完整的企业管理解决方案。`,
+      introduction: `TianShu-Web 是一个现代化的企业级多租户管理系统，它结合了 TianShu 的强大后端功能和 Soybean Admin 的现代化前端特性，为开发者提供了完整的企业管理解决方案。`,
       projectInfo: {
         title: '项目信息',
         version: '版本',

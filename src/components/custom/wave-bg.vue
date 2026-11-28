@@ -1,4 +1,3 @@
-<!-- Copyright By https://github.com/Daymychen/art-design-pro/blob/main/src/components/core/views/login/LoginLeftView.vue -->
 <script lang="ts" setup>
 import { useThemeStore } from '@/store/modules/theme';
 
@@ -7,518 +6,377 @@ defineOptions({ name: 'WaveBg' });
 const themeStore = useThemeStore();
 
 function toggleThemeScheme() {
-  if (themeStore.darkMode) {
-    themeStore.setThemeScheme('light');
-    return;
-  }
-  themeStore.setThemeScheme('dark');
+  themeStore.setThemeScheme(themeStore.darkMode ? 'light' : 'dark');
 }
 </script>
 
 <template>
-  <div class="wave-bg">
-    <!-- 几何装饰元素 -->
-    <div class="geometric-decorations">
-      <!-- 基础几何形状 -->
-      <div class="geo-element circle-outline animate-fade-in-up animate-delay-0s"></div>
-      <div class="geo-element square-rotated animate-fade-in-left animate-delay-0s"></div>
-      <div class="geo-element circle-small animate-fade-in-up animate-delay-0.3s"></div>
+  <div class="wave-bg" :class="{ 'is-dark': themeStore.darkMode }">
+    <!-- 1. 深浅主题柔光星云极光层 -->
+    <div class="aurora aurora-primary"></div>
+    <div class="aurora aurora-cyan"></div>
+    <div class="aurora aurora-accent"></div>
 
-      <div class="geo-element square-bottom-right animate-fade-in-right animate-delay-0s"></div>
+    <!-- 2. 径向渐隐精密坐标点阵 -->
+    <div class="coord-grid"></div>
 
-      <!-- 背景泡泡 -->
-      <div class="geo-element bg-bubble animate-scale-in animate-delay-0.5s"></div>
+    <!-- 3. 全屏响应式矢量星河波纹与边缘星图 -->
+    <svg
+      class="horizon-svg"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 1200 900"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="ts-wave-grad-1" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#2563EB" stop-opacity="0" />
+          <stop offset="30%" stop-color="#2563EB" stop-opacity="0.22" />
+          <stop offset="70%" stop-color="#06B6D4" stop-opacity="0.26" />
+          <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="ts-wave-grad-2" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#06B6D4" stop-opacity="0" />
+          <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.24" />
+          <stop offset="80%" stop-color="#1D4ED8" stop-opacity="0.18" />
+          <stop offset="100%" stop-color="#2563EB" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="ts-wave-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.07" />
+          <stop offset="100%" stop-color="#06B6D4" stop-opacity="0" />
+        </linearGradient>
+      </defs>
 
-      <!-- 太阳/月亮 -->
-      <div
-        class="geo-element circle-top-right animate-fade-in-down animate-delay-0.5s"
-        @click="toggleThemeScheme"
-      ></div>
+      <!-- 底部柔和星河光带 -->
+      <path
+        d="M -40 770 C 220 695 440 835 720 755 C 940 692 1080 735 1240 690 L 1240 920 L -40 920 Z"
+        fill="url(#ts-wave-fill)"
+      />
+      <path
+        class="wave-line-1"
+        d="M -40 770 C 220 695 440 835 720 755 C 940 692 1080 735 1240 690"
+        fill="none"
+        stroke="url(#ts-wave-grad-1)"
+        stroke-width="1.8"
+      />
+      <path
+        class="wave-line-2"
+        d="M -40 806 C 260 750 510 855 800 776 C 980 728 1105 764 1240 732"
+        fill="none"
+        stroke="url(#ts-wave-grad-2)"
+        stroke-width="1.3"
+        stroke-dasharray="8 8"
+      />
 
-      <!-- 装饰点 -->
-      <div class="geo-element dot dot-top-left animate-bounce-in animate-delay-0s"></div>
-      <div class="geo-element dot dot-top-right animate-bounce-in animate-delay-0s"></div>
-      <div class="geo-element dot dot-center-right animate-bounce-in animate-delay-0s"></div>
+      <!-- 左侧外围抽象北斗连线（大屏留白点缀） -->
+      <g class="constellation" stroke="#2563EB" stroke-opacity="0.16" stroke-width="1.2" fill="none">
+        <path d="M 78 245 L 146 210 L 198 258 L 164 334" />
+        <circle cx="78" cy="245" r="2.8" fill="#38BDF8" fill-opacity="0.55" stroke="none" />
+        <circle cx="146" cy="210" r="3.4" fill="#2563EB" fill-opacity="0.45" stroke="none" />
+        <circle cx="198" cy="258" r="2.6" fill="#38BDF8" fill-opacity="0.48" stroke="none" />
+        <circle cx="164" cy="334" r="2.4" fill="#2563EB" fill-opacity="0.38" stroke="none" />
+      </g>
 
-      <!-- 叠加方块组 -->
-      <div class="squares-group">
-        <i class="geo-element square square-blue animate-fade-in-left-rotated-blue animate-delay-0.2s"></i>
-        <i class="geo-element square square-pink animate-fade-in-left-rotated-pink animate-delay-0.4s"></i>
-        <i class="geo-element square square-purple animate-fade-in-left-no-rotation animate-delay-0.6s"></i>
-      </div>
+      <!-- 右侧外围抽象星轨连线 -->
+      <g class="constellation" stroke="#06B6D4" stroke-opacity="0.18" stroke-width="1.2" fill="none">
+        <path d="M 1038 228 L 1112 268 L 1076 348 L 1134 402" />
+        <circle cx="1038" cy="228" r="3.2" fill="#06B6D4" fill-opacity="0.48" stroke="none" />
+        <circle cx="1112" cy="268" r="2.8" fill="#2563EB" fill-opacity="0.45" stroke="none" />
+        <circle cx="1076" cy="348" r="2.5" fill="#38BDF8" fill-opacity="0.5" stroke="none" />
+        <circle cx="1134" cy="402" r="2.2" fill="#2563EB" fill-opacity="0.36" stroke="none" />
+      </g>
+    </svg>
+
+    <!-- 4. 外围微光漂浮星尘 -->
+    <div class="stars-layer">
+      <span class="star s1"></span>
+      <span class="star s2"></span>
+      <span class="star s3"></span>
+      <span class="star s4"></span>
+      <span class="star s5"></span>
+      <span class="star s6"></span>
     </div>
+
+    <!-- 5. 右缘无缝羽化过渡层 -->
+    <div class="edge-blend"></div>
+
+    <!-- 6. 右上角精致星曜明暗主题快速切换浮珠 -->
+    <button
+      type="button"
+      class="celestial-toggle"
+      :title="themeStore.darkMode ? '切换浅色主题' : '切换深色主题'"
+      @click="toggleThemeScheme"
+    >
+      <span class="celestial-core"></span>
+    </button>
   </div>
 </template>
 
 <style lang="scss" scoped>
-// 颜色变量定义
-$primary-light-7: rgb(var(--primary-50-color));
-$primary-light-8: rgb(var(--primary-100-color));
-$primary-light-9: rgb(var(--primary-200-color));
-$primary-base: rgb(var(--primary-color));
-$main-bg: rgb(var(--primary-50-color));
-
-// 混合颜色函数
-$bg-mix-light-9: color-mix(in srgb, $primary-light-9 100%, $main-bg);
-$bg-mix-light-8: color-mix(in srgb, $primary-light-8 80%, $main-bg);
-$bg-mix-light-7: color-mix(in srgb, $primary-light-7 80%, $main-bg);
-
 .wave-bg {
-  .geometric-decorations {
-    .geo-element {
-      position: absolute;
-      opacity: 0;
-      animation-fill-mode: forwards;
-      animation-duration: 0.8s;
-      animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
-    }
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(152deg, #f5f9ff 0%, #eaf2ff 48%, #edf8ff 100%);
+  transition: background 0.45s ease;
+}
 
-    // 动画 mixin
-    @mixin fadeAnimation($direction: '', $rotation: 0deg) {
-      from {
-        opacity: 0;
+.aurora {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  will-change: transform, opacity;
+}
 
-        @if $direction == 'up' {
-          transform: translateY(30px) rotate($rotation);
-        } @else if $direction == 'down' {
-          transform: translateY(-30px) rotate($rotation);
-        } @else if $direction == 'left' {
-          transform: translateX(-30px) rotate($rotation);
-        } @else if $direction == 'right' {
-          transform: translateX(30px) rotate($rotation);
-        }
-      }
+.aurora-primary {
+  top: -14%;
+  left: -10%;
+  width: 56%;
+  height: 56%;
+  background: radial-gradient(circle, rgb(37 99 235 / 17%) 0%, rgb(37 99 235 / 0%) 70%);
+  animation: auroraDriftA 18s ease-in-out infinite;
+}
 
-      to {
-        opacity: 1;
+.aurora-cyan {
+  right: -12%;
+  bottom: -16%;
+  width: 58%;
+  height: 58%;
+  background: radial-gradient(circle, rgb(6 182 212 / 18%) 0%, rgb(56 189 248 / 0%) 70%);
+  animation: auroraDriftB 22s ease-in-out infinite;
+}
 
-        @if $direction == 'up' or $direction == 'down' {
-          transform: translateY(0) rotate($rotation);
-        } @else {
-          transform: translateX(0) rotate($rotation);
-        }
-      }
-    }
+.aurora-accent {
+  top: 26%;
+  right: 12%;
+  width: 36%;
+  height: 36%;
+  background: radial-gradient(circle, rgb(var(--primary-color) / 11%) 0%, transparent 72%);
+  animation: auroraPulse 14s ease-in-out infinite;
+}
 
-    // 动画定义
-    @keyframes fadeInUp {
-      @include fadeAnimation('up');
-    }
+.coord-grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, rgb(37 99 235 / 17%) 1.1px, transparent 1.1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse 82% 76% at 50% 48%, #000 32%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 82% 76% at 50% 48%, #000 32%, transparent 100%);
+}
 
-    @keyframes fadeInDown {
-      @include fadeAnimation('down');
-    }
+.horizon-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 
-    @keyframes fadeInLeft {
-      @include fadeAnimation('left');
-    }
+.wave-line-2 {
+  animation: dashFlow 18s linear infinite;
+}
 
-    @keyframes fadeInLeftRotated {
-      @include fadeAnimation('left', -25deg);
-    }
+.stars-layer {
+  position: absolute;
+  inset: 0;
+}
 
-    @keyframes fadeInRight {
-      @include fadeAnimation('right');
-    }
+.star {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #38bdf8 0%, rgb(37 99 235 / 0%) 72%);
+  opacity: 0.45;
+  animation: starTwinkle 5.2s ease-in-out infinite;
+}
 
-    @keyframes fadeInRightRotated {
-      @include fadeAnimation('right', 45deg);
-    }
+.s1 {
+  top: 15%;
+  left: 14%;
+  width: 8px;
+  height: 8px;
+  animation-delay: 0s;
+}
+.s2 {
+  top: 22%;
+  right: 16%;
+  width: 10px;
+  height: 10px;
+  animation-delay: -1.4s;
+}
+.s3 {
+  bottom: 26%;
+  left: 11%;
+  width: 9px;
+  height: 9px;
+  animation-delay: -2.8s;
+}
+.s4 {
+  bottom: 22%;
+  right: 14%;
+  width: 7px;
+  height: 7px;
+  animation-delay: -0.9s;
+}
+.s5 {
+  top: 56%;
+  left: 8%;
+  width: 6px;
+  height: 6px;
+  animation-delay: -3.5s;
+}
+.s6 {
+  top: 48%;
+  right: 9%;
+  width: 8px;
+  height: 8px;
+  animation-delay: -2.1s;
+}
 
-    @keyframes fadeInLeftRotatedBlue {
-      @include fadeAnimation('left', -10deg);
-    }
+.edge-blend {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 84%, rgb(255 255 255 / 68%) 100%);
+}
 
-    @keyframes fadeInLeftRotatedPink {
-      @include fadeAnimation('left', 10deg);
-    }
+.celestial-toggle {
+  position: absolute;
+  top: 26px;
+  right: 26px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  background: rgb(255 255 255 / 55%);
+  border: 1px solid rgb(37 99 235 / 16%);
+  border-radius: 50%;
+  backdrop-filter: blur(8px);
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.3s ease,
+    background-color 0.3s ease;
 
-    @keyframes fadeInLeftNoRotation {
-      @include fadeAnimation('left');
-    }
-
-    @keyframes scaleIn {
-      from {
-        opacity: 0;
-        transform: scale(0.8);
-      }
-
-      to {
-        opacity: 1;
-        transform: scale(1);
-      }
-    }
-
-    @keyframes bounceIn {
-      0% {
-        opacity: 0;
-        transform: scale(0.3);
-      }
-
-      50% {
-        opacity: 1;
-        transform: scale(1.05);
-      }
-
-      70% {
-        transform: scale(0.9);
-      }
-
-      100% {
-        opacity: 1;
-        transform: scale(1);
-      }
-    }
-
-    @keyframes lineGrow {
-      from {
-        opacity: 0;
-      }
-
-      to {
-        opacity: 1;
-      }
-    }
-
-    @keyframes slideInLeft {
-      from {
-        opacity: 0;
-        transform: translateX(-30px);
-      }
-
-      to {
-        opacity: 1;
-        transform: translateX(0);
-      }
-    }
-
-    // 动画类
-    .animate-fade-in-up {
-      animation-name: fadeInUp;
-    }
-
-    .animate-fade-in-down {
-      animation-name: fadeInDown;
-    }
-
-    .animate-fade-in-left {
-      animation-name: fadeInLeft;
-    }
-
-    .animate-fade-in-right {
-      animation-name: fadeInRight;
-    }
-
-    .animate-scale-in {
-      animation-name: scaleIn;
-      animation-duration: 1.2s;
-    }
-
-    .animate-bounce-in {
-      animation-name: bounceIn;
-      animation-duration: 0.6s;
-    }
-
-    .animate-fade-in-left-rotated-blue {
-      animation-name: fadeInLeftRotatedBlue;
-    }
-
-    .animate-fade-in-left-rotated-pink {
-      animation-name: fadeInLeftRotatedPink;
-    }
-
-    .animate-fade-in-left-no-rotation {
-      animation-name: fadeInLeftNoRotation;
-    }
-
-    // 基础几何形状
-    .circle-outline {
-      top: 10%;
-      left: 25%;
-      width: 42px;
-      height: 42px;
-      border: 2px solid $primary-light-8;
-      border-radius: 50%;
-    }
-
-    .square-rotated {
-      top: 50%;
-      left: 16%;
-      width: 60px;
-      height: 60px;
-      background-color: $bg-mix-light-8;
-
-      &.animate-fade-in-left {
-        animation-name: fadeInLeftRotated;
-      }
-    }
-
-    .circle-small {
-      bottom: 26%;
-      left: 30%;
-      width: 18px;
-      height: 18px;
-      background-color: $primary-light-8;
-      border-radius: 50%;
-    }
-
-    // 太阳/月亮效果
-    .circle-top-right {
-      top: 3%;
-      right: 3%;
-      z-index: 100;
-      width: 50px;
-      height: 50px;
-      cursor: pointer;
-      background: $bg-mix-light-7;
-      border-radius: 50%;
-      transition: all 0.3s;
-
-      &::after {
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        width: 100%;
-        height: 100%;
-        content: '';
-        background: linear-gradient(to right, #fcbb04, #fffc00);
-        border-radius: 50%;
-        opacity: 0;
-        transition: all 0.5s;
-        transform: translate(-50%, -50%);
-      }
-
-      &:hover {
-        box-shadow: 0 0 36px #fffc00;
-
-        &::after {
-          opacity: 1;
-        }
-      }
-    }
-
-    .square-bottom-right {
-      right: 10%;
-      bottom: 10%;
-      width: 50px;
-      height: 50px;
-      background-color: $primary-light-8;
-
-      &.animate-fade-in-right {
-        animation-name: fadeInRightRotated;
-      }
-    }
-
-    // 背景泡泡
-    .bg-bubble {
-      top: -120px;
-      right: -120px;
-      width: 360px;
-      height: 360px;
-      background-color: $bg-mix-light-8;
-      border-radius: 50%;
-    }
-
-    // 装饰点
-    .dot {
-      width: 14px;
-      height: 14px;
-      background-color: $primary-light-7;
-      border-radius: 50%;
-
-      &.dot-top-left {
-        top: 140px;
-        left: 100px;
-      }
-
-      &.dot-top-right {
-        top: 140px;
-        right: 120px;
-      }
-
-      &.dot-center-right {
-        top: 46%;
-        right: 22%;
-        background-color: $primary-light-8;
-      }
-    }
-
-    // 叠加方块组
-    .squares-group {
-      position: absolute;
-      bottom: 18px;
-      left: 20px;
-      width: 140px;
-      height: 140px;
-      pointer-events: none;
-
-      .square {
-        position: absolute;
-        display: block;
-        border-radius: 8px;
-        box-shadow: 0 8px 24px rgb(64 87 167 / 12%);
-
-        &.square-blue {
-          top: 12px;
-          left: 30px;
-          z-index: 2;
-          width: 50px;
-          height: 50px;
-          background-color: rgb(from $primary-base r g b / 30%);
-        }
-
-        &.square-pink {
-          top: 30px;
-          left: 48px;
-          z-index: 1;
-          width: 70px;
-          height: 70px;
-          background-color: rgb(from $primary-base r g b / 15%);
-        }
-
-        &.square-purple {
-          top: 66px;
-          left: 86px;
-          z-index: 3;
-          width: 32px;
-          height: 32px;
-          background-color: rgb(from $primary-base r g b / 45%);
-        }
-      }
-
-      // 装饰线条
-      &::after {
-        position: absolute;
-        top: 86px;
-        left: 72px;
-        width: 80px;
-        height: 1px;
-        content: '';
-        background: linear-gradient(90deg, var(--el-color-primary-light-6), transparent);
-        opacity: 0;
-        transform: rotate(50deg);
-        animation: lineGrow 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
-        animation-delay: 1.2s;
-      }
-    }
-  }
-
-  @media only screen and (max-width: 1600px) {
-    width: 60vw;
-
-    .text-wrap {
-      bottom: 40px;
-    }
-  }
-
-  @media only screen and (max-width: 1280px) {
-    width: auto;
-    height: auto;
-    padding: 0;
-    // 隐藏背景和其他内容，只保留 logo
-    background: transparent;
-
-    .left-img,
-    .text-wrap,
-    .geometric-decorations {
-      display: none;
-    }
-
-    .logo {
-      position: fixed;
-      top: 15px;
-      left: 25px;
-      z-index: 1000;
-    }
+  &:hover {
+    transform: scale(1.08);
+    box-shadow: 0 0 22px rgb(37 99 235 / 26%);
   }
 }
 
-// 暗色主题
+.celestial-core {
+  position: relative;
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb 0%, #38bdf8 100%);
+  box-shadow: 0 0 10px rgb(56 189 248 / 55%);
+  transition: all 0.35s ease;
+}
+
+.wave-bg.is-dark,
 .dark .wave-bg {
-  background-color: color-mix(in srgb, $primary-light-9 60%, #070707);
+  background: linear-gradient(152deg, #060d1c 0%, #09142b 52%, #081123 100%);
 
-  @media only screen and (max-width: 1280px) {
-    background: transparent;
+  .edge-blend {
+    background: linear-gradient(90deg, transparent 68%, rgb(9 17 34 / 72%) 90%, #091122 100%);
   }
 
-  .geometric-decorations {
-    // 月亮效果
-    .circle-top-right {
-      background-color: $bg-mix-light-8;
-      box-shadow: 0 0 25px #333 inset;
-      transition: all 0.3s ease-in-out 0.1s;
-      rotate: -48deg;
+  .aurora-primary {
+    background: radial-gradient(circle, rgb(37 99 235 / 28%) 0%, rgb(14 56 184 / 0%) 70%);
+  }
 
-      &::before {
-        position: absolute;
-        top: 0;
-        left: 15px;
-        width: 50px;
-        height: 50px;
-        content: '';
-        background-color: $bg-mix-light-9;
-        border-radius: 50%;
-        transition: all 0.3s ease-in-out;
-      }
+  .aurora-cyan {
+    background: radial-gradient(circle, rgb(6 182 212 / 24%) 0%, rgb(56 189 248 / 0%) 70%);
+  }
 
-      &:hover {
-        background-color: transparent;
-        box-shadow: 0 40px 25px #ddd inset;
+  .aurora-accent {
+    background: radial-gradient(circle, rgb(56 189 248 / 16%) 0%, transparent 72%);
+  }
 
-        &::before {
-          left: 18px;
-        }
+  .coord-grid {
+    background-image: radial-gradient(circle, rgb(96 165 250 / 22%) 1.1px, transparent 1.1px);
+  }
 
-        &::after {
-          opacity: 0;
-        }
-      }
-    }
+  .celestial-toggle {
+    background: rgb(15 23 42 / 58%);
+    border-color: rgb(96 165 250 / 26%);
 
-    .bg-bubble {
-      background-color: $bg-mix-light-9;
-    }
-
-    // 其他元素颜色调整
-    .square-rotated {
-      background-color: $bg-mix-light-9;
-    }
-
-    .circle-small,
-    .dot {
-      background-color: $primary-light-8;
-    }
-
-    .square-bottom-right {
-      background-color: $primary-light-9;
-    }
-
-    .dot.dot-top-right {
-      background-color: $primary-light-8;
+    &:hover {
+      box-shadow: 0 0 24px rgb(56 189 248 / 38%);
     }
   }
 
-  // 方块组暗色调整
-  .squares-group {
-    .square {
-      box-shadow: none;
+  .celestial-core {
+    background: linear-gradient(135deg, #7dd3fc 0%, #e0f2fe 100%);
+    box-shadow:
+      inset -5px -3px 0 0 #0a1733,
+      0 0 12px rgb(125 211 252 / 55%);
+  }
+}
 
-      &.square-blue {
-        background-color: rgb(from $primary-base r g b / 18%);
-      }
+@keyframes auroraDriftA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(6%, 5%, 0) scale(1.08);
+  }
+}
 
-      &.square-pink {
-        background-color: rgb(from $primary-base r g b / 10%);
-      }
+@keyframes auroraDriftB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-6%, -5%, 0) scale(1.07);
+  }
+}
 
-      &.square-purple {
-        background-color: rgb(from $primary-base r g b / 20%);
-      }
-    }
+@keyframes auroraPulse {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
 
-    &::after {
-      background: linear-gradient(90deg, $primary-light-8, transparent);
-    }
+@keyframes dashFlow {
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes starTwinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0) scale(0.82);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translateY(-6px) scale(1.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora,
+  .wave-line-2,
+  .star {
+    animation: none !important;
   }
 }
 </style>

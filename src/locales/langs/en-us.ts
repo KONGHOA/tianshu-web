@@ -1,6 +1,6 @@
 const local: App.I18n.Schema = {
   system: {
-    title: 'RuoYi Plus Soybean',
+    title: '天枢大数据治理平台',
     updateTitle: 'System Version Update Notification',
     updateContent: 'A new version of the system has been detected. Do you want to refresh the page immediately?',
     updateConfirm: 'Refresh immediately',
@@ -409,8 +409,8 @@ const local: App.I18n.Schema = {
   page: {
     login: {
       common: {
-        title: 'Modern enterprise-level multi-tenant management system',
-        subTitle: 'Provides developers with a complete enterprise management solution',
+        title: 'TianShu Big Data Governance Platform',
+        subTitle: 'Integrated platform for data ingestion, standard governance, asset catalog and security control',
         loginOrRegister: 'Login / Register',
         register: 'Register',
         userNamePlaceholder: 'Please enter user name',
@@ -423,7 +423,7 @@ const local: App.I18n.Schema = {
         back: 'Back',
         validateSuccess: 'Verification passed',
         loginSuccess: 'Login successfully',
-        welcomeBack: 'Welcome back, {userName} !'
+        welcomeBack: 'Welcome back to TianShu Data Governance Platform, {userName}!'
       },
       pwdLogin: {
         title: 'Password Login',
@@ -459,8 +459,9 @@ const local: App.I18n.Schema = {
     home: {
       branchDesc:
         'For the convenience of everyone in developing and updating the merge, we have streamlined the code of the main branch, only retaining the homepage menu, and the rest of the content has been moved to the example branch for maintenance. The preview address displays the content of the example branch.',
-      greeting: 'Good morning, {userName}, today is another day full of vitality!',
-      weatherDesc: 'Today is cloudy to clear, 20℃ - 25℃!',
+      greeting: 'Welcome back, {userName}!',
+      weatherDesc:
+        'TianShu Big Data Governance Workbench is online — ingestion, quality checks and asset catalog services are ready.',
       projectCount: 'Project Count',
       todo: 'Todo',
       message: 'Message',
@@ -767,7 +768,7 @@ const local: App.I18n.Schema = {
         emptyMenu: 'Empty Menu',
         menuDetail: 'Menu Detail',
         cascadeDeleteContent: 'Cascade delete menu will delete the selected menu and all its sub-menus, are you sure?',
-        iconifyTip: 'iconify address：`https://icones.js.org`',
+        iconifyTip: 'Supports built-in icon names (e.g. carbon:dashboard)',
         isFrameTip: 'If you choose External Link, the routing address needs to start with `http(s)://`',
         isCacheTip:
           'If you select yes, it will be cached by `keep-alive`, and the `name` and address of the matching component must be consistent',
@@ -1224,7 +1225,7 @@ const local: App.I18n.Schema = {
     },
     about: {
       title: 'About',
-      introduction: `RuoYi-Plus-Soybean is a modern, enterprise-level multi-tenant management system. It combines the powerful backend capabilities of RuoYi-Vue-Plus with the modern frontend features of Soybean Admin, providing developers with a complete enterprise management solution.`,
+      introduction: `TianShu-Web is a modern, enterprise-level multi-tenant management system. It combines the powerful backend capabilities of TianShu with the modern frontend features of Soybean Admin, providing developers with a complete enterprise management solution.`,
       projectInfo: {
         title: 'Project Info',
         version: 'Version',

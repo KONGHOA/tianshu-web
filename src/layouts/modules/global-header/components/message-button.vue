@@ -14,10 +14,6 @@ const { state } = storeToRefs(noticeStore);
 const noticeNum = computed(() => {
   return state.value.notices.filter(notice => !notice.read).length || 0;
 });
-
-const toGitee = () => {
-  window.open('https://gitee.com/xlsea/ruoyi-plus-soybean', '_blank');
-};
 </script>
 
 <template>
@@ -36,13 +32,7 @@ const toGitee = () => {
         {{ $t('page.home.message') }}
       </NTooltip>
     </template>
-    <NCard
-      size="small"
-      :bordered="false"
-      class="w-345px"
-      header-class="p-0"
-      :segmented="{ content: true, footer: 'soft' }"
-    >
+    <NCard size="small" :bordered="false" class="w-345px" header-class="p-0" :segmented="{ content: true }">
       <template #header>
         <span>通知公告</span>
       </template>
@@ -82,11 +72,6 @@ const toGitee = () => {
         </template>
         <NEmpty v-else class="h-180px flex-center" />
       </NScrollbar>
-      <template #footer>
-        <div class="flex items-center justify-end">
-          <NButton type="primary" size="small" @click="toGitee">前往 Gitee</NButton>
-        </div>
-      </template>
     </NCard>
   </NPopover>
 </template>

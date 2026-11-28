@@ -4,8 +4,8 @@ import type { SelectOption } from 'naive-ui';
 import { useLoading } from '@sa/hooks';
 import CryptoJS from 'crypto-js';
 import { fetchCaptchaCode, fetchTenantList } from '@/service/api';
-import { fetchSocialAuthBinding } from '@/service/api/system';
 import { useAuthStore } from '@/store/modules/auth';
+import { useThemeStore } from '@/store/modules/theme';
 import { useRouterPush } from '@/hooks/common/router';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
 import { localStg } from '@/utils/storage';
@@ -19,6 +19,7 @@ defineOptions({
 });
 
 const authStore = useAuthStore();
+const themeStore = useThemeStore();
 const { toggleLoginModule } = useRouterPush();
 const { formRef, validate } = useNaiveForm();
 const { loading: codeLoading, startLoading: startCodeLoading, endLoading: endCodeLoading } = useLoading();
@@ -26,7 +27,6 @@ const { loading: tenantLoading, startLoading: startTenantLoading, endLoading: en
 
 const codeUrl = ref<string>();
 const captchaEnabled = ref<boolean>(false);
-const registerEnabled = ref<boolean>(false);
 const remberMe = ref<boolean>(false);
 
 const tenantEnabled = ref<boolean>(false);
@@ -115,26 +115,12 @@ function handleLoginRember() {
 }
 
 handleLoginRember();
-
-// async function handleRegister() {
-//   const { data, error } = await fetchGetConfigDetail('sys.account.registerUser');
-//   if (error) return;
-//   registerEnabled.value = data.configValue === 'true';
-// }
-
-// handleRegister();
-
-async function handleSocialLogin(type: Api.System.SocialSource) {
-  const { data, error } = await fetchSocialAuthBinding(type, model.tenantId);
-  if (error) return;
-  window.location.href = data;
-}
 </script>
 
 <template>
-  <div>
-    <div class="mb-5px text-32px text-black font-600 dark:text-white">登录到您的账户</div>
-    <div class="pb-18px text-16px text-#858585">欢迎回来！请输入您的账户信息</div>
+  <div class="pwd-login" :class="{ 'is-dark': themeStore.darkMode }">
+    <div class="mb-5px text-32px text-black font-600 dark:text-slate-50">欢迎登录天枢平台</div>
+    <div class="pb-18px text-16px text-#858585 dark:text-slate-400">请输入账号与密码进入大数据治理工作台</div>
     <NForm
       ref="formRef"
       :model="model"
@@ -183,37 +169,8 @@ async function handleSocialLogin(type: Api.System.SocialSource) {
         <NButton type="primary" size="large" block :loading="authStore.loginLoading" @click="handleSubmit">
           {{ $t('common.login') }}
         </NButton>
-        <NButton v-if="registerEnabled" size="large" block @click="toggleLoginModule('register')">
-          {{ $t('page.login.common.register') }}
-        </NButton>
       </NSpace>
     </NForm>
-
-    <NDivider>
-      <div class="color-#858585">{{ $t('page.login.pwdLogin.otherAccountLogin') }}</div>
-    </NDivider>
-
-    <div class="w-full flex-y-center gap-16px">
-      <NButton class="flex-1" @click="handleSocialLogin('gitee')">
-        <template #icon>
-          <icon-simple-icons-gitee class="color-#c71d23" />
-        </template>
-        <span class="ml-6px">Gitee</span>
-      </NButton>
-      <NButton class="flex-1" @click="handleSocialLogin('github')">
-        <template #icon>
-          <icon-mdi-github class="color-#010409" />
-        </template>
-        <span class="ml-6px">GitHub</span>
-      </NButton>
-    </div>
-
-    <div class="mt-24px w-full text-center text-18px text-#858585">
-      您还没有账户？
-      <NA type="primary" class="text-18px" @click="toggleLoginModule('register')">
-        {{ $t('page.login.common.register') }}
-      </NA>
-    </div>
   </div>
 </template>
 
@@ -254,5 +211,14 @@ async function handleSocialLogin(type: Api.System.SocialSource) {
 :deep(.n-divider) {
   --n-font-size: 16px !important;
   --n-font-weight: 400 !important;
+}
+
+.pwd-login.is-dark :deep(.n-input),
+.pwd-login.is-dark :deep(.n-base-selection) {
+  --n-color: rgb(15 28 56 / 76%) !important;
+  --n-color-focus: rgb(18 35 70 / 92%) !important;
+  --n-border: 1px solid rgb(96 165 250 / 22%) !important;
+  --n-border-hover: 1px solid rgb(56 189 248 / 52%) !important;
+  --n-border-focus: 1px solid rgb(56 189 248 / 78%) !important;
 }
 </style>

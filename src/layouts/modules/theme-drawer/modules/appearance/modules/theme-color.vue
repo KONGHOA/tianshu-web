@@ -41,17 +41,6 @@ const swatches: string[] = [
         <IconTooltip>
           <p>
             <span class="pr-12px">{{ $t('theme.appearance.recommendColorDesc') }}</span>
-            <br />
-            <NButton
-              text
-              tag="a"
-              href="https://uicolors.app/create"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-gray"
-            >
-              https://uicolors.app/create
-            </NButton>
           </p>
         </IconTooltip>
       </template>

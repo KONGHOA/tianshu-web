@@ -5,12 +5,10 @@ import { loginModuleRecord } from '@/constants/app';
 import { useAppStore } from '@/store/modules/app';
 import { useThemeStore } from '@/store/modules/theme';
 import loginBackground from '@/assets/svg-icon/login-background.svg';
+import loginBackgroundDark from '@/assets/svg-icon/login-background-dark.svg';
 import { $t } from '@/locales';
 import PwdLogin from './modules/pwd-login.vue';
-import CodeLogin from './modules/code-login.vue';
-import Register from './modules/register.vue';
 import ResetPwd from './modules/reset-pwd.vue';
-import BindWechat from './modules/bind-wechat.vue';
 
 interface Props {
   /** The login module */
@@ -29,33 +27,44 @@ interface LoginModule {
 
 const moduleMap: Record<UnionKey.LoginModule, LoginModule> = {
   'pwd-login': { label: loginModuleRecord['pwd-login'], component: PwdLogin },
-  'code-login': { label: loginModuleRecord['code-login'], component: CodeLogin },
-  register: { label: loginModuleRecord.register, component: Register },
+  'code-login': { label: loginModuleRecord['pwd-login'], component: PwdLogin },
+  register: { label: loginModuleRecord['pwd-login'], component: PwdLogin },
   'reset-pwd': { label: loginModuleRecord['reset-pwd'], component: ResetPwd },
-  'bind-wechat': { label: loginModuleRecord['bind-wechat'], component: BindWechat }
+  'bind-wechat': { label: loginModuleRecord['pwd-login'], component: PwdLogin }
 };
 
 const activeModule = computed(() => moduleMap[props.module || 'pwd-login']);
 </script>
 
 <template>
-  <div class="scroll box-border size-full flex">
-    <div class="relative box-border hidden h-full w-65vw overflow-hidden bg-primary-50 xl:block dark:bg-primary-900">
-      <div class="relative z-100 flex items-center pl-30px pt-30px">
+  <div class="login-shell scroll box-border size-full flex bg-white" :class="{ 'is-dark': themeStore.darkMode }">
+    <div
+      class="relative box-border hidden h-full w-65vw flex-col justify-between overflow-hidden bg-primary-50 xl:flex dark:bg-[#060d1c]"
+    >
+      <div class="relative z-100 flex shrink-0 items-center pl-30px pt-30px">
         <SystemLogo class="fill-primary text-32px" />
         <h3 class="ml-10px text-20px font-400">{{ $t('system.title') }}</h3>
       </div>
-      <div class="absolute inset-x-0 inset-b-10.5% inset-t-0 z-10 m-auto w-40%">
-        <img class="size-full" :src="loginBackground" />
+      <div class="relative z-10 min-h-0 flex flex-1 items-center justify-center px-6% py-16px">
+        <img
+          class="h-full max-h-[68vh] max-w-[78%] w-full object-contain"
+          :src="themeStore.darkMode ? loginBackgroundDark : loginBackground"
+          alt="天枢大数据治理平台星轨拓扑"
+        />
       </div>
-      <div class="absolute bottom-80px w-full text-center">
-        <h1 class="text-24px font-400">{{ $t('page.login.common.title') }}</h1>
-        <p class="mt-8px text-14px color-gray-500">{{ $t('page.login.common.subTitle') }}</p>
+      <div class="relative z-10 shrink-0 px-24px pb-[clamp(36px,6vh,80px)] pt-8px text-center">
+        <h1 class="text-[clamp(22px,1.7vw,32px)] font-500">{{ $t('page.login.common.title') }}</h1>
+        <p class="mt-8px text-[clamp(13px,0.95vw,17px)] color-gray-500 dark:text-slate-300/80">
+          {{ $t('page.login.common.subTitle') }}
+        </p>
       </div>
-      <WaveBg />
+      <WaveBg class="absolute inset-0" />
     </div>
-    <div class="relative min-h-screen flex flex-col flex-1 xl:m-auto xl:min-h-full sm:!w-full">
-      <header class="flex-y-center justify-between px-30px pt-30px xl:justify-end">
+    <div
+      class="login-right relative min-h-screen flex flex-col flex-1 justify-between overflow-hidden bg-white xl:min-h-full sm:!w-full"
+    >
+      <div class="login-right-aura pointer-events-none absolute inset-0"></div>
+      <header class="relative z-10 flex-y-center justify-between px-30px pt-30px xl:justify-end">
         <div class="relative z-100 flex items-center xl:hidden">
           <SystemLogo class="fill-primary text-32px" />
           <h3 class="ml-10px text-20px font-400">{{ $t('system.title') }}</h3>
@@ -77,24 +86,15 @@ const activeModule = computed(() => moduleMap[props.module || 'pwd-login']);
           />
         </div>
       </header>
-      <main
-        class="m-auto mt-10% max-w-450px min-h-0 w-full flex flex-col flex-1 justify-center rounded-5px bg-cover px-24px xl:absolute xl:inset-0 lg:mt-15% xl:mt-auto xl:h-auto xl:flex-none"
-      >
-        <Transition :name="themeStore.page.animateMode" mode="out-in" appear>
-          <component :is="activeModule.component" />
-        </Transition>
+      <main class="relative z-10 flex flex-1 items-center justify-center px-24px py-24px">
+        <div class="login-form-card max-w-420px w-full">
+          <Transition :name="themeStore.page.animateMode" mode="out-in" appear>
+            <component :is="activeModule.component" />
+          </Transition>
+        </div>
       </main>
-      <footer
-        class="w-full shrink-0 py-12px text-center text-12px color-gray-500 xl:absolute xl:bottom-16px xl:left-0 xl:right-0"
-      >
-        <a
-          href="https://github.com/m-xlsea/ruoyi-plus-soybean/blob/master/LICENSE"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="color-gray-500 hover:color-primary"
-        >
-          Copyright MIT © 2024 马铃薯头
-        </a>
+      <footer class="relative z-10 w-full shrink-0 pb-20px pt-8px text-center text-12px color-gray-500">
+        <span class="color-gray-500 dark:text-slate-400/75">Copyright © 2026 天枢大数据治理平台</span>
       </footer>
     </div>
   </div>
@@ -115,5 +115,39 @@ const activeModule = computed(() => moduleMap[props.module || 'pwd-login']);
 
 .scroll {
   scrollbar-width: none;
+}
+
+.login-right {
+  border-left: 1px solid rgb(226 232 240 / 65%);
+}
+
+.login-right-aura {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.login-shell.is-dark {
+  background-color: #091122;
+}
+
+.login-shell.is-dark .login-right {
+  background-color: #091122;
+  border-left: 1px solid rgb(96 165 250 / 10%);
+}
+
+.login-shell.is-dark .login-right-aura {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse 88% 58% at 0% 48%, rgb(37 99 235 / 15%) 0%, transparent 68%),
+    radial-gradient(circle at 86% 14%, rgb(6 182 212 / 10%) 0%, transparent 52%);
+}
+
+.login-shell.is-dark .login-form-card {
+  padding: 36px 32px 28px;
+  background: rgb(13 24 46 / 62%);
+  border: 1px solid rgb(96 165 250 / 16%);
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgb(2 8 24 / 52%);
+  backdrop-filter: blur(12px);
 }
 </style>

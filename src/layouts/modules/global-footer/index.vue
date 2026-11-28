@@ -6,13 +6,7 @@ defineOptions({
 
 <template>
   <DarkModeContainer class="h-full flex-center">
-    <a
-      href="https://github.com/m-xlsea/ruoyi-plus-soybean/blob/master/LICENSE"
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      Copyright MIT © 2024 马铃薯头
-    </a>
+    <span class="text-12px color-gray-500">Copyright © 2026 天枢大数据治理平台</span>
   </DarkModeContainer>
 </template>
 

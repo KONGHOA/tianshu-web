@@ -1,4 +1,4 @@
-package org.dromara.generator.util;
+package com.tianshu.generator.util;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.convert.Convert;
@@ -7,21 +7,21 @@ import cn.hutool.core.util.StrUtil;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.apache.velocity.VelocityContext;
-import org.dromara.common.core.utils.DateUtils;
-import org.dromara.common.core.utils.StringUtils;
-import org.dromara.common.json.utils.JsonUtils;
-import org.dromara.common.mybatis.enums.DataBaseType;
-import org.dromara.common.mybatis.helper.DataBaseHelper;
-import org.dromara.generator.constant.GenConstants;
-import org.dromara.generator.domain.GenTable;
-import org.dromara.generator.domain.GenTableColumn;
+import com.tianshu.common.core.utils.DateUtils;
+import com.tianshu.common.core.utils.StringUtils;
+import com.tianshu.common.json.utils.JsonUtils;
+import com.tianshu.common.mybatis.enums.DataBaseType;
+import com.tianshu.common.mybatis.helper.DataBaseHelper;
+import com.tianshu.generator.constant.GenConstants;
+import com.tianshu.generator.domain.GenTable;
+import com.tianshu.generator.domain.GenTableColumn;
 
 import java.util.*;
 
 /**
  * 模板处理工具类
  *
- * @author ruoyi
+ * @author tianshu
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class VelocityUtils {
@@ -231,8 +231,8 @@ public class VelocityUtils {
             } else if (!column.isSuperColumn() && GenConstants.TYPE_BIGDECIMAL.equals(column.getJavaType())) {
                 importList.add("java.math.BigDecimal");
             } else if (!column.isSuperColumn() && "imageUpload".equals(column.getHtmlType())) {
-                importList.add("org.dromara.common.translation.annotation.Translation");
-                importList.add("org.dromara.common.translation.constant.TransConstant");
+                importList.add("com.tianshu.common.translation.annotation.Translation");
+                importList.add("com.tianshu.common.translation.constant.TransConstant");
             }
         }
         return importList;

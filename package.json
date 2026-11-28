@@ -1,43 +1,19 @@
 {
-  "name": "ruoyi-vue-plus",
-  "version": "2.2.0",
-  "description": "结合了 RuoYi-Vue-Plus 的强大后端功能和 Soybean Admin 的现代化前端特性，为开发者提供了完整的企业管理解决方案。",
+  "name": "tianshu-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "天枢政法大数据治理平台前端应用",
   "keywords": [
-    "RuoYi-Vue-Plus",
-    "Soybean Admin",
+    "TianShu",
     "TypeScript",
     "UnoCSS",
-    "Vite8",
-    "Vue3 admin ",
-    "ant-design-vue v4",
-    "naive-ui",
-    "naive-ui-admin",
-    "vue-admin-template"
+    "Vite",
+    "Vue3",
+    "naive-ui"
   ],
-  "homepage": "https://docs.ruoyi.xlsea.cn",
-  "bugs": {
-    "url": "https://gitee.com/xlsea/ruoyi-plus-soybean/issues"
-  },
   "license": "MIT",
   "author": {
-    "name": "xlsea",
-    "email": "m@xlsea.cn",
-    "url": "https://gitee.com/xlsea"
-  },
-  "contributors": [
-    {
-      "name": "Elio",
-      "email": "1983933789@qq.com",
-      "url": "https://gitee.com/elio-an"
-    },
-    {
-      "name": "Soybean",
-      "email": "soybeanjs@outlook.com",
-      "url": "https://github.com/soybeanjs"
-    }
-  ],
-  "repository": {
-    "url": "https://gitee.com/xlsea/ruoyi-plus-soybean.git"
+    "name": "TianShu Team"
   },
   "type": "module",
   "scripts": {
@@ -126,5 +102,5 @@
     "node": ">=20.19.0",
     "pnpm": ">=10.5.0"
   },
-  "website": "https://ruoyi.xlsea.cn"
+  "website": "https://tianshu.local"
 }
