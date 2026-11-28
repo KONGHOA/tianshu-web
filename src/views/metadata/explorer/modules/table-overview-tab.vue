@@ -64,59 +64,91 @@ function syncFormFromDetail(detail: Api.Metadata.MetaTableDetail) {
   };
 }
 
+interface TooltipItem {
+  axisValue?: string;
+  marker?: string;
+  seriesName?: string;
+  value?: number | { value?: number };
+}
+
 function buildChartOption(): ECOption {
   const isDark = themeStore.darkMode;
   const series = tableVolume.value?.dailySeries || [];
   const textColor = isDark ? '#cbd5e1' : '#475569';
   const splitColor = isDark ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.22)';
+  const totalColor = isDark ? '#60a5fa' : '#0E42D2';
+  const deltaColor = '#f97316';
 
   return {
-    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'line' },
+      formatter: (params: unknown) => {
+        const items = (Array.isArray(params) ? params : [params]) as TooltipItem[];
+        const lines = items.map(item => {
+          const rawVal = typeof item.value === 'object' && item.value !== null ? item.value.value : item.value;
+          const num = Number(rawVal ?? 0);
+          const prefix = item.seriesName?.includes('净增') && num > 0 ? '+' : '';
+          return `${item.marker ?? ''}${item.seriesName ?? ''}：<b>${prefix}${num.toLocaleString('zh-CN')}</b> 行`;
+        });
+        return [items[0]?.axisValue ?? '', ...lines].join('<br/>');
+      }
+    },
     legend: { top: 0, textStyle: { color: textColor } },
-    grid: { left: 54, right: 54, top: 36, bottom: 26 },
+    grid: { left: 56, right: 24, top: 36, bottom: 26 },
     xAxis: {
       type: 'category',
+      boundaryGap: series.length <= 1,
       data: series.map(s => s.dataDate),
       axisLabel: { color: textColor, fontSize: 11 }
     },
-    yAxis: [
-      {
-        type: 'value',
-        name: '总行数',
-        nameTextStyle: { color: textColor },
-        axisLabel: { color: textColor, fontSize: 11 },
-        splitLine: { lineStyle: { color: splitColor } }
+    yAxis: {
+      type: 'value',
+      name: '行数',
+      nameTextStyle: { color: textColor },
+      axisLabel: {
+        color: textColor,
+        fontSize: 11,
+        formatter: (v: number) =>
+          Math.abs(v) >= 10000 ? `${(v / 10000).toFixed(v % 10000 === 0 ? 0 : 1)}万` : String(v)
       },
-      {
-        type: 'value',
-        name: '日净增行',
-        nameTextStyle: { color: textColor },
-        axisLabel: { color: textColor, fontSize: 11 },
-        splitLine: { show: false }
-      }
-    ],
+      splitLine: { lineStyle: { color: splitColor } }
+    },
     series: [
       {
         name: '表总行数',
         type: 'line',
         smooth: true,
-        yAxisIndex: 0,
+        symbol: 'circle',
+        symbolSize: 6,
         data: series.map(s => s.rowCount),
-        lineStyle: { width: 2.5, color: '#0E42D2' },
-        itemStyle: { color: '#0E42D2' },
-        areaStyle: { color: isDark ? 'rgba(59,130,246,0.2)' : 'rgba(14,66,210,0.12)' }
+        lineStyle: { width: 2.5, color: totalColor },
+        itemStyle: { color: totalColor },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: isDark ? 'rgba(96,165,250,0.22)' : 'rgba(14,66,210,0.16)' },
+              { offset: 1, color: isDark ? 'rgba(96,165,250,0.01)' : 'rgba(14,66,210,0.01)' }
+            ]
+          }
+        }
       },
       {
         name: '每日净增',
-        type: 'bar',
-        yAxisIndex: 1,
-        barMaxWidth: 20,
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 6,
+        lineStyle: { width: 2, color: deltaColor, type: 'dashed' },
+        itemStyle: { color: deltaColor },
         data: series.map(s => ({
           value: s.rowDelta,
-          itemStyle: {
-            color: s.rowDelta >= 0 ? '#10b981' : '#f43f5e',
-            borderRadius: s.rowDelta >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3]
-          }
+          itemStyle: { color: s.rowDelta < 0 ? '#f43f5e' : deltaColor }
         }))
       }
     ]

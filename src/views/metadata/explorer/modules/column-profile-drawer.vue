@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue';
 import { fetchGetColumnProfileHistory } from '@/service/api/metadata';
 import { type ECOption, useEcharts } from '@/hooks/common/echarts';
 import { useThemeStore } from '@/store/modules/theme';
-import DictTag from '@/components/custom/dict-tag.vue';
 import { formatCount } from '../utils';
 
 defineOptions({ name: 'ColumnProfileDrawer' });
@@ -195,22 +194,6 @@ watch(
             }}
           </NDescriptionsItem>
         </NDescriptions>
-
-        <!-- 210 公安命名实体识别卡 -->
-        <NCard v-if="column.recognizedEntityType" size="small" title="GADSJ 210 公安命名实体识别结果">
-          <div class="flex flex-wrap items-center gap-10px">
-            <DictTag size="medium" :value="column.recognizedEntityType" dict-code="meta_named_entity_type" />
-            <span v-if="column.namedEntities?.hitRate" class="text-12px text-slate-500">
-              样本命中率
-              <strong class="text-primary">{{ column.namedEntities.hitRate }}%</strong>
-              （{{ column.namedEntities.hitCount }} / {{ column.namedEntities.sampleSize }}）
-            </span>
-            <NTag v-if="column.suggestedFieldCategoryCode" size="small" :bordered="false" type="warning">
-              231 推荐分类: {{ column.suggestedFieldCategoryCode }} / 敏感度:
-              {{ column.suggestedSensitivityCategoryCode }}
-            </NTag>
-          </div>
-        </NCard>
 
         <!-- 数值分位数卡片 -->
         <NCard v-if="hasQuantiles && column.quantiles" size="small" title="数值分位数统计（P25 / P50 / P75 / P95）">

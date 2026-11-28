@@ -37,6 +37,13 @@ const dayOptions = [
   { label: '近 90 天', value: 90 }
 ];
 
+interface TooltipItem {
+  axisValue?: string;
+  marker?: string;
+  seriesName?: string;
+  value?: number | { value?: number };
+}
+
 function buildChartOption(): ECOption {
   const isDark = themeStore.darkMode;
   const seriesData = trend.value?.dailySeries || [];
@@ -44,62 +51,86 @@ function buildChartOption(): ECOption {
   const isRows = metricMode.value === 'rows';
   const totals = seriesData.map(p => (isRows ? p.totalRows : Number((p.totalStorageBytes / 1024 / 1024).toFixed(2))));
   const deltas = seriesData.map(p => (isRows ? p.totalRowDelta : Number((p.totalStorageDelta / 1024 / 1024).toFixed(2))));
+  const unitLabel = isRows ? '行' : 'MB';
 
   const textColor = isDark ? '#cbd5e1' : '#475569';
   const splitLineColor = isDark ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.22)';
+  const totalColor = isDark ? '#60a5fa' : '#0E42D2';
+  const deltaColor = '#f97316';
 
   return {
     tooltip: {
       trigger: 'axis',
-      axisPointer: { type: 'cross' }
+      axisPointer: { type: 'line' },
+      formatter: (params: unknown) => {
+        const items = (Array.isArray(params) ? params : [params]) as TooltipItem[];
+        const lines = items.map(item => {
+          const rawVal = typeof item.value === 'object' && item.value !== null ? item.value.value : item.value;
+          const num = Number(rawVal ?? 0);
+          const prefix = item.seriesName?.includes('净增') && num > 0 ? '+' : '';
+          return `${item.marker ?? ''}${item.seriesName ?? ''}：<b>${prefix}${num.toLocaleString('zh-CN')}</b> ${unitLabel}`;
+        });
+        return [items[0]?.axisValue ?? '', ...lines].join('<br/>');
+      }
     },
     legend: {
       top: 0,
       textStyle: { color: textColor }
     },
-    grid: { left: 56, right: 56, top: 38, bottom: 28 },
+    grid: { left: 56, right: 24, top: 38, bottom: 28 },
     xAxis: {
       type: 'category',
+      boundaryGap: dates.length <= 1,
       data: dates,
       axisLabel: { color: textColor, fontSize: 11 }
     },
-    yAxis: [
-      {
-        type: 'value',
-        name: isRows ? '总行数' : '总存储(MB)',
-        nameTextStyle: { color: textColor },
-        axisLabel: { color: textColor, fontSize: 11 },
-        splitLine: { lineStyle: { color: splitLineColor } }
+    yAxis: {
+      type: 'value',
+      name: isRows ? '行数' : '容量(MB)',
+      nameTextStyle: { color: textColor },
+      axisLabel: {
+        color: textColor,
+        fontSize: 11,
+        formatter: (v: number) =>
+          isRows && Math.abs(v) >= 10000 ? `${(v / 10000).toFixed(v % 10000 === 0 ? 0 : 1)}万` : String(v)
       },
-      {
-        type: 'value',
-        name: isRows ? '日净增行' : '日净增(MB)',
-        nameTextStyle: { color: textColor },
-        axisLabel: { color: textColor, fontSize: 11 },
-        splitLine: { show: false }
-      }
-    ],
+      splitLine: { lineStyle: { color: splitLineColor } }
+    },
     series: [
       {
         name: isRows ? '整库总行数' : '整库总存储(MB)',
         type: 'line',
         smooth: true,
-        yAxisIndex: 0,
+        symbol: 'circle',
+        symbolSize: 6,
         data: totals,
-        lineStyle: { width: 2.5, color: '#0E42D2' },
-        itemStyle: { color: '#0E42D2' },
+        lineStyle: { width: 2.5, color: totalColor },
+        itemStyle: { color: totalColor },
         areaStyle: {
-          color: isDark ? 'rgba(59, 130, 246, 0.22)' : 'rgba(14, 66, 210, 0.14)'
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: isDark ? 'rgba(96, 165, 250, 0.22)' : 'rgba(14, 66, 210, 0.16)' },
+              { offset: 1, color: isDark ? 'rgba(96, 165, 250, 0.01)' : 'rgba(14, 66, 210, 0.01)' }
+            ]
+          }
         }
       },
       {
         name: isRows ? '日净增行数' : '日净增存储(MB)',
-        type: 'bar',
-        yAxisIndex: 1,
-        barMaxWidth: 22,
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 6,
+        lineStyle: { width: 2, color: deltaColor, type: 'dashed' },
+        itemStyle: { color: deltaColor },
         data: deltas.map(v => ({
           value: v,
-          itemStyle: { color: v >= 0 ? '#10b981' : '#f43f5e', borderRadius: v >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3] }
+          itemStyle: { color: v < 0 ? '#f43f5e' : deltaColor }
         }))
       }
     ]

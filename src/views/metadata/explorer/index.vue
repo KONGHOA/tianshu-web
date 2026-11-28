@@ -15,6 +15,7 @@ import DictTag from '@/components/custom/dict-tag.vue';
 import DatasourceTypeIcon from '../components/datasource-type-icon.vue';
 import HierarchyEntitiesPanel from './modules/hierarchy-entities-panel.vue';
 import SyncScheduleTab from './modules/sync-schedule-tab.vue';
+import TableClassificationTab from './modules/table-classification-tab.vue';
 import TableColumnsTab from './modules/table-columns-tab.vue';
 import TableOverviewTab from './modules/table-overview-tab.vue';
 import TableProfileTab from './modules/table-profile-tab.vue';
@@ -36,6 +37,10 @@ useDict('meta_ga_sensitivity_category');
 useDict('meta_ga_acquire_mode');
 useDict('meta_profile_status');
 useDict('meta_named_entity_type');
+useDict('meta_entity_category');
+useDict('meta_cls_match_mode');
+useDict('meta_cls_review_status');
+useDict('meta_mask_strategy');
 
 const route = useRoute();
 const router = useRouter();
@@ -64,7 +69,9 @@ const ctx = ref<HierarchyContext>({});
 const dsTab = ref<'databases' | 'tables' | 'volume' | 'schedule'>('databases');
 const dbTab = ref<'schemas' | 'tables' | 'volume' | 'schedule'>('schemas');
 const schemaTab = ref<'tables' | 'volume' | 'schedule'>('tables');
-const tableTab = ref<'overview' | 'columns' | 'profile' | 'sample' | 'versions' | 'schedule'>('overview');
+const tableTab = ref<'overview' | 'columns' | 'profile' | 'classification' | 'sample' | 'versions' | 'schedule'>(
+  'overview'
+);
 
 const tableLoading = ref(false);
 const syncing = ref(false);
@@ -604,8 +611,11 @@ onMounted(() => {
           </template>
           <TableColumnsTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
         </NTabPane>
-        <NTabPane name="profile" tab="210 数据探查画像">
+        <NTabPane name="profile" tab="数据探查画像">
           <TableProfileTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
+        </NTabPane>
+        <NTabPane name="classification" tab="实体识别与 231 分级">
+          <TableClassificationTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
         </NTabPane>
         <NTabPane v-if="hasAuth('metadata:sample:preview')" name="sample" tab="脱敏样例预览">
           <TableSampleTab :table-detail="tableDetail" />

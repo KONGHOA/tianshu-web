@@ -27,6 +27,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   demo_tree: () => import("@/views/demo/tree/index.vue"),
   home: () => import("@/views/home/index.vue"),
   metadata_application: () => import("@/views/metadata/application/index.vue"),
+  metadata_classification: () => import("@/views/metadata/classification/index.vue"),
   metadata_datasource: () => import("@/views/metadata/datasource/index.vue"),
   metadata_explorer: () => import("@/views/metadata/explorer/index.vue"),
   monitor_cache: () => import("@/views/monitor/cache/index.vue"),

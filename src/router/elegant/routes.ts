@@ -134,6 +134,15 @@ export const generatedRoutes: GeneratedRoute[] = [
         }
       },
       {
+        name: 'metadata_classification',
+        path: '/metadata/classification',
+        component: 'view.metadata_classification',
+        meta: {
+          title: 'metadata_classification',
+          i18nKey: 'route.metadata_classification'
+        }
+      },
+      {
         name: 'metadata_datasource',
         path: '/metadata/datasource',
         component: 'view.metadata_datasource',

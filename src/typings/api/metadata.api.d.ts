@@ -865,5 +865,207 @@ declare namespace Api {
       columns: SampleColumnMeta[];
       rows: Array<Record<string, any>>;
     }
+
+    // ==================== 批次 4：独立 210 公安实体识别与 231 分级可配置规则中心 ====================
+
+    type EntityCategory =
+      | 'PERSON_IDENTITY'
+      | 'CONTACT'
+      | 'FINANCE'
+      | 'VEHICLE'
+      | 'NETWORK_DEVICE'
+      | 'POLICE_BUSINESS'
+      | 'CUSTOM';
+
+    type ClassificationMatchMode = 'CONTENT_ONLY' | 'META_ONLY' | 'CONTENT_OR_META' | 'CONTENT_AND_META';
+    type ClassificationContentMatchType = 'BUILTIN_VALIDATOR' | 'REGEX_EXACT' | 'REGEX_CONTAINS' | 'DICT_SET' | 'NONE';
+    type ClassificationMatchLevel = 'DETECTED' | 'MIXED_RISK' | 'META_SUGGESTED' | 'NOT_MATCHED';
+    type ClassificationReviewStatus = 'PENDING' | 'ACCEPTED' | 'IGNORED';
+    type ClassificationScanMode = 'SAMPLE' | 'META_ONLY';
+    type ClassificationScopeType = 'TABLE' | 'SCHEMA' | 'DATABASE' | 'DATASOURCE';
+    type ClassificationExecStatus = 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'PARTIAL_SUCCESS' | 'FAILED' | 'CANCELLED';
+
+    interface EntityValidatorMeta {
+      code: string;
+      name: string;
+      description: string;
+    }
+
+    interface ClassificationRule {
+      ruleId: CommonType.IdType;
+      ruleCode: string;
+      ruleName: string;
+      entityCategory: EntityCategory;
+      isBuiltin: '0' | '1';
+      matchMode: ClassificationMatchMode;
+      contentMatchType: ClassificationContentMatchType;
+      contentPattern?: string;
+      validatorCode?: string;
+      columnNamePattern?: string;
+      columnCommentPattern?: string;
+      targetDataTypes?: string;
+      skipPk: '0' | '1';
+      hitThreshold: number;
+      mixedAlertThreshold: number;
+      mixedMinHits: number;
+      fieldCategoryCode?: string;
+      sensitivityCategoryCode?: string;
+      maskStrategy: string;
+      priority: number;
+      enabled: '0' | '1';
+      remark?: string;
+      createTime?: string;
+      updateTime?: string;
+    }
+
+    interface ClassificationRuleQueryParams {
+      keyword?: string;
+      entityCategory?: string | null;
+      matchMode?: string | null;
+      enabled?: string | null;
+      isBuiltin?: string | null;
+    }
+
+    interface ClassificationRuleOperateParams {
+      ruleId?: CommonType.IdType | null;
+      ruleCode: string;
+      ruleName: string;
+      entityCategory: string;
+      matchMode: ClassificationMatchMode;
+      contentMatchType: ClassificationContentMatchType;
+      contentPattern?: string;
+      validatorCode?: string;
+      columnNamePattern?: string;
+      columnCommentPattern?: string;
+      targetDataTypes?: string;
+      skipPk: '0' | '1';
+      hitThreshold: number;
+      mixedAlertThreshold: number;
+      mixedMinHits: number;
+      fieldCategoryCode?: string;
+      sensitivityCategoryCode?: string;
+      maskStrategy: string;
+      priority: number;
+      enabled: '0' | '1';
+      remark?: string;
+    }
+
+    interface ClassificationRuleTestParams {
+      rule: ClassificationRuleOperateParams;
+      columnName?: string;
+      columnComment?: string;
+      dataType?: string;
+      isPk?: '0' | '1';
+      sampleValues: string[];
+    }
+
+    interface ClassificationRuleTestLineResult {
+      rawValue: string;
+      matched: boolean;
+      extractedToken?: string;
+      maskedPreview?: string;
+    }
+
+    interface ClassificationRuleTestResult {
+      matchLevel: ClassificationMatchLevel;
+      matchSource: string;
+      metaMatched: boolean;
+      sampleSize: number;
+      hitCount: number;
+      hitRate: number;
+      lineResults: ClassificationRuleTestLineResult[];
+    }
+
+    interface ClassificationScanParams {
+      scopeType: ClassificationScopeType;
+      dsId?: CommonType.IdType | null;
+      dbId?: CommonType.IdType | null;
+      schemaId?: CommonType.IdType | null;
+      tableId?: CommonType.IdType | null;
+      scanMode: ClassificationScanMode;
+      sampleRowsLimit?: number;
+      async?: boolean;
+    }
+
+    interface ClassificationExecution {
+      execId: CommonType.IdType;
+      scopeType: ClassificationScopeType;
+      dsId: CommonType.IdType;
+      dsName?: string;
+      dbId?: CommonType.IdType | null;
+      schemaId?: CommonType.IdType | null;
+      tableId?: CommonType.IdType | null;
+      tableName?: string;
+      scanMode: ClassificationScanMode;
+      sampleRowsLimit: number;
+      status: ClassificationExecStatus;
+      totalTables: number;
+      completedTables: number;
+      totalColumns: number;
+      scannedRows: number;
+      detectedColumns: number;
+      mixedRiskColumns: number;
+      failedTables: number;
+      errorMessage?: string;
+      startTime?: string;
+      endTime?: string;
+      durationMs?: number;
+      createTime?: string;
+    }
+
+    type ClassificationExecutionList = Common.PaginatingQueryRecord<ClassificationExecution>;
+
+    interface ClassificationResult {
+      resultId: CommonType.IdType;
+      execId?: CommonType.IdType;
+      dsId: CommonType.IdType;
+      dsName?: string;
+      tableId: CommonType.IdType;
+      tableName?: string;
+      columnId: CommonType.IdType;
+      columnName: string;
+      columnDisplayName?: string;
+      columnDataType?: string;
+      currentFieldCategoryCode?: string;
+      currentSensitivityCategoryCode?: string;
+      ruleId: CommonType.IdType;
+      ruleCode: string;
+      ruleName: string;
+      entityCategory?: string;
+      matchLevel: ClassificationMatchLevel;
+      matchSource: string;
+      sampleSize: number;
+      hitCount: number;
+      hitRate: number;
+      maskedSamples?: string[] | null;
+      breakdown?: Record<string, any> | null;
+      suggestedFieldCategoryCode?: string;
+      suggestedSensitivityCategoryCode?: string;
+      suggestedMaskStrategy?: string;
+      reviewStatus: ClassificationReviewStatus;
+      reviewedBy?: CommonType.IdType | null;
+      reviewedTime?: string;
+      reviewRemark?: string;
+      scanTime?: string;
+    }
+
+    type ClassificationResultQueryParams = CommonType.RecordNullable<{
+      dsId: CommonType.IdType;
+      tableId: CommonType.IdType;
+      ruleCode: string;
+      matchLevel: ClassificationMatchLevel;
+      reviewStatus: ClassificationReviewStatus;
+      keyword: string;
+    }> &
+      Api.Common.CommonSearchParams;
+
+    type ClassificationResultList = Common.PaginatingQueryRecord<ClassificationResult>;
+
+    interface ClassificationReviewParams {
+      resultIds: CommonType.IdType[];
+      action: 'ACCEPT' | 'IGNORE' | 'RESET';
+      overwriteExisting?: boolean;
+      reviewRemark?: string;
+    }
   }
 }

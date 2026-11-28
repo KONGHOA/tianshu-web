@@ -2,10 +2,9 @@
 import { computed, ref, watch } from 'vue';
 import { NButton, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
-import { fetchApplyNerSuggestions, fetchGetTableProfile, fetchTriggerTableProfile } from '@/service/api/metadata';
+import { fetchGetTableProfile, fetchTriggerTableProfile } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
 import { useDownload } from '@/hooks/business/download';
-import DictTag from '@/components/custom/dict-tag.vue';
 import { formatCount } from '../utils';
 import ColumnProfileDrawer from './column-profile-drawer.vue';
 
@@ -26,12 +25,10 @@ const { download } = useDownload();
 
 const loading = ref(false);
 const profiling = ref(false);
-const applying = ref(false);
 const overview = ref<Api.Metadata.TableProfileOverview | null>(null);
 
 const profileMode = ref<Api.Metadata.ProfileMode>('DEEP');
 const samplePolicy = ref<Api.Metadata.SamplePolicy>('AUTO_DYNAMIC');
-const enableNer = ref(true);
 const showPartitionFilter = ref(false);
 const filterCol = ref<string | null>(null);
 const filterOp = ref<Api.Metadata.FilterOperator>('EQ');
@@ -42,7 +39,7 @@ const drawerVisible = ref(false);
 const activeCol = ref<Api.Metadata.ColumnProfile | null>(null);
 
 const profileModeOptions = [
-  { label: '深度探查（标量 + TopN + 直方图 + 210实体）', value: 'DEEP' },
+  { label: '深度探查（标量 + TopN + 数值直方图/分位数）', value: 'DEEP' },
   { label: '基础探查（Single-Pass 极速标量）', value: 'BASIC' }
 ];
 
@@ -99,14 +96,13 @@ async function handleRunProfile() {
       profileMode: profileMode.value,
       samplePolicy: samplePolicy.value,
       sampleRowsLimit: 100000,
-      enableNer: enableNer.value,
       async: false,
       partitionFilter
     });
     if (!error && data) {
       if (data.status === 'SUCCESS') {
         window.$message?.success(
-          `210 数据探查完成：扫描 ${formatCount(data.scannedRows)} 行，综合质量分 ${data.qualityScore}，识别 ${data.nerDetectedColumns} 列敏感实体`
+          `数据探查完成：扫描 ${formatCount(data.scannedRows)} 行，综合质量分 ${data.qualityScore}`
         );
       } else {
         window.$message?.error(data.errorMessage || '数据探查执行失败');
@@ -119,28 +115,11 @@ async function handleRunProfile() {
   }
 }
 
-async function handleApplySuggestions(columnIds?: CommonType.IdType[]) {
-  applying.value = true;
-  try {
-    const { data, error } = await fetchApplyNerSuggestions(props.tableDetail.tableId, {
-      columnIds,
-      overwriteExisting: false
-    });
-    if (!error) {
-      window.$message?.success(`已采纳 ${data ?? 0} 个字段的 GADSJ 231 敏感分类分级建议（已有人工标注未受影响）`);
-      await loadProfile();
-      emit('updated');
-    }
-  } finally {
-    applying.value = false;
-  }
-}
-
 async function handleExportExcel() {
   await download(
     `/metadata/profile/table/${props.tableDetail.tableId}/export`,
     {},
-    `210探查报告_${props.tableDetail.tableName}.xlsx`
+    `数据探查报告_${props.tableDetail.tableName}.xlsx`
   );
 }
 
@@ -272,30 +251,6 @@ const columns = computed<DataTableColumns<Api.Metadata.ColumnProfile>>(() => [
     }
   },
   {
-    key: 'recognizedEntityType',
-    title: '210 公安实体 & 231 建议',
-    width: 205,
-    render: row => {
-      if (!row.recognizedEntityType) return <span class="text-12px text-slate-400">-</span>;
-      return (
-        <div class="flex flex-wrap items-center gap-4px">
-          <DictTag size="small" value={row.recognizedEntityType} dictCode="meta_named_entity_type" />
-          {row.hasPendingNerSuggestion && hasAuth('metadata:catalog:edit') && (
-            <NButton
-              size="tiny"
-              type="warning"
-              secondary
-              loading={applying.value}
-              onClick={() => handleApplySuggestions([row.columnId])}
-            >
-              采纳 231
-            </NButton>
-          )}
-        </div>
-      );
-    }
-  },
-  {
     key: 'operate',
     title: '分布详情',
     width: 88,
@@ -324,9 +279,8 @@ watch(
     <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px">
       <div class="flex flex-wrap items-center justify-between gap-10px">
         <div class="flex flex-wrap items-center gap-8px">
-          <NSelect v-model:value="profileMode" size="small" :options="profileModeOptions" class="w-285px" />
+          <NSelect v-model:value="profileMode" size="small" :options="profileModeOptions" class="w-300px" />
           <NSelect v-model:value="samplePolicy" size="small" :options="samplePolicyOptions" class="w-195px" />
-          <NCheckbox v-model:checked="enableNer">210 实体识别</NCheckbox>
           <NCheckbox v-model:checked="showPartitionFilter">分区裁剪</NCheckbox>
         </div>
 
@@ -337,7 +291,7 @@ watch(
             secondary
             @click="handleExportExcel"
           >
-            导出 210 报告 (.xlsx)
+            导出探查报告 (.xlsx)
           </NButton>
           <NButton
             v-if="hasAuth('metadata:profile:execute')"
@@ -346,7 +300,7 @@ watch(
             :loading="profiling"
             @click="handleRunProfile"
           >
-            立即执行 210 探查
+            立即执行数据探查
           </NButton>
         </div>
       </div>
@@ -381,10 +335,7 @@ watch(
     <NSpin :show="loading || profiling">
       <!-- 未探查空态 -->
       <NCard v-if="!loading && (!overview || !overview.hasProfile)" size="small" :bordered="false" class="card-wrapper">
-        <NEmpty
-          description="该表尚未执行 GADSJ 210 数据探查，点击上方「立即执行 210 探查」生成完整画像"
-          class="py-48px"
-        >
+        <NEmpty description="该表尚未执行数据探查，点击上方「立即执行数据探查」生成完整质量画像" class="py-48px">
           <template #extra>
             <NButton
               v-if="hasAuth('metadata:profile:execute')"
@@ -393,16 +344,16 @@ watch(
               :loading="profiling"
               @click="handleRunProfile"
             >
-              立即执行首次 210 探查
+              立即执行首次数据探查
             </NButton>
           </template>
         </NEmpty>
       </NCard>
 
       <div v-else-if="overview" class="flex-col-stretch gap-12px">
-        <!-- 4 项质量与实体 KPI 卡片 -->
-        <NGrid :cols="4" :x-gap="12" :y-gap="10" responsive="screen" item-responsive>
-          <NGridItem span="4 m:2 l:1">
+        <!-- 3 项数据质量画像 KPI 卡片 -->
+        <NGrid :cols="3" :x-gap="12" :y-gap="10" responsive="screen" item-responsive>
+          <NGridItem span="3 m:1">
             <NCard size="small" :bordered="false" class="card-wrapper">
               <div class="text-12px text-slate-500 dark:text-slate-400">综合质量健康分 (GA 232)</div>
               <div class="mt-6px flex items-center justify-between gap-10px">
@@ -424,7 +375,7 @@ watch(
               </div>
             </NCard>
           </NGridItem>
-          <NGridItem span="4 m:2 l:1">
+          <NGridItem span="3 m:1">
             <NCard size="small" :bordered="false" class="card-wrapper">
               <div class="text-12px text-slate-500 dark:text-slate-400">232 三类质量指标</div>
               <div class="mt-8px flex items-center justify-between text-12px tabular-nums">
@@ -443,7 +394,7 @@ watch(
               </div>
             </NCard>
           </NGridItem>
-          <NGridItem span="4 m:2 l:1">
+          <NGridItem span="3 m:1">
             <NCard size="small" :bordered="false" class="card-wrapper">
               <div class="text-12px text-slate-500 dark:text-slate-400">探查采样规模</div>
               <div class="mt-6px flex items-baseline justify-between">
@@ -454,36 +405,16 @@ watch(
               </div>
             </NCard>
           </NGridItem>
-          <NGridItem span="4 m:2 l:1">
-            <NCard size="small" :bordered="false" class="card-wrapper">
-              <div class="text-12px text-slate-500 dark:text-slate-400">210 公安命名实体识别</div>
-              <div class="mt-6px flex items-center justify-between gap-6px">
-                <span class="text-22px text-amber-600 font-700 tabular-nums dark:text-amber-400">
-                  {{ overview.nerDetectedCount }} 列
-                </span>
-                <NButton
-                  v-if="overview.pendingSuggestionCount > 0 && hasAuth('metadata:catalog:edit')"
-                  size="tiny"
-                  type="warning"
-                  :loading="applying"
-                  @click="handleApplySuggestions()"
-                >
-                  一键采纳 {{ overview.pendingSuggestionCount }} 项 231 建议
-                </NButton>
-                <NTag v-else size="tiny" :bordered="false" type="success">231 已对齐</NTag>
-              </div>
-            </NCard>
-          </NGridItem>
         </NGrid>
 
         <!-- 列级全量探查指标表 -->
-        <NCard size="small" :bordered="false" title="列级探查指标与 210 实体识别明细" class="card-wrapper">
+        <NCard size="small" :bordered="false" title="列级数据探查指标明细" class="card-wrapper">
           <NDataTable
             size="small"
             :columns="columns"
             :data="overview.columns"
             :row-key="r => r.columnId"
-            :scroll-x="1180"
+            :scroll-x="980"
           />
         </NCard>
       </div>

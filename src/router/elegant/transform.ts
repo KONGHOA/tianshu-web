@@ -179,6 +179,7 @@ const routeMap: RouteMap = {
   "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?",
   "metadata": "/metadata",
   "metadata_application": "/metadata/application",
+  "metadata_classification": "/metadata/classification",
   "metadata_datasource": "/metadata/datasource",
   "metadata_explorer": "/metadata/explorer",
   "monitor": "/monitor",
