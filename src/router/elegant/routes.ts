@@ -116,6 +116,44 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'metadata',
+    path: '/metadata',
+    component: 'layout.base',
+    meta: {
+      title: 'metadata',
+      i18nKey: 'route.metadata'
+    },
+    children: [
+      {
+        name: 'metadata_application',
+        path: '/metadata/application',
+        component: 'view.metadata_application',
+        meta: {
+          title: 'metadata_application',
+          i18nKey: 'route.metadata_application'
+        }
+      },
+      {
+        name: 'metadata_datasource',
+        path: '/metadata/datasource',
+        component: 'view.metadata_datasource',
+        meta: {
+          title: 'metadata_datasource',
+          i18nKey: 'route.metadata_datasource'
+        }
+      },
+      {
+        name: 'metadata_explorer',
+        path: '/metadata/explorer',
+        component: 'view.metadata_explorer',
+        meta: {
+          title: 'metadata_explorer',
+          i18nKey: 'route.metadata_explorer'
+        }
+      }
+    ]
+  },
+  {
     name: 'monitor',
     path: '/monitor',
     component: 'layout.base',

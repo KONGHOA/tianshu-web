@@ -315,7 +315,11 @@ const local: App.I18n.Schema = {
     'workflow_task_my-document': 'My Document',
     'workflow_task_task-waiting': 'My Task Waiting',
     'workflow_task_task-finish': 'My Task Finish',
-    'workflow_task_task-copy': 'My Task Copy'
+    'workflow_task_task-copy': 'My Task Copy',
+    metadata: 'Metadata Center',
+    metadata_datasource: 'Datasource Center',
+    metadata_explorer: 'Metadata Explorer',
+    metadata_application: 'Source Applications'
   },
   menu: {
     system_tenant: 'Tenant Management',

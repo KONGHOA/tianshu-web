@@ -311,7 +311,11 @@ const local: App.I18n.Schema = {
     'workflow_task_my-document': '我发起的',
     'workflow_task_task-waiting': '我的待办',
     'workflow_task_task-finish': '我的已办',
-    'workflow_task_task-copy': '我的抄送'
+    'workflow_task_task-copy': '我的抄送',
+    metadata: '元数据中心',
+    metadata_datasource: '数据源中心',
+    metadata_explorer: '元数据工作台',
+    metadata_application: '来源应用系统'
   },
   menu: {
     system_tenant: '租户管理',

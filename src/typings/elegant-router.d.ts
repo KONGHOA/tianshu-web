@@ -31,6 +31,10 @@ declare module "@elegant-router/types" {
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
     "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?";
+    "metadata": "/metadata";
+    "metadata_application": "/metadata/application";
+    "metadata_datasource": "/metadata/datasource";
+    "metadata_explorer": "/metadata/explorer";
     "monitor": "/monitor";
     "monitor_cache": "/monitor/cache";
     "monitor_logininfor": "/monitor/logininfor";
@@ -110,6 +114,7 @@ declare module "@elegant-router/types" {
     | "home"
     | "iframe-page"
     | "login"
+    | "metadata"
     | "monitor"
     | "social-callback"
     | "system"
@@ -144,6 +149,9 @@ declare module "@elegant-router/types" {
     | "demo_demo"
     | "demo_tree"
     | "home"
+    | "metadata_application"
+    | "metadata_datasource"
+    | "metadata_explorer"
     | "monitor_cache"
     | "monitor_logininfor"
     | "monitor_online"
