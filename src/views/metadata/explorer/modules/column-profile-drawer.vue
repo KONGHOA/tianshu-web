@@ -19,6 +19,14 @@ const themeStore = useThemeStore();
 const historyLoading = ref(false);
 const historyPoints = ref<Api.Metadata.ColumnHistoryPoint[]>([]);
 
+const drawerTitle = computed(() => {
+  if (!props.column) return '字段画像分布详情';
+  const cmt = (props.column.displayComment || props.column.displayName || '').trim();
+  return cmt
+    ? `字段画像分布详情 — ${cmt} (${props.column.columnName})`
+    : `字段画像分布详情 — ${props.column.columnName}`;
+});
+
 const hasTopN = computed(() => Boolean(props.column?.topNValues && props.column.topNValues.length > 0));
 const hasHistogram = computed(() => Boolean(props.column?.histogram && props.column.histogram.length > 0));
 const hasQuantiles = computed(() => Boolean(props.column?.quantiles && Object.keys(props.column.quantiles).length > 0));
@@ -163,36 +171,38 @@ watch(
 </script>
 
 <template>
-  <NDrawer v-model:show="visible" :width="680" display-directive="show">
-    <NDrawerContent
-      :title="`字段画像分布详情 — ${column?.columnName || ''}`"
-      closable
-      body-content-class="flex-col-stretch gap-14px"
-    >
+  <NDrawer v-model:show="visible" :width="720" display-directive="show">
+    <NDrawerContent :title="drawerTitle" closable body-content-class="flex-col-stretch gap-14px">
       <template v-if="column">
-        <!-- 字段基础统计摘要 -->
+        <!-- 字段基础统计摘要（每项指标独立展示不合并） -->
         <NDescriptions label-placement="left" :column="3" size="small" bordered>
-          <NDescriptionsItem label="物理类型">{{ column.rawDataType || column.dataType }}</NDescriptionsItem>
-          <NDescriptionsItem label="采样行数">{{ formatCount(column.scannedRows) }}</NDescriptionsItem>
-          <NDescriptionsItem label="有效值数">{{ formatCount(column.validCount) }}</NDescriptionsItem>
-          <NDescriptionsItem label="空值 / 率">
-            {{ formatCount(column.nullCount) }} ({{ column.nullRate ?? 0 }}%)
+          <NDescriptionsItem label="字段名">
+            <span class="font-600 font-mono">{{ column.columnName }}</span>
           </NDescriptionsItem>
-          <NDescriptionsItem label="空串 / 率">
-            {{ formatCount(column.blankCount) }} ({{ column.blankRate ?? 0 }}%)
+          <NDescriptionsItem label="字段注释">
+            {{ column.displayComment || column.displayName || '-' }}
           </NDescriptionsItem>
-          <NDescriptionsItem label="去重 / 唯一率">
-            {{ formatCount(column.distinctCount) }} ({{ column.distinctRate ?? 0 }}%)
+          <NDescriptionsItem label="是否主键">{{ column.isPk === '1' ? '是' : '否' }}</NDescriptionsItem>
+          <NDescriptionsItem label="物理类型">
+            <span class="font-mono">{{ column.rawDataType || column.dataType }}</span>
           </NDescriptionsItem>
+          <NDescriptionsItem label="扫描行数">{{ formatCount(column.scannedRows) }}</NDescriptionsItem>
+          <NDescriptionsItem label="有效行数">{{ formatCount(column.validCount) }}</NDescriptionsItem>
+          <NDescriptionsItem label="空串数量">{{ formatCount(column.blankCount) }}</NDescriptionsItem>
+          <NDescriptionsItem label="空串率">{{ column.blankRate ?? 0 }}%</NDescriptionsItem>
+          <NDescriptionsItem label="空值数量">{{ formatCount(column.nullCount) }}</NDescriptionsItem>
+          <NDescriptionsItem label="空值率">{{ column.nullRate ?? 0 }}%</NDescriptionsItem>
+          <NDescriptionsItem label="去重数量">{{ formatCount(column.distinctCount) }}</NDescriptionsItem>
+          <NDescriptionsItem label="唯一率">{{ column.distinctRate ?? 0 }}%</NDescriptionsItem>
           <NDescriptionsItem label="最小值">{{ column.minVal || '-' }}</NDescriptionsItem>
           <NDescriptionsItem label="最大值">{{ column.maxVal || '-' }}</NDescriptionsItem>
-          <NDescriptionsItem label="均值 / 标准差">
-            {{
-              column.avgVal !== null && column.avgVal !== undefined
-                ? `${column.avgVal} / ${column.stddevVal ?? '-'}`
-                : '-'
-            }}
-          </NDescriptionsItem>
+          <NDescriptionsItem label="最小长度">{{ column.minLen ?? '-' }}</NDescriptionsItem>
+          <NDescriptionsItem label="最大长度">{{ column.maxLen ?? '-' }}</NDescriptionsItem>
+          <NDescriptionsItem label="平均长度">{{ column.avgLen ?? '-' }}</NDescriptionsItem>
+          <NDescriptionsItem label="均值">{{ column.avgVal ?? '-' }}</NDescriptionsItem>
+          <NDescriptionsItem label="标准差">{{ column.stddevVal ?? '-' }}</NDescriptionsItem>
+          <NDescriptionsItem label="零值数量">{{ column.zeroCount ?? '-' }}</NDescriptionsItem>
+          <NDescriptionsItem label="负值数量">{{ column.negativeCount ?? '-' }}</NDescriptionsItem>
         </NDescriptions>
 
         <!-- 数值分位数卡片 -->

@@ -849,6 +849,7 @@ declare namespace Api {
       columnId: CommonType.IdType;
       columnName: string;
       displayName?: string;
+      displayComment?: string;
       dataType: string;
       masked: boolean;
       maskStrategy: string;
