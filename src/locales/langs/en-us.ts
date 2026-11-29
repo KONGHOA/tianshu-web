@@ -320,7 +320,9 @@ const local: App.I18n.Schema = {
     metadata_datasource: 'Datasource Center',
     metadata_explorer: 'Metadata Explorer',
     metadata_application: 'Source Applications',
-    metadata_classification: 'Entity Classification'
+    metadata_classification: 'Entity Classification',
+    governance: 'Data Governance',
+    governance_lineage: 'Data Lineage'
   },
   menu: {
     system_tenant: 'Tenant Management',

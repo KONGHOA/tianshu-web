@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { NButton, NDivider, NPopconfirm, NProgress, NSpace, NSwitch } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
+import IconCarbonArrowRight from '~icons/carbon/arrow-right';
+import IconCarbonCatalog from '~icons/carbon/catalog';
 import {
   fetchBatchDeleteDatasource,
   fetchChangeDatasourceStatus,
@@ -207,7 +209,19 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.Datasource>>(() => [
       <div class="flex items-center gap-10px">
         <DatasourceTypeIcon type={row.dsType} size={30} />
         <div class="min-w-0">
-          <div class="truncate font-600">{row.dsName}</div>
+          {hasAuth('metadata:catalog:list') ? (
+            <button
+              type="button"
+              title="进入元数据工作台"
+              class="group inline-flex max-w-full cursor-pointer items-center gap-4px border-0 bg-transparent p-0 text-left text-slate-800 font-600 transition-colors hover:text-primary dark:text-slate-100"
+              onClick={() => handleOpenExplorer(row)}
+            >
+              <span class="truncate">{row.dsName}</span>
+              <IconCarbonArrowRight class="shrink-0 text-13px text-primary opacity-0 transition-opacity group-hover:opacity-100" />
+            </button>
+          ) : (
+            <div class="truncate font-600">{row.dsName}</div>
+          )}
           <div class="truncate text-11px text-slate-400 font-mono">{row.connSummary}</div>
         </div>
       </div>
@@ -279,8 +293,11 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.Datasource>>(() => [
       <NSpace justify="center" size={4}>
         {hasAuth('metadata:catalog:list') && (
           <>
-            <NButton text size="tiny" type="success" onClick={() => handleOpenExplorer(row)}>
-              元数据
+            <NButton text size="tiny" type="primary" onClick={() => handleOpenExplorer(row)}>
+              {{
+                icon: () => <IconCarbonCatalog class="text-12px" />,
+                default: () => '元数据'
+              }}
             </NButton>
             <NDivider vertical />
           </>
@@ -478,10 +495,15 @@ onMounted(() => {
                       <DatasourceTypeIcon :type="item.dsType" :size="38" />
                       <div class="min-w-0">
                         <div
-                          class="cursor-pointer truncate text-14px text-slate-800 font-600 hover:text-primary dark:text-slate-100"
-                          @click="handleDetail(item)"
+                          class="group inline-flex max-w-full cursor-pointer items-center gap-4px text-14px text-slate-800 font-600 transition-colors hover:text-primary dark:text-slate-100"
+                          :title="hasAuth('metadata:catalog:list') ? '进入元数据工作台' : '查看数据源详情'"
+                          @click="hasAuth('metadata:catalog:list') ? handleOpenExplorer(item) : handleDetail(item)"
                         >
-                          {{ item.dsName }}
+                          <span class="truncate">{{ item.dsName }}</span>
+                          <icon-carbon-arrow-right
+                            v-if="hasAuth('metadata:catalog:list')"
+                            class="shrink-0 text-13px text-primary opacity-0 transition-opacity group-hover:opacity-100"
+                          />
                         </div>
                         <div class="mt-2px truncate text-12px text-slate-400 font-mono">
                           {{ item.connSummary }}
@@ -532,9 +554,12 @@ onMounted(() => {
                       v-if="hasAuth('metadata:catalog:list')"
                       text
                       size="tiny"
-                      type="success"
+                      type="primary"
                       @click="handleOpenExplorer(item)"
                     >
+                      <template #icon>
+                        <icon-carbon-catalog class="text-12px" />
+                      </template>
                       元数据
                     </NButton>
                     <NButton text size="tiny" type="primary" @click="handleDetail(item)">详情</NButton>

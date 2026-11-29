@@ -61,7 +61,7 @@ let pollTimer: number | null = null;
 
 const syncModeOptions = [
   { label: '全量同步（含下线检测与版本对比）', value: 'FULL' },
-  { label: '仅同步新增表（保护存量）', value: 'NEW_TABLES_ONLY' }
+  { label: '仅同步新增表（极速跳过存量，适合 Hive/大库）', value: 'NEW_TABLES_ONLY' }
 ];
 
 function stopPolling() {
@@ -186,6 +186,13 @@ const execColumns = computed<DataTableColumns<Api.Metadata.SyncExecution>>(() =>
         {row.triggerType === 'MANUAL' ? '手动' : row.triggerType === 'SCHEDULE' ? '定时' : '集群'}
       </NTag>
     )
+  },
+  {
+    key: 'syncMode',
+    title: '同步模式',
+    width: 112,
+    align: 'center',
+    render: row => <DictTag size="small" value={row.syncMode} dictCode="meta_sync_mode" />
   },
   {
     key: 'stats',
@@ -392,7 +399,7 @@ onBeforeUnmount(() => {
             :columns="execColumns"
             :data="execRows"
             :row-key="r => r.execId"
-            :scroll-x="780"
+            :scroll-x="860"
           />
 
           <div class="mt-10px flex justify-end">

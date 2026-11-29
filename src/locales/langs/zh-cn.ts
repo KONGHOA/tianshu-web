@@ -316,7 +316,9 @@ const local: App.I18n.Schema = {
     metadata_datasource: '数据源中心',
     metadata_explorer: '元数据工作台',
     metadata_application: '来源应用系统',
-    metadata_classification: '实体识别与分级'
+    metadata_classification: '实体识别与分级',
+    governance: '数据治理',
+    governance_lineage: '数据血缘'
   },
   menu: {
     system_tenant: '租户管理',

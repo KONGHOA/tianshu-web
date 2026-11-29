@@ -174,6 +174,8 @@ const routeMap: RouteMap = {
   "demo": "/demo",
   "demo_demo": "/demo/demo",
   "demo_tree": "/demo/tree",
+  "governance": "/governance",
+  "governance_lineage": "/governance/lineage",
   "home": "/home",
   "iframe-page": "/iframe-page/:url",
   "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?",

@@ -80,6 +80,26 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
+    name: 'governance',
+    path: '/governance',
+    component: 'layout.base',
+    meta: {
+      title: 'governance',
+      i18nKey: 'route.governance'
+    },
+    children: [
+      {
+        name: 'governance_lineage',
+        path: '/governance/lineage',
+        component: 'view.governance_lineage',
+        meta: {
+          title: 'governance_lineage',
+          i18nKey: 'route.governance_lineage'
+        }
+      }
+    ]
+  },
+  {
     name: 'home',
     path: '/home',
     component: 'layout.base$view.home',

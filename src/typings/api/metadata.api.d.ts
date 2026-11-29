@@ -434,6 +434,8 @@ declare namespace Api {
       recordSensitivityLevel?: string;
       acquireModeCode?: string;
       catalogResourceCode?: string;
+      orgLayerCode?: string;
+      orgLayerManual?: string;
       commentUpdatedBy?: CommonType.IdType;
       commentUpdatedByName?: string;
       commentUpdatedTime?: string;
@@ -460,6 +462,8 @@ declare namespace Api {
       recordSensitivityLevel?: string;
       acquireModeCode?: string;
       catalogResourceCode?: string;
+      orgLayerCode?: string;
+      orgLayerManual?: string;
     }
 
     interface ColumnGovernanceOperateParams {
@@ -668,6 +672,7 @@ declare namespace Api {
       syncMode?: SyncMode;
       collectStats?: boolean;
       async?: boolean;
+      dbName?: string;
       schemaName?: string;
       tableName?: string;
     }
