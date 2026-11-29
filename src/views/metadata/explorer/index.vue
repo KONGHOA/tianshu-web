@@ -699,6 +699,7 @@ onMounted(() => {
           :ds-id="activeDsId"
           :db-id="ctx.dbId"
           :schema-id="ctx.schemaId"
+          :schema-name="ctx.schemaName"
           :refresh-trigger="refreshTick"
           @drill-table="handleDrillTable"
         />

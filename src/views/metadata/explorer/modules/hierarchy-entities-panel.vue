@@ -3,8 +3,10 @@ import { computed, ref, watch } from 'vue';
 import { NButton, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import { fetchCatalogDatabases, fetchCatalogSchemas, fetchCatalogTables } from '@/service/api/metadata';
+import { useAuth } from '@/hooks/business/auth';
 import DictTag from '@/components/custom/dict-tag.vue';
 import { formatBytes, formatCount, formatDelta } from '../utils';
+import ColumnCommentImportModal from './column-comment-import-modal.vue';
 import CommentInlineCell from './comment-inline-cell.vue';
 
 defineOptions({ name: 'HierarchyEntitiesPanel' });
@@ -14,6 +16,7 @@ interface Props {
   dsId: CommonType.IdType;
   dbId?: CommonType.IdType | null;
   schemaId?: CommonType.IdType | null;
+  schemaName?: string;
   refreshTrigger?: number;
 }
 
@@ -25,7 +28,10 @@ const emit = defineEmits<{
   (e: 'drillTable', tableId: CommonType.IdType): void;
 }>();
 
+const { hasAuth } = useAuth();
+
 const loading = ref(false);
+const importModalVisible = ref(false);
 const keyword = ref('');
 const objectType = ref<string | null>(null);
 const onlyCommentChanged = ref(false);
@@ -453,7 +459,7 @@ watch(
                 ? '搜索 Schema 名称...'
                 : '搜索表名 / 表注释 / 业务含义...'
           "
-          class="w-260px"
+          class="shrink-0 !w-260px"
           @keyup.enter="handleSearch"
         />
         <template v-if="mode === 'tables'">
@@ -477,6 +483,18 @@ watch(
         <NTag size="small" :bordered="false" type="primary">
           共 {{ total }} {{ mode === 'databases' ? '个数据库' : mode === 'schemas' ? '个 Schema' : '张表 / 视图' }}
         </NTag>
+        <NButton
+          v-if="mode === 'tables' && schemaId && hasAuth('metadata:catalog:edit')"
+          size="small"
+          type="primary"
+          ghost
+          @click="importModalVisible = true"
+        >
+          <template #icon>
+            <span class="i-carbon-upload text-13px" />
+          </template>
+          批量导入注释
+        </NButton>
       </div>
     </div>
 
@@ -531,5 +549,14 @@ watch(
         />
       </div>
     </template>
+
+    <ColumnCommentImportModal
+      v-if="mode === 'tables' && schemaId"
+      v-model:visible="importModalVisible"
+      scope="schema"
+      :schema-id="schemaId"
+      :target-name="schemaName"
+      @imported="loadData"
+    />
   </NCard>
 </template>

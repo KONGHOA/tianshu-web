@@ -693,15 +693,15 @@ onBeforeUnmount(() => {
           placeholder="选择分区/时间字段"
           class="w-210px"
         />
-        <NSelect v-model:value="filterOp" size="small" :options="operatorOptions" class="w-130px" />
-        <NInput v-model:value="filterVal" size="small" clearable placeholder="条件值" class="w-170px" />
+        <NSelect v-model:value="filterOp" size="small" :options="operatorOptions" class="shrink-0 !w-130px" />
+        <NInput v-model:value="filterVal" size="small" clearable placeholder="条件值" class="shrink-0 !w-170px" />
         <NInput
           v-if="filterOp === 'BETWEEN'"
           v-model:value="filterValEnd"
           size="small"
           clearable
           placeholder="结束值"
-          class="w-150px"
+          class="shrink-0 !w-150px"
         />
         <NButton v-if="hasActivePartitionFilter" size="tiny" quaternary @click="clearPartitionFilter">清空条件</NButton>
       </div>
@@ -1008,8 +1008,12 @@ onBeforeUnmount(() => {
                 size="small"
                 clearable
                 placeholder="搜索字段名 / 字段注释..."
-                class="w-200px"
-              />
+                class="shrink-0 !w-220px"
+              >
+                <template #prefix>
+                  <span class="i-carbon-search text-13px text-slate-400" />
+                </template>
+              </NInput>
             </div>
           </div>
 

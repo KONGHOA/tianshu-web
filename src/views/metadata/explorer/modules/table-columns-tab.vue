@@ -11,6 +11,7 @@ import {
 import { useAuth } from '@/hooks/business/auth';
 import { formatColumnType } from '../utils';
 import BusinessMeaningCell from './business-meaning-cell.vue';
+import ColumnCommentImportModal from './column-comment-import-modal.vue';
 import CommentInlineCell from './comment-inline-cell.vue';
 
 defineOptions({ name: 'TableColumnsTab' });
@@ -33,6 +34,7 @@ const keyword = ref('');
 const filterMode = ref<ColumnFilterMode>('ALL');
 const savingColId = ref<string | null>(null);
 const savingMeaningColId = ref<string | null>(null);
+const importModalVisible = ref(false);
 
 const allColumns = computed(() => props.tableDetail.columns || []);
 
@@ -220,41 +222,79 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
 </script>
 
 <template>
-  <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px">
+  <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px !p-14px">
     <div class="flex flex-wrap items-center justify-between gap-10px">
-      <div class="flex flex-wrap items-center gap-10px">
+      <!-- 左侧：标题 + 轻胶囊覆盖率统计 -->
+      <div class="flex flex-wrap items-center gap-8px">
+        <span class="text-14px text-slate-800 font-600 dark:text-slate-100">字段结构明细</span>
+        <span
+          class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-600 tabular-nums dark:bg-white/8 dark:text-slate-300"
+        >
+          注释 {{ commentedCount }}/{{ allColumns.length }}
+        </span>
+        <span
+          class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-500 tabular-nums dark:bg-white/8 dark:text-slate-400"
+        >
+          业务含义 {{ meaningCount }}/{{ allColumns.length }}
+        </span>
+        <span
+          v-if="modifiedCount > 0"
+          class="inline-flex items-center gap-5px rd-full bg-amber-500/12 px-8px py-2px text-11px text-amber-700 font-500 tabular-nums dark:bg-amber-400/15 dark:text-amber-300"
+          title="悬停单元格可溯源物理原注释"
+        >
+          <span class="h-6px w-6px rd-full bg-amber-500" />
+          已修订 {{ modifiedCount }} 列
+        </span>
+      </div>
+
+      <!-- 右侧：状态快筛 + 固定宽度搜索框 -->
+      <div class="flex flex-wrap items-center gap-8px">
+        <NRadioGroup v-model:value="filterMode" size="small" class="shrink-0">
+          <NRadioButton value="ALL">全部 ({{ allColumns.length }})</NRadioButton>
+          <NRadioButton value="MODIFIED">已修订 ({{ modifiedCount }})</NRadioButton>
+          <NRadioButton value="EMPTY">暂无注释 ({{ emptyCommentCount }})</NRadioButton>
+          <NRadioButton v-if="driftCount > 0" value="DRIFT">源已变 ({{ driftCount }})</NRadioButton>
+        </NRadioGroup>
         <NInput
           v-model:value="keyword"
           size="small"
           clearable
-          placeholder="搜索字段名 / 字段类型 / 注释 / 业务含义..."
-          class="w-270px"
-        />
-        <NRadioGroup v-model:value="filterMode" size="small">
-          <NRadioButton value="ALL">全部 ({{ allColumns.length }})</NRadioButton>
-          <NRadioButton value="MODIFIED">注释已修订 ({{ modifiedCount }})</NRadioButton>
-          <NRadioButton value="EMPTY">暂无注释 ({{ emptyCommentCount }})</NRadioButton>
-          <NRadioButton v-if="driftCount > 0" value="DRIFT">源注释已变 ({{ driftCount }})</NRadioButton>
-        </NRadioGroup>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-10px text-12px text-slate-500 dark:text-slate-400">
-        <span>注释 {{ commentedCount }}/{{ allColumns.length }}</span>
-        <span>业务含义 {{ meaningCount }}/{{ allColumns.length }}</span>
-        <span v-if="modifiedCount > 0" class="inline-flex items-center gap-5px text-amber-700 dark:text-amber-300">
-          <span class="h-6px w-6px rd-full bg-amber-500" />
-          已修订 {{ modifiedCount }} 列（悬停可看物理原注释）
-        </span>
+          placeholder="搜索字段名 / 类型 / 注释..."
+          class="shrink-0 !w-240px"
+        >
+          <template #prefix>
+            <span class="i-carbon-search text-13px text-slate-400" />
+          </template>
+        </NInput>
+        <NButton v-if="canEdit" size="small" type="primary" ghost class="shrink-0" @click="importModalVisible = true">
+          <template #icon>
+            <span class="i-carbon-upload text-13px" />
+          </template>
+          导入注释
+        </NButton>
       </div>
     </div>
 
-    <NDataTable
-      size="small"
-      :columns="columns"
-      :data="filteredColumns"
-      :row-key="r => r.columnId"
-      :scroll-x="1140"
-      :max-height="560"
+    <div class="overflow-hidden rd-8px border border-slate-200/80 dark:border-white/10">
+      <NDataTable
+        size="small"
+        striped
+        :bordered="false"
+        :single-line="false"
+        :columns="columns"
+        :data="filteredColumns"
+        :row-key="r => r.columnId"
+        :scroll-x="1160"
+        :max-height="560"
+      />
+    </div>
+
+    <ColumnCommentImportModal
+      v-model:visible="importModalVisible"
+      scope="table"
+      :table-id="tableDetail.tableId"
+      :target-name="tableDetail.tableName"
+      @imported="emit('updated')"
     />
   </NCard>
 </template>

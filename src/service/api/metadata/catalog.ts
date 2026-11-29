@@ -192,6 +192,30 @@ export function fetchUpdateColumnBusinessMeaning(columnId: CommonType.IdType, bu
   });
 }
 
+/** 批量导入单表字段注释（2列：字段名、字段注释） */
+export function fetchImportTableColumnComments(tableId: CommonType.IdType, file: File) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return request<Api.Metadata.ColumnCommentImportResult>({
+    url: `/metadata/catalog/table/${tableId}/columns/import-comments`,
+    method: 'post',
+    data: formData,
+    headers: { repeatSubmit: false }
+  });
+}
+
+/** Schema 级跨表批量导入表与字段注释（4列：表名、表注释、字段名、字段注释） */
+export function fetchImportSchemaColumnComments(schemaId: CommonType.IdType, file: File) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return request<Api.Metadata.ColumnCommentImportResult>({
+    url: `/metadata/catalog/schema/${schemaId}/columns/import-comments`,
+    method: 'post',
+    data: formData,
+    headers: { repeatSubmit: false }
+  });
+}
+
 /** 获取表结构 Major.Minor 版本历史时间轴 */
 export function fetchGetTableVersions(tableId: CommonType.IdType) {
   return request<Api.Metadata.MetaTableVersion[]>({

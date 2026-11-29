@@ -473,6 +473,18 @@ declare namespace Api {
       sjxbh?: string;
     }
 
+    interface ColumnCommentImportResult {
+      totalRows: number;
+      updatedTableCount: number;
+      updatedColumnCount: number;
+      affectedTableCount: number;
+      skippedBlankCount: number;
+      skippedUnchangedCount: number;
+      unmatchedCount: number;
+      unmatchedItems: string[];
+      warnings: string[];
+    }
+
     interface MetaTableVersion {
       versionId: CommonType.IdType;
       tableId: CommonType.IdType;
@@ -545,6 +557,7 @@ declare namespace Api {
     type SchemaChangeSearchParams = CommonType.RecordNullable<{
       dsId: CommonType.IdType;
       tableId: CommonType.IdType;
+      versionLabel: string;
       isBreaking: '0' | '1';
       changeType: string;
       keyword: string;
