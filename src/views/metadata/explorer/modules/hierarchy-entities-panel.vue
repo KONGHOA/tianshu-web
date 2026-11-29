@@ -327,7 +327,7 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
           width: 155,
           ellipsis: { tooltip: true },
           render: (row: Api.Metadata.MetaTableListItem) => (
-            <span class="text-12px text-slate-500 font-mono">
+            <span class="text-12px font-mono opacity-80">
               {row.dbName}.{row.schemaName}
             </span>
           )
@@ -358,7 +358,7 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
     ellipsis: { tooltip: true },
     render: row =>
       row.businessMeaning ? (
-        <span class="text-12px text-slate-600 dark:text-slate-300">{row.businessMeaning}</span>
+        <span class="text-12px">{row.businessMeaning}</span>
       ) : (
         <span class="text-12px text-slate-400">-</span>
       )
@@ -512,7 +512,7 @@ watch(
       />
       <div class="flex items-center justify-between pt-4px">
         <span class="text-12px text-slate-400">
-          支持全量分页浏览当前层级全部物理表与视图，点击表名查看表结构、数据探查与脱敏样例
+          支持全量分页浏览当前层级全部物理表与视图，点击表名查看字段结构、数据画像与数据预览
         </span>
         <NPagination
           v-model:page="pageNum"

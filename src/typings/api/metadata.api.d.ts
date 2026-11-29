@@ -707,7 +707,18 @@ declare namespace Api {
 
     type ProfileMode = 'FULL' | 'BASIC' | 'DEEP';
     type SamplePolicy = 'FULL' | 'PARTITION' | 'AUTO_DYNAMIC' | 'STATIC_ROWS';
-    type FilterOperator = 'EQ' | 'NE' | 'GT' | 'GTE' | 'LT' | 'LTE' | 'BETWEEN' | 'IN' | 'LIKE';
+    type FilterOperator =
+      | 'EQ'
+      | 'NE'
+      | 'GT'
+      | 'GTE'
+      | 'LT'
+      | 'LTE'
+      | 'BETWEEN'
+      | 'IN'
+      | 'LIKE'
+      | 'IS_NULL'
+      | 'IS_NOT_NULL';
 
     interface PartitionFilterParams {
       columnName?: string | null;
@@ -777,6 +788,7 @@ declare namespace Api {
       ordinalPosition: number;
       dataType: string;
       rawDataType: string;
+      isNullable?: '0' | '1';
       isPk: '0' | '1';
       displayName?: string;
       displayComment?: string;
@@ -889,7 +901,6 @@ declare namespace Api {
 
     interface SamplePreviewParams {
       limit?: number;
-      filter?: PartitionFilterParams | null;
     }
 
     interface SampleColumnMeta {
@@ -897,7 +908,11 @@ declare namespace Api {
       columnName: string;
       displayName?: string;
       displayComment?: string;
+      businessMeaning?: string;
       dataType: string;
+      rawDataType?: string;
+      isNullable?: '0' | '1';
+      isPk?: '0' | '1';
       masked: boolean;
       maskStrategy: string;
       maskReason?: string;

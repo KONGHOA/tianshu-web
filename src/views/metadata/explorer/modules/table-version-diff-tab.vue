@@ -262,13 +262,8 @@ watch(onlyBreakingChanges, () => {
 <template>
   <div class="flex-col-stretch gap-12px">
     <div class="flex gap-12px lt-lg:flex-col">
-      <!-- 左侧 Major.Minor 版本时间轴 -->
-      <NCard
-        size="small"
-        :bordered="false"
-        title="Major.Minor 版本时间轴"
-        class="w-260px shrink-0 card-wrapper lt-lg:w-full"
-      >
+      <!-- 左侧版本变更时间轴 -->
+      <NCard size="small" :bordered="false" title="版本变更时间轴" class="w-260px shrink-0 card-wrapper lt-lg:w-full">
         <NSpin :show="loading">
           <NEmpty v-if="!loading && versions.length === 0" description="暂无版本快照" class="py-24px" />
           <NTimeline v-else>
@@ -308,7 +303,7 @@ watch(onlyBreakingChanges, () => {
         </NSpin>
       </NCard>
 
-      <!-- 右侧双版本并排结构 Diff -->
+      <!-- 右侧版本结构对比 -->
       <NCard
         size="small"
         :bordered="false"
@@ -317,7 +312,7 @@ watch(onlyBreakingChanges, () => {
       >
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-8px">
-            <span class="text-14px font-600">双版本并排结构 Diff</span>
+            <span class="text-14px font-600">版本结构对比</span>
             <div class="flex flex-wrap items-center gap-8px">
               <NSelect
                 v-model:value="fromVersionId"

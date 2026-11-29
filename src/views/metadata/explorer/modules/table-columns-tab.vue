@@ -123,14 +123,23 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
   {
     key: 'columnName',
     title: '字段名',
-    minWidth: 175,
+    minWidth: 195,
     render: row => (
-      <div class="flex flex-wrap items-center gap-6px">
+      <div class="flex flex-wrap items-center gap-4px">
         <span class="text-13px font-600 font-mono">{row.columnName}</span>
         {row.isPk === '1' && (
-          <NTag size="tiny" bordered={false} type="warning">
-            PK
-          </NTag>
+          <span class="inline-flex shrink-0" title="主键约束 (PRIMARY KEY)">
+            <NTag size="tiny" bordered={false} type="warning">
+              PK
+            </NTag>
+          </span>
+        )}
+        {row.isNullable === '0' && (
+          <span class="inline-flex shrink-0" title="非空约束 (NOT NULL)">
+            <NTag size="tiny" bordered={false} type="info">
+              NN
+            </NTag>
+          </span>
         )}
       </div>
     )
@@ -167,7 +176,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
     ellipsis: { tooltip: true },
     render: row =>
       row.defaultValue ? (
-        <span class="text-12px text-slate-500 font-mono dark:text-slate-400">{row.defaultValue}</span>
+        <span class="text-12px font-mono opacity-80">{row.defaultValue}</span>
       ) : (
         <span class="text-12px text-slate-400">-</span>
       )

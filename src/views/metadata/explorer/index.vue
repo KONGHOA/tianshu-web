@@ -15,7 +15,7 @@ import DictTag from '@/components/custom/dict-tag.vue';
 import DatasourceTypeIcon from '../components/datasource-type-icon.vue';
 import CommentInlineCell from './modules/comment-inline-cell.vue';
 import HierarchyEntitiesPanel from './modules/hierarchy-entities-panel.vue';
-import SyncScheduleTab from './modules/sync-schedule-tab.vue';
+import SyncScheduleDrawer from './modules/sync-schedule-drawer.vue';
 import TableColumnsTab from './modules/table-columns-tab.vue';
 import TableOverviewTab from './modules/table-overview-tab.vue';
 import TableProfileTab from './modules/table-profile-tab.vue';
@@ -58,10 +58,11 @@ const datasourceList = ref<Api.Metadata.CatalogTreeNode[]>([]);
 const viewLevel = ref<ViewLevel>('ROOT');
 const ctx = ref<HierarchyContext>({});
 
-const dsTab = ref<'databases' | 'tables' | 'volume' | 'schedule'>('databases');
-const dbTab = ref<'schemas' | 'tables' | 'volume' | 'schedule'>('schemas');
-const schemaTab = ref<'tables' | 'volume' | 'schedule'>('tables');
-const tableTab = ref<'overview' | 'columns' | 'profile' | 'sample' | 'versions' | 'schedule'>('overview');
+const dsTab = ref<'databases' | 'tables' | 'volume'>('databases');
+const dbTab = ref<'schemas' | 'tables' | 'volume'>('schemas');
+const schemaTab = ref<'tables' | 'volume'>('tables');
+const tableTab = ref<'overview' | 'columns' | 'profile' | 'sample' | 'versions'>('overview');
+const syncDrawerVisible = ref(false);
 
 const tableLoading = ref(false);
 const syncing = ref(false);
@@ -293,9 +294,7 @@ async function handleQuickSync(dsId: CommonType.IdType, dsName?: string) {
     });
     if (!error && data) {
       window.$message?.success(`已触发 [${dsName || dsId}] 元数据全量同步与日数据量快采`);
-      if (viewLevel.value === 'DATASOURCE') dsTab.value = 'schedule';
-      else if (viewLevel.value === 'DATABASE') dbTab.value = 'schedule';
-      else if (viewLevel.value === 'SCHEMA') schemaTab.value = 'schedule';
+      syncDrawerVisible.value = true;
       setTimeout(() => {
         loadDatasources(false);
         refreshTick.value += 1;
@@ -489,6 +488,12 @@ onMounted(() => {
 
         <div class="flex items-center gap-8px">
           <NButton size="small" quaternary @click="router.push('/metadata/datasource')">数据源中心</NButton>
+          <NButton v-if="activeDsId" size="small" secondary @click="syncDrawerVisible = true">
+            <template #icon>
+              <span class="i-carbon-time text-14px" />
+            </template>
+            同步调度与流水
+          </NButton>
           <NButton
             v-if="viewLevel === 'TABLE' && tableDetail"
             size="small"
@@ -592,7 +597,7 @@ onMounted(() => {
       />
     </NCard>
 
-    <!-- Level 4: 表详情 6 大核心页签 -->
+    <!-- Level 4: 表详情 5 大核心页签 -->
     <NSpin v-else-if="viewLevel === 'TABLE'" :show="tableLoading">
       <NTabs v-if="tableDetail" v-model:value="tableTab" type="line" animated>
         <NTabPane name="overview" tab="表概览">
@@ -609,22 +614,19 @@ onMounted(() => {
           </template>
           <TableColumnsTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
         </NTabPane>
-        <NTabPane name="profile" tab="数据探查画像">
+        <NTabPane name="profile" tab="数据画像">
           <TableProfileTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
         </NTabPane>
-        <NTabPane v-if="hasAuth('metadata:sample:preview')" name="sample" tab="脱敏样例预览">
+        <NTabPane v-if="hasAuth('metadata:sample:preview')" name="sample" tab="数据预览">
           <TableSampleTab :table-detail="tableDetail" />
         </NTabPane>
-        <NTabPane name="versions" tab="版本历史与结构 Diff">
+        <NTabPane name="versions" tab="变更历史">
           <TableVersionDiffTab :table-id="tableDetail.tableId" />
-        </NTabPane>
-        <NTabPane name="schedule" tab="同步调度与流水">
-          <SyncScheduleTab :ds-id="tableDetail.dsId" @synced="handleAfterSynced" />
         </NTabPane>
       </NTabs>
     </NSpin>
 
-    <!-- Level 1: 数据源级（数据库列表 + 全部表与视图 + 整库每日数据量态势 + 同步调度） -->
+    <!-- Level 1: 数据源级（数据库列表 + 全部表与视图 + 整库每日数据量态势） -->
     <NTabs v-else-if="viewLevel === 'DATASOURCE' && activeDsId" v-model:value="dsTab" type="line" animated>
       <NTabPane name="databases" tab="数据库列表">
         <HierarchyEntitiesPanel
@@ -650,12 +652,9 @@ onMounted(() => {
           @trigger-sync="handleQuickSync(activeDsId, ctx.dsName)"
         />
       </NTabPane>
-      <NTabPane name="schedule" tab="定时同步调度与流水">
-        <SyncScheduleTab :ds-id="activeDsId" @synced="handleAfterSynced" />
-      </NTabPane>
     </NTabs>
 
-    <!-- Level 2: 数据库级（Schema 列表 + 库内全部表 + 每日数据量态势 + 同步调度） -->
+    <!-- Level 2: 数据库级（Schema 列表 + 库内全部表 + 每日数据量态势） -->
     <NTabs v-else-if="viewLevel === 'DATABASE' && activeDsId && ctx.dbId" v-model:value="dbTab" type="line" animated>
       <NTabPane name="schemas" tab="Schema 列表">
         <HierarchyEntitiesPanel
@@ -685,12 +684,9 @@ onMounted(() => {
           @trigger-sync="handleQuickSync(activeDsId, ctx.dsName)"
         />
       </NTabPane>
-      <NTabPane name="schedule" tab="定时同步调度与流水">
-        <SyncScheduleTab :ds-id="activeDsId" @synced="handleAfterSynced" />
-      </NTabPane>
     </NTabs>
 
-    <!-- Level 3: Schema 级（全部表与视图 + 每日数据量态势 + 同步调度） -->
+    <!-- Level 3: Schema 级（全部表与视图 + 每日数据量态势） -->
     <NTabs
       v-else-if="viewLevel === 'SCHEMA' && activeDsId && ctx.schemaId"
       v-model:value="schemaTab"
@@ -717,9 +713,14 @@ onMounted(() => {
           @trigger-sync="handleQuickSync(activeDsId, ctx.dsName)"
         />
       </NTabPane>
-      <NTabPane name="schedule" tab="定时同步调度与流水">
-        <SyncScheduleTab :ds-id="activeDsId" @synced="handleAfterSynced" />
-      </NTabPane>
     </NTabs>
+
+    <!-- 全局右侧抽屉：数据源同步调度与执行流水 -->
+    <SyncScheduleDrawer
+      v-model:show="syncDrawerVisible"
+      :ds-id="activeDsId"
+      :ds-name="ctx.dsName || tableDetail?.dsName || ''"
+      @synced="handleAfterSynced"
+    />
   </div>
 </template>

@@ -81,6 +81,18 @@ const columnNameOptions = computed(() =>
   }))
 );
 
+const tableColMap = computed(() => {
+  const map = new Map<string, Api.Metadata.MetaColumn>();
+  for (const col of props.tableDetail.columns || []) {
+    map.set(col.columnName, col);
+  }
+  return map;
+});
+
+function isColumnNotNull(col: Api.Metadata.ColumnProfile) {
+  return (col.isNullable ?? tableColMap.value.get(col.columnName)?.isNullable) === '0';
+}
+
 const hasActivePartitionFilter = computed(() => Boolean(filterCol.value && filterVal.value.trim()));
 
 const activePartitionPreview = computed(() => {
@@ -97,7 +109,9 @@ const activePartitionPreview = computed(() => {
     LTE: '<=',
     BETWEEN: '∈',
     IN: 'IN',
-    LIKE: '包含'
+    LIKE: '包含',
+    IS_NULL: 'IS NULL',
+    IS_NOT_NULL: 'IS NOT NULL'
   };
   return `${filterCol.value} ${opLabelMap[filterOp.value] || filterOp.value} ${filterVal.value.trim()}`;
 });
@@ -132,18 +146,58 @@ const filteredColumnRows = computed(() => {
   });
 });
 
-const qualityLevelMeta = computed(() => {
-  if (overview.value?.emptyTable) {
-    return { label: '空表', status: 'default' as const, colorClass: 'text-slate-400' };
+const objectiveSummary = computed(() => {
+  const cols = overview.value?.columns || [];
+  const profiled = cols.filter(c => Boolean(c.dataDate));
+  const emptyTable = Boolean(overview.value?.emptyTable);
+  const pkCols = cols.filter(c => c.isPk === '1');
+  const profiledPkCols = profiled.filter(c => c.isPk === '1');
+
+  let fillSum = 0;
+  let nonNullSum = 0;
+  let highNullCols = 0;
+  let emptyCols = 0;
+  let blankCols = 0;
+  let totalBlankCells = 0;
+
+  for (const col of profiled) {
+    const nullRate = Number(col.nullRate ?? 0);
+    const blankRate = Number(col.blankRate ?? 0);
+    const blankCnt = Number(col.blankCount ?? 0);
+    nonNullSum += Math.max(0, 100 - nullRate);
+    fillSum += Math.max(0, 100 - nullRate - blankRate);
+    if (nullRate >= 50) highNullCols += 1;
+    if (nullRate >= 99.99) emptyCols += 1;
+    if (blankCnt > 0) {
+      blankCols += 1;
+      totalBlankCells += blankCnt;
+    }
   }
-  const score = Number(overview.value?.qualityScore ?? 0);
-  if (score >= 85) {
-    return { label: '优良', status: 'success' as const, colorClass: 'text-emerald-600 dark:text-emerald-400' };
-  }
-  if (score >= 60) {
-    return { label: '一般', status: 'warning' as const, colorClass: 'text-amber-600 dark:text-amber-400' };
-  }
-  return { label: '待治理', status: 'error' as const, colorClass: 'text-rose-600 dark:text-rose-400' };
+
+  const count = profiled.length;
+  const avgFillRate = !emptyTable && count > 0 ? Number((fillSum / count).toFixed(2)) : 0;
+  const avgNonNullRate = !emptyTable && count > 0 ? Number((nonNullSum / count).toFixed(2)) : 0;
+  const pkUniquenessRate =
+    !emptyTable && profiledPkCols.length > 0
+      ? Number(
+          (
+            profiledPkCols.reduce((sum, c) => sum + Number(c.distinctRate ?? 0), 0) / profiledPkCols.length
+          ).toFixed(2)
+        )
+      : null;
+
+  return {
+    emptyTable,
+    hasPrimaryKey: pkCols.length > 0,
+    pkColumnCount: pkCols.length,
+    pkUniquenessRate,
+    avgFillRate,
+    avgNonNullRate,
+    highNullCols,
+    emptyCols,
+    blankCols,
+    totalBlankCells
+  };
 });
 
 function stopPolling() {
@@ -236,8 +290,12 @@ function startPolling(execId: CommonType.IdType) {
 
 async function handleExecFinished(exec: Api.Metadata.ProfileExecution) {
   if (exec.status === 'SUCCESS') {
+    const suffix =
+      exec.scannedRows > 0 && exec.qualityScore !== undefined && exec.qualityScore !== null
+        ? `，平均填充率 ${exec.qualityScore}%`
+        : '（空表）';
     window.$message?.success(
-      `全表探查完成：扫描 ${formatCount(exec.scannedRows)} 行（${exec.totalColumns} 列），综合质量分 ${exec.qualityScore}`
+      `数据探查完成：扫描 ${formatCount(exec.scannedRows)} 行（${exec.totalColumns} 列）${suffix}`
     );
     await loadProfile();
     emit('updated');
@@ -267,7 +325,10 @@ async function handleExportExcel() {
 
 function openColDrawer(col: Api.Metadata.ColumnProfile) {
   if (!col.dataDate) return;
-  activeCol.value = col;
+  activeCol.value = {
+    ...col,
+    isNullable: col.isNullable ?? tableColMap.value.get(col.columnName)?.isNullable
+  };
   drawerVisible.value = true;
 }
 
@@ -292,16 +353,25 @@ const columns = computed<DataTableColumns<Api.Metadata.ColumnProfile>>(() => [
   {
     key: 'columnName',
     title: '字段名',
-    width: 172,
+    width: 196,
     fixed: 'left',
     ellipsis: { tooltip: true },
     render: row => (
-      <div class="min-w-0 flex items-center gap-6px">
-        <span class="truncate text-13px text-slate-800 font-600 font-mono dark:text-slate-100">{row.columnName}</span>
+      <div class="min-w-0 flex items-center gap-4px">
+        <span class="truncate text-13px font-600 font-mono">{row.columnName}</span>
         {row.isPk === '1' && (
-          <NTag size="tiny" bordered={false} type="warning" class="shrink-0">
-            PK
-          </NTag>
+          <span class="inline-flex shrink-0" title="主键约束 (PRIMARY KEY)">
+            <NTag size="tiny" bordered={false} type="warning">
+              PK
+            </NTag>
+          </span>
+        )}
+        {isColumnNotNull(row) && (
+          <span class="inline-flex shrink-0" title="非空约束 (NOT NULL)">
+            <NTag size="tiny" bordered={false} type="info">
+              NN
+            </NTag>
+          </span>
         )}
       </div>
     )
@@ -313,11 +383,7 @@ const columns = computed<DataTableColumns<Api.Metadata.ColumnProfile>>(() => [
     ellipsis: { tooltip: true },
     render: row => {
       const text = resolveComment(row);
-      return (
-        <span class={['text-12.5px', text === '-' ? 'text-slate-400' : 'text-slate-700 dark:text-slate-200']}>
-          {text}
-        </span>
-      );
+      return <span class={['text-12.5px', text === '-' ? 'text-slate-400' : '']}>{text}</span>;
     }
   },
   {
@@ -325,9 +391,7 @@ const columns = computed<DataTableColumns<Api.Metadata.ColumnProfile>>(() => [
     title: '字段类型',
     width: 128,
     ellipsis: { tooltip: true },
-    render: row => (
-      <span class="text-12px text-slate-500 font-mono dark:text-slate-400">{row.rawDataType || row.dataType}</span>
-    )
+    render: row => <span class="text-12px font-mono opacity-80">{row.rawDataType || row.dataType}</span>
   },
   {
     key: 'blankCount',
@@ -457,7 +521,7 @@ const columns = computed<DataTableColumns<Api.Metadata.ColumnProfile>>(() => [
       if (!row.dataDate || row.minVal === null || row.minVal === undefined || row.minVal === '') {
         return <span class="text-slate-400">-</span>;
       }
-      return <span class="text-12px text-slate-700 font-mono dark:text-slate-200">{row.minVal}</span>;
+      return <span class="text-12px font-mono">{row.minVal}</span>;
     }
   },
   {
@@ -469,7 +533,7 @@ const columns = computed<DataTableColumns<Api.Metadata.ColumnProfile>>(() => [
       if (!row.dataDate || row.maxVal === null || row.maxVal === undefined || row.maxVal === '') {
         return <span class="text-slate-400">-</span>;
       }
-      return <span class="text-12px text-slate-700 font-mono dark:text-slate-200">{row.maxVal}</span>;
+      return <span class="text-12px font-mono">{row.maxVal}</span>;
     }
   },
   {
@@ -707,103 +771,27 @@ onBeforeUnmount(() => {
       </NCard>
 
       <div v-else-if="overview" class="flex-col-stretch gap-12px">
-        <!-- 6 张独立单指标 KPI 卡片（全部分开不合并，4 项得分带通用 ? 答疑） -->
+        <!-- 6 张客观物理摸底指标卡片（无主观加权分、无无主键经验估算） -->
         <NGrid :cols="6" :x-gap="10" :y-gap="10" responsive="screen" item-responsive>
+          <!-- 1. 扫描行数 -->
           <NGridItem span="3 m:2 l:1">
             <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
               <div class="flex items-center justify-between text-12px text-slate-500 dark:text-slate-400">
-                <div class="flex items-center gap-4px">
-                  <span>综合质量分</span>
-                  <NTooltip trigger="hover" placement="top" :style="{ maxWidth: '300px' }">
-                    <template #trigger>
-                      <svg
-                        class="h-14px w-14px shrink-0 cursor-help text-slate-400 transition-colors hover:text-primary"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <circle cx="12" cy="12" r="9.5" />
-                        <path d="M9.5 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.9v.5" stroke-linecap="round" />
-                        <circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none" />
-                      </svg>
-                    </template>
-                    <div class="flex flex-col gap-4px text-12px leading-relaxed">
-                      <div class="font-600">统计逻辑（满分 100 分）</div>
-                      <div>综合质量分 = 完整性得分 × 45% + 规范性得分 × 35% + 唯一性得分 × 20%</div>
-                      <div class="text-11px opacity-80">
-                        等级：≥ 85 优良 ｜ 60~84.99 一般 ｜ &lt; 60 待治理（空表不评分）
-                      </div>
-                    </div>
-                  </NTooltip>
-                </div>
-                <NTag size="tiny" :bordered="false" :type="qualityLevelMeta.status">{{ qualityLevelMeta.label }}</NTag>
+                <span>扫描行数</span>
+                <NTag v-if="objectiveSummary.emptyTable" size="tiny" :bordered="false">空表</NTag>
               </div>
-              <div class="mt-6px flex items-baseline gap-6px">
-                <template v-if="overview.emptyTable">
-                  <span class="text-16px text-slate-400 font-600">空表未评分</span>
-                </template>
-                <template v-else>
-                  <span class="text-22px font-700 tabular-nums" :class="[qualityLevelMeta.colorClass]">
-                    {{ overview.qualityScore }}
-                  </span>
-                  <span class="text-11px text-slate-400">/ 100</span>
-                </template>
+              <div class="mt-6px text-22px text-primary font-700 tabular-nums">
+                {{ formatCount(overview.sampleRows) }}
               </div>
-              <NProgress
-                class="mt-6px"
-                type="line"
-                :height="4"
-                :percentage="overview.emptyTable ? 0 : Number(overview.qualityScore || 0)"
-                :show-indicator="false"
-                :status="qualityLevelMeta.status"
-              />
+              <div class="mt-4px text-11px text-slate-400 tabular-nums">共 {{ overview.columnCount }} 个字段</div>
             </NCard>
           </NGridItem>
 
+          <!-- 2. 平均填充率（客观有效非空比例） -->
           <NGridItem span="3 m:2 l:1">
             <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
               <div class="flex items-center gap-4px text-12px text-slate-500 dark:text-slate-400">
-                <span>完整性得分</span>
-                <NTooltip trigger="hover" placement="top" :style="{ maxWidth: '280px' }">
-                  <template #trigger>
-                    <svg
-                      class="h-14px w-14px shrink-0 cursor-help text-slate-400 transition-colors hover:text-primary"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                    >
-                      <circle cx="12" cy="12" r="9.5" />
-                      <path d="M9.5 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.9v.5" stroke-linecap="round" />
-                      <circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none" />
-                    </svg>
-                  </template>
-                  <div class="flex flex-col gap-4px text-12px leading-relaxed">
-                    <div class="font-600">统计逻辑</div>
-                    <div>取全表各已探查列 (100% - 空值率) 的算术平均值。</div>
-                    <div class="text-11px opacity-80">衡量表中字段非 NULL 值的整体填充完整程度。</div>
-                  </div>
-                </NTooltip>
-              </div>
-              <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-                {{ overview.emptyTable ? '-' : `${overview.completenessScore}%` }}
-              </div>
-              <NProgress
-                class="mt-6px"
-                type="line"
-                :height="4"
-                :percentage="overview.emptyTable ? 0 : Number(overview.completenessScore || 0)"
-                :show-indicator="false"
-                status="success"
-              />
-            </NCard>
-          </NGridItem>
-
-          <NGridItem span="3 m:2 l:1">
-            <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
-              <div class="flex items-center gap-4px text-12px text-slate-500 dark:text-slate-400">
-                <span>规范性得分</span>
+                <span>平均填充率</span>
                 <NTooltip trigger="hover" placement="top" :style="{ maxWidth: '290px' }">
                   <template #trigger>
                     <svg
@@ -819,33 +807,29 @@ onBeforeUnmount(() => {
                     </svg>
                   </template>
                   <div class="flex flex-col gap-4px text-12px leading-relaxed">
-                    <div class="font-600">统计逻辑</div>
-                    <div>取全表各已探查列 (100% - 空值率 - 空串率) 的算术平均值（下限 0%）。</div>
-                    <div class="text-11px opacity-80">
-                      在非 NULL 基础上，进一步扣除文本列空串与纯空格（TRIM 后为空）的占比。
-                    </div>
+                    <div class="font-600">统计口径</div>
+                    <div>全表各已探查列 (100% - 空值率 - 空串率) 的算术均值。</div>
+                    <div class="text-11px opacity-80">客观反映表中非 NULL 且非空串有效内容的整体填充比例。</div>
                   </div>
                 </NTooltip>
               </div>
               <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-                {{ overview.emptyTable ? '-' : `${overview.validityScore}%` }}
+                {{ objectiveSummary.emptyTable ? '-' : `${objectiveSummary.avgFillRate}%` }}
               </div>
-              <NProgress
-                class="mt-6px"
-                type="line"
-                :height="4"
-                :percentage="overview.emptyTable ? 0 : Number(overview.validityScore || 0)"
-                :show-indicator="false"
-                status="info"
-              />
+              <div class="mt-4px text-11px text-slate-400 tabular-nums">
+                {{
+                  objectiveSummary.emptyTable ? '空表无填充统计' : `非 NULL 均值 ${objectiveSummary.avgNonNullRate}%`
+                }}
+              </div>
             </NCard>
           </NGridItem>
 
+          <!-- 3. 高空值 / 全空列 -->
           <NGridItem span="3 m:2 l:1">
             <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
               <div class="flex items-center gap-4px text-12px text-slate-500 dark:text-slate-400">
-                <span>唯一性得分</span>
-                <NTooltip trigger="hover" placement="top" :style="{ maxWidth: '300px' }">
+                <span>高空值列</span>
+                <NTooltip trigger="hover" placement="top" :style="{ maxWidth: '280px' }">
                   <template #trigger>
                     <svg
                       class="h-14px w-14px shrink-0 cursor-help text-slate-400 transition-colors hover:text-primary"
@@ -860,37 +844,132 @@ onBeforeUnmount(() => {
                     </svg>
                   </template>
                   <div class="flex flex-col gap-4px text-12px leading-relaxed">
-                    <div class="font-600">统计逻辑</div>
-                    <div>有主键列时：取全部主键列「唯一率（去重数量 ÷ 非空行数）」的平均值（空表不评分）。</div>
-                    <div class="text-11px opacity-80">
-                      无主键列时：按 min(100%, 40% + 全表各列平均唯一率 × 0.6) 综合估算。
-                    </div>
+                    <div class="font-600">统计口径</div>
+                    <div>统计空值率 ≥ 50% 的字段个数，便于快速识别疑似废弃或缺失采集字段。</div>
                   </div>
                 </NTooltip>
               </div>
-              <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-                {{ overview.emptyTable ? '-' : `${overview.uniquenessScore}%` }}
+              <div
+                class="mt-6px text-22px font-700 tabular-nums"
+                :class="
+                  objectiveSummary.highNullCols > 0
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                "
+              >
+                {{ objectiveSummary.highNullCols }}
+                <span class="text-12px text-slate-400 font-normal">列</span>
               </div>
-              <NProgress
-                class="mt-6px"
-                type="line"
-                :height="4"
-                :percentage="overview.emptyTable ? 0 : Number(overview.uniquenessScore || 0)"
-                :show-indicator="false"
-              />
+              <div class="mt-4px text-11px text-slate-400 tabular-nums">
+                其中全空列 {{ objectiveSummary.emptyCols }} 列
+              </div>
             </NCard>
           </NGridItem>
 
+          <!-- 4. 含空串列 -->
           <NGridItem span="3 m:2 l:1">
             <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
-              <div class="text-12px text-slate-500 dark:text-slate-400">探查行数</div>
-              <div class="mt-6px text-22px text-primary font-700 tabular-nums">
-                {{ formatCount(overview.sampleRows) }}
+              <div class="flex items-center gap-4px text-12px text-slate-500 dark:text-slate-400">
+                <span>含空串列</span>
+                <NTooltip trigger="hover" placement="top" :style="{ maxWidth: '280px' }">
+                  <template #trigger>
+                    <svg
+                      class="h-14px w-14px shrink-0 cursor-help text-slate-400 transition-colors hover:text-primary"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <circle cx="12" cy="12" r="9.5" />
+                      <path d="M9.5 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.9v.5" stroke-linecap="round" />
+                      <circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none" />
+                    </svg>
+                  </template>
+                  <div class="flex flex-col gap-4px text-12px leading-relaxed">
+                    <div class="font-600">统计口径</div>
+                    <div>统计存在空字符串 "" 或纯空格（TRIM 后为空）的文本列数量。</div>
+                  </div>
+                </NTooltip>
               </div>
-              <div class="mt-4px text-11px text-slate-400 tabular-nums">共 {{ overview.columnCount }} 个字段</div>
+              <div
+                class="mt-6px text-22px font-700 tabular-nums"
+                :class="
+                  objectiveSummary.blankCols > 0
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                "
+              >
+                {{ objectiveSummary.blankCols }}
+                <span class="text-12px text-slate-400 font-normal">列</span>
+              </div>
+              <div class="mt-4px text-11px text-slate-400 tabular-nums">
+                累计 {{ formatCount(objectiveSummary.totalBlankCells) }} 个空串值
+              </div>
             </NCard>
           </NGridItem>
 
+          <!-- 5. 主键唯一性 -->
+          <NGridItem span="3 m:2 l:1">
+            <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
+              <div class="flex items-center justify-between text-12px text-slate-500 dark:text-slate-400">
+                <div class="flex items-center gap-4px">
+                  <span>主键唯一性</span>
+                  <NTooltip trigger="hover" placement="top" :style="{ maxWidth: '290px' }">
+                    <template #trigger>
+                      <svg
+                        class="h-14px w-14px shrink-0 cursor-help text-slate-400 transition-colors hover:text-primary"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <circle cx="12" cy="12" r="9.5" />
+                        <path d="M9.5 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.9v.5" stroke-linecap="round" />
+                        <circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none" />
+                      </svg>
+                    </template>
+                    <div class="flex flex-col gap-4px text-12px leading-relaxed">
+                      <div class="font-600">统计口径</div>
+                      <div>有物理主键时统计主键列唯一率均值；无主键表直接标示「无主键」，不做估算。</div>
+                    </div>
+                  </NTooltip>
+                </div>
+                <NTag
+                  v-if="objectiveSummary.pkUniquenessRate !== null && objectiveSummary.pkUniquenessRate < 100"
+                  size="tiny"
+                  :bordered="false"
+                  type="error"
+                >
+                  存在重复
+                </NTag>
+              </div>
+              <div class="mt-6px">
+                <template v-if="!objectiveSummary.hasPrimaryKey">
+                  <span class="text-18px text-slate-400 font-600">无主键</span>
+                </template>
+                <template v-else-if="objectiveSummary.emptyTable || objectiveSummary.pkUniquenessRate === null">
+                  <span class="text-22px text-slate-400 font-700">-</span>
+                </template>
+                <template v-else>
+                  <span
+                    class="text-22px font-700 tabular-nums"
+                    :class="
+                      objectiveSummary.pkUniquenessRate < 100
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    "
+                  >
+                    {{ objectiveSummary.pkUniquenessRate }}%
+                  </span>
+                </template>
+              </div>
+              <div class="mt-4px text-11px text-slate-400 tabular-nums">
+                {{ objectiveSummary.hasPrimaryKey ? `${objectiveSummary.pkColumnCount} 个主键列` : '未检测到物理主键' }}
+              </div>
+            </NCard>
+          </NGridItem>
+
+          <!-- 6. 探查范围 -->
           <NGridItem span="3 m:2 l:1">
             <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
               <div class="text-12px text-slate-500 dark:text-slate-400">探查范围</div>
@@ -944,7 +1023,7 @@ onBeforeUnmount(() => {
               :data="filteredColumnRows"
               :row-key="r => r.columnId"
               :row-props="rowProps"
-              :scroll-x="1642"
+              :scroll-x="1666"
             />
           </div>
         </NCard>

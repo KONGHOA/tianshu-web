@@ -101,10 +101,16 @@ const columns = computed<DataTableColumns<Api.Metadata.ProfileExecution>>(() => 
   },
   {
     key: 'qualityScore',
-    title: '质量分',
-    width: 78,
+    title: '平均填充率',
+    width: 96,
     align: 'right',
-    render: row => <span class="text-12.5px text-primary font-600 font-mono tabular-nums">{row.qualityScore ?? '-'}</span>
+    render: row => (
+      <span class="text-12.5px text-primary font-600 font-mono tabular-nums">
+        {row.status === 'SUCCESS' && row.scannedRows > 0 && row.qualityScore !== undefined && row.qualityScore !== null
+          ? `${row.qualityScore}%`
+          : '-'}
+      </span>
+    )
   },
   {
     key: 'durationMs',
