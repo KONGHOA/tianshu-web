@@ -134,6 +134,7 @@ declare namespace Api {
       contactName?: string;
       contactPhone?: string;
       gaCompletenessScore: number;
+      tableCount?: number;
       remark?: string;
     }>;
 

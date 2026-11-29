@@ -65,7 +65,7 @@ const boxStyle = computed(() => ({
   <span
     :style="boxStyle"
     class="inline-flex shrink-0 select-none items-center justify-center overflow-hidden"
-    :class="framed ? 'border border-slate-200/85 bg-white shadow-2xs dark:border-white/15 dark:bg-white/95' : ''"
+    :class="framed ? 'border border-slate-200/85 bg-white shadow-sm dark:border-white/15 dark:bg-white/95' : ''"
   >
     <img :src="iconSrc" :alt="type" class="h-full w-full object-contain" draggable="false" />
   </span>

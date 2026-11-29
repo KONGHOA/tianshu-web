@@ -18,11 +18,13 @@ interface Props {
   show: boolean;
   dsId?: CommonType.IdType | null;
   dsName?: string;
+  dsDisabled?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   dsId: null,
-  dsName: ''
+  dsName: '',
+  dsDisabled: false
 });
 
 const emit = defineEmits<{
@@ -131,6 +133,10 @@ async function loadExecutions(silent = false) {
 
 async function handleSaveTask() {
   if (!props.dsId) return;
+  if (props.dsDisabled) {
+    window.$message?.warning('当前数据源已停用，请先启用后再修改或启用定时同步');
+    return;
+  }
   savingTask.value = true;
   try {
     const { data, error } = await fetchSaveSyncTask({
@@ -150,6 +156,10 @@ async function handleSaveTask() {
 
 async function handleTriggerNow() {
   if (!props.dsId) return;
+  if (props.dsDisabled) {
+    window.$message?.warning('当前数据源已停用，请先前往数据源中心启用后再执行同步');
+    return;
+  }
   triggering.value = true;
   try {
     const { data, error } = await fetchTriggerMetadataSync({
@@ -282,23 +292,33 @@ onBeforeUnmount(() => {
           <div class="flex flex-wrap items-center gap-8px">
             <span class="text-15px font-700">同步调度与流水</span>
             <NTag v-if="dsName" size="small" :bordered="false" type="primary">{{ dsName }}</NTag>
+            <NTag v-if="dsDisabled" size="small" :bordered="false" type="warning">已停用</NTag>
             <NTag size="small" :bordered="false" type="info">
               {{ taskMeta?.schedulerMode === 'SNAILJOB' ? 'SnailJob 集群调度' : '内置调度 + Lock4j' }}
             </NTag>
           </div>
-          <NButton
-            v-if="hasAuth('metadata:sync:execute')"
-            size="small"
-            type="primary"
-            :loading="triggering"
-            @click="handleTriggerNow"
-          >
-            立即执行一次同步
-          </NButton>
+          <NTooltip v-if="hasAuth('metadata:sync:execute')" trigger="hover" :disabled="!dsDisabled">
+            <template #trigger>
+              <NButton
+                size="small"
+                type="primary"
+                :disabled="dsDisabled"
+                :loading="triggering"
+                @click="handleTriggerNow"
+              >
+                立即执行一次同步
+              </NButton>
+            </template>
+            数据源已停用，请先启用后再执行同步
+          </NTooltip>
         </div>
       </template>
 
       <div class="flex flex-col gap-14px">
+        <NAlert v-if="dsDisabled" type="warning" :bordered="false" size="small">
+          当前数据源已停用，手动触发同步与定时调度保存均已禁用；恢复启用后将自动恢复已开启的定时同步任务。
+        </NAlert>
+
         <!-- 定时同步策略配置 -->
         <NCard size="small" embedded :bordered="false" title="定时同步与每日数据量采集策略">
           <NSpin :show="taskLoading">
@@ -372,6 +392,7 @@ onBeforeUnmount(() => {
                   size="small"
                   type="primary"
                   secondary
+                  :disabled="dsDisabled"
                   :loading="savingTask"
                   @click="handleSaveTask"
                 >

@@ -107,6 +107,8 @@ const activeDsType = computed(() => {
 
 const activeDsName = computed(() => tableDetail.value?.dsName || ctx.value.dsName || '');
 
+const activeDsDisabled = computed(() => findDatasourceNode(activeDsId.value)?.status === 'OFFLINE');
+
 const colCommentChangedCount = computed(
   () => (tableDetail.value?.columns || []).filter(c => c.sourceCommentChanged === '1').length
 );
@@ -529,6 +531,12 @@ interface QuickSyncOptions {
 
 async function handleQuickSync(opts: QuickSyncOptions) {
   syncMenuShow.value = false;
+  if (activeDsDisabled.value) {
+    window.$message?.warning(
+      `数据源「${opts.dsName || activeDsName.value}」已停用，请先前往数据源中心启用后再执行同步`
+    );
+    return;
+  }
   syncing.value = true;
   const syncMode = opts.syncMode || 'NEW_TABLES_ONLY';
   const collectStats = opts.collectStats ?? false;
@@ -566,6 +574,10 @@ async function handleQuickSync(opts: QuickSyncOptions) {
 
 async function handleSyncCurrentTable() {
   if (!tableDetail.value) return;
+  if (activeDsDisabled.value) {
+    window.$message?.warning(`数据源「${activeDsName.value}」已停用，请先前往数据源中心启用后再执行同步`);
+    return;
+  }
   syncing.value = true;
   try {
     const { error } = await fetchTriggerMetadataSync({
@@ -722,6 +734,7 @@ onActivated(() => {
                         </div>
                       </div>
                       <div class="flex shrink-0 items-center gap-6px">
+                        <NTag v-if="ds.status === 'OFFLINE'" size="tiny" :bordered="false" type="warning">停用</NTag>
                         <span class="text-11px text-slate-400 tabular-nums">{{ ds.childCount ?? 0 }} 表</span>
                         <icon-carbon-checkmark v-if="String(ds.id) === activeDsIdStr" class="text-14px text-primary" />
                       </div>
@@ -736,6 +749,11 @@ onActivated(() => {
                 </div>
               </div>
             </NPopover>
+
+            <!-- 数据源停用状态徽标 -->
+            <NTag v-if="activeDsDisabled" size="tiny" :bordered="false" type="warning" class="ml-2px shrink-0">
+              已停用
+            </NTag>
 
             <!-- Level 1 轻元信息：连接摘要 -->
             <span
@@ -900,18 +918,39 @@ onActivated(() => {
             刷新表详情
           </NTooltip>
 
-          <NButton
+          <NTooltip
             v-if="viewLevel === 'TABLE' && tableDetail && hasAuth('metadata:sync:execute')"
-            size="small"
-            type="primary"
-            :loading="syncing"
-            @click="handleSyncCurrentTable"
+            trigger="hover"
+            :disabled="!activeDsDisabled"
           >
-            <template #icon>
-              <icon-carbon-renew class="text-14px" />
+            <template #trigger>
+              <NButton
+                size="small"
+                type="primary"
+                :disabled="activeDsDisabled"
+                :loading="syncing"
+                @click="handleSyncCurrentTable"
+              >
+                <template #icon>
+                  <icon-carbon-renew class="text-14px" />
+                </template>
+                同步此表
+              </NButton>
             </template>
-            同步此表
-          </NButton>
+            数据源已停用，请先前往数据源中心启用后再执行同步
+          </NTooltip>
+
+          <NTooltip v-else-if="activeDsId && hasAuth('metadata:sync:execute') && activeDsDisabled" trigger="hover">
+            <template #trigger>
+              <NButton size="small" type="primary" disabled>
+                <template #icon>
+                  <icon-carbon-renew class="text-14px" />
+                </template>
+                立即同步
+              </NButton>
+            </template>
+            数据源已停用，请先前往数据源中心启用后再执行同步
+          </NTooltip>
 
           <NPopover
             v-else-if="activeDsId && hasAuth('metadata:sync:execute')"
@@ -1075,6 +1114,16 @@ onActivated(() => {
       </div>
     </NCard>
 
+    <!-- 停用数据源只读提示横幅 -->
+    <NAlert v-if="activeDsDisabled && activeDsId" type="warning" :bordered="false" class="rd-8px">
+      <div class="flex flex-wrap items-center justify-between gap-8px text-12.5px">
+        <span>
+          当前数据源「{{ activeDsName }}」已停用，仅支持只读浏览已同步的历史元数据；手动同步与定时采集已自动禁用。
+        </span>
+        <NButton size="tiny" type="warning" secondary @click="handleBackToDatasourceCenter">前往数据源中心启用</NButton>
+      </div>
+    </NAlert>
+
     <!-- 内容区：初始化或实体切换时统一加载态 -->
     <NSpin v-if="initializing && !activeDsId" show class="py-120px" />
 
@@ -1233,6 +1282,7 @@ onActivated(() => {
       v-model:show="syncDrawerVisible"
       :ds-id="activeDsId"
       :ds-name="activeDsName"
+      :ds-disabled="activeDsDisabled"
       @synced="handleAfterSynced"
     />
   </div>

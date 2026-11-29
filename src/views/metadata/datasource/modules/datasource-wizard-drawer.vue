@@ -20,6 +20,8 @@ defineOptions({
 interface Props {
   operateType: NaiveUI.TableOperateType;
   dsId?: CommonType.IdType | null;
+  initialDsType?: string | null;
+  initialCategoryId?: CommonType.IdType | null;
   typeMetas: Api.Metadata.DatasourceTypeMeta[];
   categories: Api.Metadata.DatasourceCategory[];
 }
@@ -331,10 +333,21 @@ async function loadInitialData() {
       loadingDetail.value = false;
     }
   } else {
-    currentStep.value = 1;
-    const firstSupported = props.typeMetas.find(t => t.supported);
-    if (firstSupported) {
-      initDefaultsForType(firstSupported);
+    const presetMeta = props.initialDsType
+      ? props.typeMetas.find(t => t.supported && t.dsType === props.initialDsType)
+      : null;
+    if (presetMeta) {
+      initDefaultsForType(presetMeta);
+      currentStep.value = 2;
+    } else {
+      currentStep.value = 1;
+      const firstSupported = props.typeMetas.find(t => t.supported);
+      if (firstSupported) {
+        initDefaultsForType(firstSupported);
+      }
+    }
+    if (props.initialCategoryId !== undefined && props.initialCategoryId !== null) {
+      formModel.value.categoryId = props.initialCategoryId;
     }
   }
 }

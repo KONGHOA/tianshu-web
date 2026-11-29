@@ -1,6 +1,7 @@
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { BACKEND_ERROR_CODE, REQUEST_CANCELED_CODE, createFlatRequest } from '@sa/axios';
 import { useAuthStore } from '@/store/modules/auth';
+import { clearAuthStorage } from '@/store/modules/auth/shared';
 import { localStg, sessionStg } from '@/utils/storage';
 import { getServiceBaseURL } from '@/utils/service';
 import { decryptBase64, decryptWithAes, encryptBase64, encryptWithAes, generateAesKey } from '@/utils/crypto';
@@ -11,6 +12,62 @@ import type { RequestInstanceState } from './type';
 const encryptHeader = import.meta.env.VITE_HEADER_FLAG || 'encrypt-key';
 const isHttpProxy = import.meta.env.DEV && import.meta.env.VITE_HTTP_PROXY === 'Y';
 const { baseURL } = getServiceBaseURL(import.meta.env, isHttpProxy);
+
+/** 独立会话失效处理锁（避免与通用 errMsgStack 耦合造成 401 永久静默死锁） */
+let isHandlingAuthExpired = false;
+
+async function handleSessionExpired(options: { preferModal: boolean; wasLoggedIn: boolean }) {
+  const authStore = useAuthStore();
+
+  // 立即清理本地过期凭证，彻底防止路由守卫在用户刷新或访问 /login 时强行踢回 /home
+  clearAuthStorage();
+  request.cancelAllRequest();
+
+  if (isHandlingAuthExpired) {
+    return;
+  }
+
+  const isOnLoginPage = window.location.pathname?.startsWith('/login');
+  const canShowModal = options.preferModal && options.wasLoggedIn && !isOnLoginPage && Boolean(window.$dialog);
+
+  isHandlingAuthExpired = true;
+
+  if (!canShowModal) {
+    try {
+      await authStore.resetStore();
+    } finally {
+      isHandlingAuthExpired = false;
+    }
+    return;
+  }
+
+  let finished = false;
+  async function finalizeLogout() {
+    if (finished) return;
+    finished = true;
+    window.removeEventListener('beforeunload', clearAuthStorage);
+    try {
+      await authStore.resetStore();
+    } finally {
+      isHandlingAuthExpired = false;
+    }
+  }
+
+  window.addEventListener('beforeunload', clearAuthStorage);
+  window.$dialog?.warning({
+    title: '系统提示',
+    content: '登录状态已过期，请重新登录',
+    positiveText: '重新登录',
+    maskClosable: false,
+    closeOnEsc: false,
+    onPositiveClick() {
+      finalizeLogout();
+    },
+    onClose() {
+      finalizeLogout();
+    }
+  });
+}
 
 export const request = createFlatRequest(
   {
@@ -75,61 +132,19 @@ export const request = createFlatRequest(
       return String(response.data.code) === import.meta.env.VITE_SERVICE_SUCCESS_CODE;
     },
     async onBackendFail(response, instance) {
-      const authStore = useAuthStore();
       const responseCode = String(response.data.code);
+      const wasLoggedIn = Boolean(localStg.get('token'));
 
-      function handleLogout() {
-        authStore.resetStore();
-      }
-
-      function logoutAndCleanup() {
-        handleLogout();
-        window.removeEventListener('beforeunload', handleLogout);
-
-        request.state.errMsgStack = request.state.errMsgStack.filter(msg => msg !== response.data.msg);
-      }
-
-      const isLogin = Boolean(localStg.get('token'));
-
-      // when the backend response code is in `logoutCodes`, it means the user will be logged out and redirected to login page
       const logoutCodes = import.meta.env.VITE_SERVICE_LOGOUT_CODES?.split(',') || [];
-      if (logoutCodes.includes(responseCode) && !isLogin) {
-        logoutAndCleanup();
+      const modalLogoutCodes = import.meta.env.VITE_SERVICE_MODAL_LOGOUT_CODES?.split(',') || [];
+
+      if (modalLogoutCodes.includes(responseCode)) {
+        await handleSessionExpired({ preferModal: true, wasLoggedIn });
         return null;
       }
 
-      // when the backend response code is in `modalLogoutCodes`, it means the user will be logged out by displaying a modal
-      const modalLogoutCodes = import.meta.env.VITE_SERVICE_MODAL_LOGOUT_CODES?.split(',') || [];
-      if (modalLogoutCodes.includes(responseCode) && isLogin) {
-        const isExist = request.state.errMsgStack?.includes(response.data.msg);
-        if (isExist) {
-          return null;
-        }
-        if (window.location.pathname?.startsWith('/login')) {
-          logoutAndCleanup();
-          return null;
-        }
-
-        request.state.errMsgStack = [...(request.state.errMsgStack || []), response.data.msg];
-
-        window.$dialog?.warning({
-          title: '系统提示',
-          content: '登录状态已过期，请重新登录',
-          positiveText: '重新登录',
-          maskClosable: false,
-          closeOnEsc: false,
-          onAfterEnter() {
-            // prevent the user from refreshing the page
-            window.addEventListener('beforeunload', handleLogout);
-          },
-          onPositiveClick() {
-            logoutAndCleanup();
-          },
-          onClose() {
-            logoutAndCleanup();
-          }
-        });
-        request.cancelAllRequest();
+      if (logoutCodes.includes(responseCode)) {
+        await handleSessionExpired({ preferModal: false, wasLoggedIn });
         return null;
       }
 
@@ -148,9 +163,16 @@ export const request = createFlatRequest(
 
       return null;
     },
-    onError(error) {
+    async onError(error) {
       // when the request is fail, you can show error message
       if (error.code === REQUEST_CANCELED_CODE) {
+        return;
+      }
+
+      // 兼容网关或服务端直接返回真实 HTTP 401 的场景
+      if (error.response?.status === 401) {
+        const wasLoggedIn = Boolean(localStg.get('token'));
+        await handleSessionExpired({ preferModal: true, wasLoggedIn });
         return;
       }
 
@@ -163,9 +185,9 @@ export const request = createFlatRequest(
         backendErrorCode = String(error.response?.data?.code || '');
       }
 
-      // the error message is displayed in the modal
+      const logoutCodes = import.meta.env.VITE_SERVICE_LOGOUT_CODES?.split(',') || [];
       const modalLogoutCodes = import.meta.env.VITE_SERVICE_MODAL_LOGOUT_CODES?.split(',') || [];
-      if (modalLogoutCodes.includes(backendErrorCode)) {
+      if (logoutCodes.includes(backendErrorCode) || modalLogoutCodes.includes(backendErrorCode)) {
         return;
       }
 
