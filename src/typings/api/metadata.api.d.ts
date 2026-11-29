@@ -485,6 +485,24 @@ declare namespace Api {
       warnings: string[];
     }
 
+    type DdlCommentMode = 'SOURCE' | 'GOVERNED';
+
+    interface TableDdlResult {
+      tableId: CommonType.IdType;
+      tableName: string;
+      objectType: string;
+      dialect: string;
+      dialectLabel: string;
+      commentMode: DdlCommentMode;
+      source: 'LIVE_DB' | 'METADATA_FALLBACK';
+      fallbackReason?: string;
+      ddl: string;
+      indexCount: number;
+      constraintCount: number;
+      hasGovernedComments: boolean;
+      durationMs: number;
+    }
+
     interface MetaTableVersion {
       versionId: CommonType.IdType;
       tableId: CommonType.IdType;

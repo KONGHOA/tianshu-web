@@ -162,7 +162,7 @@ watch(visible, show => {
           @click="handleDownloadTemplate"
         >
           <template #icon>
-            <span class="i-carbon-download text-14px" />
+            <icon-carbon-download class="text-14px" />
           </template>
           下载导入模板
         </NButton>
@@ -179,7 +179,7 @@ watch(visible, show => {
       >
         <NUploadDragger>
           <div class="mb-8px flex-center">
-            <span class="i-carbon-document-add text-36px text-slate-400" />
+            <icon-carbon-document-add class="text-36px text-slate-400" />
           </div>
           <div class="text-13.5px text-slate-700 font-500 dark:text-slate-200">点击或拖拽 Excel 文件到此区域</div>
           <div class="mt-4px text-12px text-slate-400">

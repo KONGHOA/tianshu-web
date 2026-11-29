@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { NPopover, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
+import IconCarbonLocked from '~icons/carbon/locked';
 import { fetchPreviewTableSample } from '@/service/api/metadata';
 
 defineOptions({ name: 'TableSampleTab' });
@@ -129,9 +130,11 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                   )}
                   {col.masked && (
                     <span
-                      class="i-carbon-locked shrink-0 text-11px text-amber-600 dark:text-amber-400"
+                      class="inline-flex shrink-0 text-11px text-amber-600 dark:text-amber-400"
                       title={col.maskReason || '已实时脱敏'}
-                    />
+                    >
+                      <IconCarbonLocked />
+                    </span>
                   )}
                 </div>
 
@@ -272,7 +275,7 @@ watch(
           v-if="sampleResult && sampleResult.maskedColumnCount > 0"
           class="inline-flex items-center gap-3px rd-full bg-amber-500/12 px-8px py-2px text-11px text-amber-700 font-500 tabular-nums dark:bg-amber-400/15 dark:text-amber-300"
         >
-          <span class="i-carbon-locked text-11px" />
+          <icon-carbon-locked class="text-11px" />
           已脱敏 {{ sampleResult.maskedColumnCount }} 列
         </span>
         <span
@@ -283,7 +286,7 @@ watch(
         </span>
         <NTooltip trigger="hover">
           <template #trigger>
-            <span class="i-carbon-security cursor-help text-14px text-primary" />
+            <icon-carbon-security class="cursor-help text-14px text-primary" />
           </template>
           <span>实时动态脱敏保护，不支持条件查询，预览行为已记入审计日志</span>
         </NTooltip>

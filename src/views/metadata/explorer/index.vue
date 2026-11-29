@@ -17,6 +17,7 @@ import CommentInlineCell from './modules/comment-inline-cell.vue';
 import HierarchyEntitiesPanel from './modules/hierarchy-entities-panel.vue';
 import SyncScheduleDrawer from './modules/sync-schedule-drawer.vue';
 import TableColumnsTab from './modules/table-columns-tab.vue';
+import TableDdlTab from './modules/table-ddl-tab.vue';
 import TableOverviewTab from './modules/table-overview-tab.vue';
 import TableProfileTab from './modules/table-profile-tab.vue';
 import TableSampleTab from './modules/table-sample-tab.vue';
@@ -61,7 +62,7 @@ const ctx = ref<HierarchyContext>({});
 const dsTab = ref<'databases' | 'tables' | 'volume'>('databases');
 const dbTab = ref<'schemas' | 'tables' | 'volume'>('schemas');
 const schemaTab = ref<'tables' | 'volume'>('tables');
-const tableTab = ref<'overview' | 'columns' | 'profile' | 'sample' | 'versions'>('overview');
+const tableTab = ref<'overview' | 'columns' | 'ddl' | 'profile' | 'sample' | 'versions'>('overview');
 const syncDrawerVisible = ref(false);
 
 const tableLoading = ref(false);
@@ -490,7 +491,7 @@ onMounted(() => {
           <NButton size="small" quaternary @click="router.push('/metadata/datasource')">数据源中心</NButton>
           <NButton v-if="activeDsId" size="small" secondary @click="syncDrawerVisible = true">
             <template #icon>
-              <span class="i-carbon-time text-14px" />
+              <icon-carbon-time class="text-14px" />
             </template>
             同步调度与流水
           </NButton>
@@ -613,6 +614,9 @@ onMounted(() => {
             </div>
           </template>
           <TableColumnsTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
+        </NTabPane>
+        <NTabPane name="ddl" tab="DDL 语句">
+          <TableDdlTab :table-detail="tableDetail" />
         </NTabPane>
         <NTabPane name="profile" tab="数据画像">
           <TableProfileTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />

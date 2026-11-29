@@ -84,6 +84,15 @@ export function fetchGetTableDetail(tableId: CommonType.IdType) {
   });
 }
 
+/** 获取表/视图 DDL 建表语句（源库实时优先 + 元数据离线兜底，支持 SOURCE / GOVERNED 注释口径） */
+export function fetchGetTableDdl(tableId: CommonType.IdType, commentMode: Api.Metadata.DdlCommentMode = 'SOURCE') {
+  return request<Api.Metadata.TableDdlResult>({
+    url: `/metadata/catalog/table/${tableId}/ddl`,
+    method: 'get',
+    params: { commentMode }
+  });
+}
+
 /** 更新表级人工治理轨 */
 export function fetchUpdateTableGovernance(
   tableId: CommonType.IdType,

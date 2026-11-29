@@ -1011,7 +1011,7 @@ onBeforeUnmount(() => {
                 class="shrink-0 !w-220px"
               >
                 <template #prefix>
-                  <span class="i-carbon-search text-13px text-slate-400" />
+                  <icon-carbon-search class="text-13px text-slate-400" />
                 </template>
               </NInput>
             </div>

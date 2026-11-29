@@ -132,7 +132,7 @@ defineExpose({ openEditor, cancelEdit });
         @click.stop="openEditor"
       >
         <template #icon>
-          <span class="i-carbon-edit text-13px" />
+          <icon-carbon-edit class="text-13px" />
         </template>
         {{ hasValue ? '编辑' : '补充' }}
       </NButton>
@@ -186,7 +186,7 @@ defineExpose({ openEditor, cancelEdit });
           @click.stop="openEditor"
         >
           <template #icon>
-            <span class="i-carbon-edit text-13px" />
+            <icon-carbon-edit class="text-13px" />
           </template>
         </NButton>
       </div>

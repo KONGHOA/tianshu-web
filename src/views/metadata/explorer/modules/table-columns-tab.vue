@@ -263,12 +263,12 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
           class="shrink-0 !w-240px"
         >
           <template #prefix>
-            <span class="i-carbon-search text-13px text-slate-400" />
+            <icon-carbon-search class="text-13px text-slate-400" />
           </template>
         </NInput>
         <NButton v-if="canEdit" size="small" type="primary" ghost class="shrink-0" @click="importModalVisible = true">
           <template #icon>
-            <span class="i-carbon-upload text-13px" />
+            <icon-carbon-upload class="text-14px" />
           </template>
           导入注释
         </NButton>

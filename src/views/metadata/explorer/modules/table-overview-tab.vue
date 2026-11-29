@@ -583,7 +583,7 @@ watch(
                 <span class="text-slate-500 dark:text-slate-400">全限定名 FQN</span>
                 <NButton text size="tiny" type="primary" @click="handleCopyFqn">
                   <template #icon>
-                    <span class="i-carbon-copy text-12px" />
+                    <icon-carbon-copy class="text-12px" />
                   </template>
                   复制
                 </NButton>

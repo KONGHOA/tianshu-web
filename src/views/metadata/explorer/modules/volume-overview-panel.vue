@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { NButton } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import { fetchGetDatasourceVolume } from '@/service/api/metadata';
@@ -29,6 +29,7 @@ const themeStore = useThemeStore();
 const loading = ref(false);
 const days = ref<number>(30);
 const metricMode = ref<'rows' | 'storage'>('rows');
+const rankTab = ref<'top' | 'anomaly'>('top');
 const trend = ref<Api.Metadata.DatasourceVolumeTrend | null>(null);
 
 const dayOptions = [
@@ -36,6 +37,12 @@ const dayOptions = [
   { label: '近 30 天', value: 30 },
   { label: '近 90 天', value: 90 }
 ];
+
+const dailySeries = computed(() => trend.value?.dailySeries || []);
+const hasDailySeries = computed(() => dailySeries.value.length > 0);
+const topDeltaTables = computed(() => trend.value?.topDeltaTables || []);
+const anomalyTables = computed(() => trend.value?.anomalyTables || []);
+const activeRankRows = computed(() => (rankTab.value === 'top' ? topDeltaTables.value : anomalyTables.value));
 
 interface TooltipItem {
   axisValue?: string;
@@ -46,7 +53,7 @@ interface TooltipItem {
 
 function buildChartOption(): ECOption {
   const isDark = themeStore.darkMode;
-  const seriesData = trend.value?.dailySeries || [];
+  const seriesData = dailySeries.value;
   const dates = seriesData.map(p => p.dataDate);
   const isRows = metricMode.value === 'rows';
   const totals = seriesData.map(p => (isRows ? p.totalRows : Number((p.totalStorageBytes / 1024 / 1024).toFixed(2))));
@@ -139,6 +146,12 @@ function buildChartOption(): ECOption {
 
 const { domRef: chartRef, updateOptions } = useEcharts(buildChartOption);
 
+async function refreshVolumeChart() {
+  if (!hasDailySeries.value) return;
+  await nextTick();
+  await updateOptions(() => buildChartOption());
+}
+
 async function loadVolume() {
   if (!props.dsId) return;
   loading.value = true;
@@ -149,7 +162,7 @@ async function loadVolume() {
     });
     if (!error && data) {
       trend.value = data;
-      await updateOptions(() => buildChartOption());
+      await refreshVolumeChart();
     }
   } finally {
     loading.value = false;
@@ -158,35 +171,52 @@ async function loadVolume() {
 
 const rankColumns = computed<DataTableColumns<Api.Metadata.TableVolumeRankItem>>(() => [
   {
+    key: '__rank__',
+    title: '#',
+    width: 52,
+    align: 'center',
+    render: (_row, idx) => <span class="text-12px text-slate-400 tabular-nums">{idx + 1}</span>
+  },
+  {
     key: 'tableName',
     title: '表名',
-    minWidth: 160,
-    ellipsis: { tooltip: true },
+    minWidth: 190,
     render: row => (
-      <div class="min-w-0">
+      <div class="min-w-0 truncate" title={row.fqn || row.tableName}>
         <NButton text type="primary" size="tiny" onClick={() => emit('drillTable', row.tableId)}>
-          <span class="font-600">{row.tableName}</span>
+          <span class="text-12.5px font-600 font-mono">{row.tableName}</span>
         </NButton>
-        {row.displayName && <div class="truncate text-11px text-slate-400">{row.displayName}</div>}
       </div>
     )
   },
   {
+    key: 'displayName',
+    title: '表注释',
+    minWidth: 160,
+    ellipsis: { tooltip: true },
+    render: row =>
+      row.displayName ? (
+        <span class="text-12.5px">{row.displayName}</span>
+      ) : (
+        <span class="text-12px text-slate-400">-</span>
+      )
+  },
+  {
     key: 'rowCount',
     title: '当前行数',
-    width: 96,
+    width: 112,
     align: 'right',
-    render: row => <span class="tabular-nums">{formatCount(row.rowCount)}</span>
+    render: row => <span class="text-12.5px font-500 font-mono tabular-nums">{formatCount(row.rowCount)}</span>
   },
   {
     key: 'rowDelta',
     title: '日净增',
-    width: 96,
+    width: 112,
     align: 'right',
     render: row => (
       <span
         class={[
-          'tabular-nums font-600',
+          'text-12.5px font-mono tabular-nums font-600',
           row.rowDelta > 0
             ? 'text-emerald-600 dark:text-emerald-400'
             : row.rowDelta < 0
@@ -199,16 +229,30 @@ const rankColumns = computed<DataTableColumns<Api.Metadata.TableVolumeRankItem>>
     )
   },
   {
+    key: 'rowDeltaRate',
+    title: '日环比',
+    width: 96,
+    align: 'right',
+    render: row => <span class="text-12px font-mono tabular-nums">{row.rowDeltaRate ?? 0}%</span>
+  },
+  {
     key: 'storageBytes',
     title: '存储容量',
-    width: 92,
+    width: 108,
     align: 'right',
-    render: row => <span class="tabular-nums">{formatBytes(row.storageBytes)}</span>
+    render: row => <span class="text-12px font-mono tabular-nums">{formatBytes(row.storageBytes)}</span>
+  },
+  {
+    key: 'storageDelta',
+    title: '容量日变',
+    width: 108,
+    align: 'right',
+    render: row => <span class="text-12px text-slate-500 font-mono tabular-nums">{formatBytesDelta(row.storageDelta)}</span>
   },
   {
     key: 'anomalyFlag',
-    title: '状态',
-    width: 88,
+    title: '波动状态',
+    width: 104,
     align: 'center',
     render: row => <DictTag size="small" value={row.anomalyFlag} dictCode="meta_volume_anomaly" />
   }
@@ -225,35 +269,38 @@ watch(
 watch(
   () => [metricMode.value, themeStore.darkMode],
   () => {
-    updateOptions(() => buildChartOption());
+    refreshVolumeChart();
   }
 );
 </script>
 
 <template>
-  <NSpin :show="loading" class="flex-col-stretch gap-12px">
-    <!-- 顶部 5 项 KPI 态势卡 -->
-    <NGrid :cols="5" :x-gap="12" :y-gap="10" responsive="screen" item-responsive>
-      <NGridItem span="5 m:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper">
+  <NSpin :show="loading">
+    <div class="flex-col-stretch gap-12px">
+      <!-- 第 1 层：顶部 5 项 KPI 态势卡（三行等高垂直排布，彻底杜绝同行挤压与栅格断档） -->
+      <div class="grid grid-cols-1 gap-10px sm:grid-cols-2 lg:grid-cols-5">
+        <!-- 1. 在用活跃表 -->
+        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
           <div class="text-12px text-slate-500 dark:text-slate-400">在用活跃表</div>
-          <div class="mt-6px flex items-baseline justify-between">
-            <span class="text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-              {{ trend?.activeTableCount ?? 0 }}
-            </span>
-            <span class="text-11px text-slate-400">{{ trend?.latestDate || '未同步' }}</span>
+          <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
+            {{ trend?.activeTableCount ?? 0 }}
+            <span class="text-12px text-slate-400 font-normal">张</span>
+          </div>
+          <div class="mt-4px text-11px text-slate-400 tabular-nums">
+            {{ trend?.latestDate ? `最近统计 ${trend.latestDate}` : '尚未采集日快照' }}
           </div>
         </NCard>
-      </NGridItem>
-      <NGridItem span="5 m:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper">
+
+        <!-- 2. 整库总行数 -->
+        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
           <div class="text-12px text-slate-500 dark:text-slate-400">整库总行数</div>
-          <div class="mt-6px flex items-baseline justify-between gap-4px">
-            <span class="text-22px text-primary font-700 tabular-nums">
-              {{ formatCount(trend?.totalRows) }}
-            </span>
+          <div class="mt-6px text-22px text-primary font-700 tabular-nums">
+            {{ formatCount(trend?.totalRows) }}
+          </div>
+          <div class="mt-4px text-11px tabular-nums">
+            <span class="text-slate-400">最近日净增</span>
             <span
-              class="text-11px font-600 tabular-nums"
+              class="font-600"
               :class="
                 (trend?.totalRowDelta ?? 0) > 0
                   ? 'text-emerald-600 dark:text-emerald-400'
@@ -262,117 +309,136 @@ watch(
                     : 'text-slate-400'
               "
             >
-              日 {{ formatDelta(trend?.totalRowDelta) }}
+              {{ formatDelta(trend?.totalRowDelta) }}
             </span>
           </div>
         </NCard>
-      </NGridItem>
-      <NGridItem span="5 m:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper">
+
+        <!-- 3. 整库存储容量 -->
+        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
           <div class="text-12px text-slate-500 dark:text-slate-400">整库存储容量</div>
-          <div class="mt-6px flex items-baseline justify-between gap-4px">
-            <span class="text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-              {{ formatBytes(trend?.totalStorageBytes) }}
-            </span>
-            <span class="text-11px text-slate-400 tabular-nums">
-              {{ formatBytesDelta(trend?.totalStorageDelta) }}
-            </span>
+          <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
+            {{ formatBytes(trend?.totalStorageBytes) }}
+          </div>
+          <div class="mt-4px text-11px text-slate-400 tabular-nums">
+            容量日变 {{ formatBytesDelta(trend?.totalStorageDelta) }}
           </div>
         </NCard>
-      </NGridItem>
-      <NGridItem span="5 m:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper">
+
+        <!-- 4. 今日活表率 -->
+        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
           <div class="text-12px text-slate-500 dark:text-slate-400">今日活表率</div>
-          <div class="mt-6px flex items-baseline justify-between">
-            <span class="text-22px text-emerald-600 font-700 tabular-nums dark:text-emerald-400">
-              {{ trend?.activeRate ?? 0 }}%
-            </span>
-            <span class="text-11px text-slate-400 tabular-nums">更新 {{ trend?.updatedTableCount ?? 0 }} 张</span>
+          <div class="mt-6px text-22px text-emerald-600 font-700 tabular-nums dark:text-emerald-400">
+            {{ trend?.activeRate ?? 0 }}%
+          </div>
+          <div class="mt-4px text-11px text-slate-400 tabular-nums">
+            当日发生更新 {{ trend?.updatedTableCount ?? 0 }} 张
           </div>
         </NCard>
-      </NGridItem>
-      <NGridItem span="5 m:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper">
-          <div class="text-12px text-slate-500 dark:text-slate-400">波动异常预警表</div>
-          <div class="mt-6px flex items-baseline justify-between">
-            <span
-              class="text-22px font-700 tabular-nums"
-              :class="(trend?.anomalyTableCount ?? 0) > 0 ? 'text-rose-500' : 'text-slate-700 dark:text-slate-200'"
-            >
-              {{ trend?.anomalyTableCount ?? 0 }}
-            </span>
+
+        <!-- 5. 波动异常预警表 -->
+        <NCard
+          size="small"
+          :bordered="false"
+          class="card-wrapper h-full"
+          :class="(trend?.anomalyTableCount ?? 0) > 0 ? 'cursor-pointer' : ''"
+          content-class="!p-12px"
+          @click="(trend?.anomalyTableCount ?? 0) > 0 && (rankTab = 'anomaly')"
+        >
+          <div class="flex items-center justify-between gap-4px text-12px text-slate-500 dark:text-slate-400">
+            <span>波动异常预警表</span>
             <NTag size="tiny" :bordered="false" :type="(trend?.anomalyTableCount ?? 0) > 0 ? 'error' : 'success'">
               {{ (trend?.anomalyTableCount ?? 0) > 0 ? '需关注' : '全部平稳' }}
             </NTag>
           </div>
+          <div
+            class="mt-6px text-22px font-700 tabular-nums"
+            :class="(trend?.anomalyTableCount ?? 0) > 0 ? 'text-rose-500' : 'text-slate-800 dark:text-slate-100'"
+          >
+            {{ trend?.anomalyTableCount ?? 0 }}
+            <span class="text-12px text-slate-400 font-normal">张</span>
+          </div>
+          <div class="mt-4px text-11px text-slate-400">归零 / 骤降 / 突增 / 停更</div>
         </NCard>
-      </NGridItem>
-    </NGrid>
+      </div>
 
-    <!-- 整库每日数据量变化 ECharts 6 双轴图 -->
-    <NCard size="small" :bordered="false" class="card-wrapper">
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-8px">
-          <div class="flex items-center gap-8px text-14px font-600">
-            <span>整库每日数据量变化态势</span>
-            <NTag v-if="dbName" size="small" :bordered="false" type="info">库: {{ dbName }}</NTag>
+      <!-- 第 2 层：整库每日数据量变化 ECharts 6 趋势图（v-show 保活容器防空白） -->
+      <NCard size="small" :bordered="false" class="card-wrapper" content-class="!p-14px">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-8px">
+            <div class="flex items-center gap-8px text-14px font-600">
+              <span>整库每日数据量变化态势</span>
+              <NTag v-if="dbName" size="small" :bordered="false" type="info">库：{{ dbName }}</NTag>
+            </div>
+            <div class="flex flex-wrap items-center gap-8px">
+              <NRadioGroup v-model:value="metricMode" size="small">
+                <NRadioButton value="rows">行数</NRadioButton>
+                <NRadioButton value="storage">存储容量</NRadioButton>
+              </NRadioGroup>
+              <NRadioGroup v-model:value="days" size="small">
+                <NRadioButton v-for="opt in dayOptions" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </NRadioButton>
+              </NRadioGroup>
+            </div>
           </div>
-          <div class="flex items-center gap-8px">
-            <NRadioGroup v-model:value="metricMode" size="small">
-              <NRadioButton value="rows">行数</NRadioButton>
-              <NRadioButton value="storage">存储容量</NRadioButton>
-            </NRadioGroup>
-            <NRadioGroup v-model:value="days" size="small">
-              <NRadioButton v-for="opt in dayOptions" :key="opt.value" :value="opt.value">
-                {{ opt.label }}
-              </NRadioButton>
-            </NRadioGroup>
-          </div>
-        </div>
-      </template>
-
-      <NEmpty
-        v-if="!loading && (!trend || trend.dailySeries.length === 0)"
-        description="尚无每日数据量快照，请先执行一次元数据同步"
-        class="py-40px"
-      >
-        <template #extra>
-          <NButton size="small" type="primary" @click="emit('triggerSync')">立即同步采集</NButton>
         </template>
-      </NEmpty>
-      <div v-else ref="chartRef" class="h-280px w-full" />
-    </NCard>
 
-    <!-- 双榜单：活跃增长 TOP10 + 波动异常预警表 -->
-    <NGrid :cols="2" :x-gap="12" :y-gap="12" responsive="screen" item-responsive>
-      <NGridItem span="2 l:1">
-        <NCard size="small" :bordered="false" title="活跃增长 / 规模 TOP10 表" class="card-wrapper">
+        <NEmpty
+          v-if="!loading && !hasDailySeries"
+          description="尚无每日数据量快照，请先执行一次元数据同步"
+          class="py-40px"
+        >
+          <template #extra>
+            <NButton size="small" type="primary" @click="emit('triggerSync')">立即同步采集</NButton>
+          </template>
+        </NEmpty>
+        <div v-show="hasDailySeries" ref="chartRef" class="h-280px w-full" />
+      </NCard>
+
+      <!-- 第 3 层：全宽双页签榜单（活跃增长 TOP10 ｜ 波动异常预警表，彻底告别双列挤压） -->
+      <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px !p-14px">
+        <div class="flex flex-wrap items-center justify-between gap-10px">
+          <div class="flex flex-wrap items-center gap-8px">
+            <NRadioGroup v-model:value="rankTab" size="small">
+              <NRadioButton value="top">活跃增长 / 规模 TOP10 ({{ topDeltaTables.length }})</NRadioButton>
+              <NRadioButton value="anomaly">波动异常预警表 ({{ anomalyTables.length }})</NRadioButton>
+            </NRadioGroup>
+            <NTag
+              v-if="rankTab === 'top' && anomalyTables.length > 0"
+              size="small"
+              :bordered="false"
+              type="error"
+              class="cursor-pointer"
+              @click="rankTab = 'anomaly'"
+            >
+              有 {{ anomalyTables.length }} 张异常表待关注
+            </NTag>
+          </div>
+          <span class="text-12px text-slate-400">点击表名可直接进入表详情查看字段结构与数据画像</span>
+        </div>
+
+        <NEmpty
+          v-if="!loading && activeRankRows.length === 0"
+          :description="
+            rankTab === 'top' ? '暂无活跃表数据量榜单，请先执行元数据同步' : '全部活跃表数据量变化平稳，无异常告警'
+          "
+          class="py-36px"
+        />
+        <div v-else class="overflow-hidden rd-8px border border-slate-200/80 dark:border-white/10">
           <NDataTable
             size="small"
+            striped
+            :bordered="false"
+            :single-line="false"
             :columns="rankColumns"
-            :data="trend?.topDeltaTables || []"
+            :data="activeRankRows"
             :row-key="r => r.tableId"
-            :max-height="300"
+            :scroll-x="1040"
+            :max-height="360"
           />
-        </NCard>
-      </NGridItem>
-      <NGridItem span="2 l:1">
-        <NCard size="small" :bordered="false" title="波动异常预警表（归零 / 骤降 / 突增 / 停更）" class="card-wrapper">
-          <NEmpty
-            v-if="!loading && (!trend || trend.anomalyTables.length === 0)"
-            description="全部活跃表数据量变化平稳，无异常告警"
-            class="py-36px"
-          />
-          <NDataTable
-            v-else
-            size="small"
-            :columns="rankColumns"
-            :data="trend?.anomalyTables || []"
-            :row-key="r => r.tableId"
-            :max-height="300"
-          />
-        </NCard>
-      </NGridItem>
-    </NGrid>
+        </div>
+      </NCard>
+    </div>
   </NSpin>
 </template>

@@ -2,6 +2,10 @@
 import { computed, ref, watch } from 'vue';
 import { NButton, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
+import IconCarbonDataBase from '~icons/carbon/data-base';
+import IconCarbonFolder from '~icons/carbon/folder';
+import IconCarbonTableSplit from '~icons/carbon/table-split';
+import IconCarbonView from '~icons/carbon/view';
 import { fetchCatalogDatabases, fetchCatalogSchemas, fetchCatalogTables } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
 import DictTag from '@/components/custom/dict-tag.vue';
@@ -135,7 +139,7 @@ const databaseColumns = computed<DataTableColumns<Api.Metadata.MetaDatabaseItem>
     minWidth: 200,
     render: row => (
       <div class="flex items-center gap-8px">
-        <span class="i-carbon-data-base shrink-0 text-16px text-blue-500" />
+        <IconCarbonDataBase class="shrink-0 text-16px text-blue-500" />
         <NButton text type="primary" onClick={() => emit('drillDatabase', row)}>
           <span class="text-13px font-600">{row.dbName}</span>
         </NButton>
@@ -214,7 +218,7 @@ const schemaColumns = computed<DataTableColumns<Api.Metadata.MetaSchemaItem>>(()
     minWidth: 190,
     render: row => (
       <div class="flex items-center gap-8px">
-        <span class="i-carbon-folder shrink-0 text-16px text-amber-500" />
+        <IconCarbonFolder class="shrink-0 text-16px text-amber-500" />
         <NButton text type="primary" onClick={() => emit('drillSchema', row)}>
           <span class="text-13px font-600">{row.schemaName}</span>
         </NButton>
@@ -291,9 +295,9 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
     render: row => (
       <div class="min-w-0 flex items-start gap-8px">
         {row.objectType === 'VIEW' ? (
-          <span class="i-carbon-view mt-2px shrink-0 text-15px text-purple-500" />
+          <IconCarbonView class="mt-2px shrink-0 text-15px text-purple-500" />
         ) : (
-          <span class="i-carbon-table-split mt-2px shrink-0 text-15px text-emerald-600 dark:text-emerald-400" />
+          <IconCarbonTableSplit class="mt-2px shrink-0 text-15px text-emerald-600 dark:text-emerald-400" />
         )}
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-6px">
@@ -491,7 +495,7 @@ watch(
           @click="importModalVisible = true"
         >
           <template #icon>
-            <span class="i-carbon-upload text-13px" />
+            <icon-carbon-upload class="text-14px" />
           </template>
           批量导入注释
         </NButton>
