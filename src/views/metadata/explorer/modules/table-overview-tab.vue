@@ -2,16 +2,19 @@
 import { computed, ref, watch } from 'vue';
 import type { DataTableColumns } from 'naive-ui';
 import {
-  fetchAdoptTableSourceComment,
+  fetchAckTableSourceComment,
   fetchGetTableVolume,
-  fetchUpdateTableGovernance
+  fetchResetTableComment,
+  fetchUpdateTableBusinessMeaning,
+  fetchUpdateTableComment
 } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
-import { useDict } from '@/hooks/business/dict';
 import { type ECOption, useEcharts } from '@/hooks/common/echarts';
 import { useThemeStore } from '@/store/modules/theme';
 import DictTag from '@/components/custom/dict-tag.vue';
 import { formatBytes, formatBytesDelta, formatCount, formatDelta } from '../utils';
+import BusinessMeaningCell from './business-meaning-cell.vue';
+import CommentInlineCell from './comment-inline-cell.vue';
 
 defineOptions({ name: 'TableOverviewTab' });
 
@@ -26,43 +29,17 @@ const emit = defineEmits<{
 }>();
 
 const { hasAuth } = useAuth();
-const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode');
 const themeStore = useThemeStore();
 
-const sensitivityOptions = [
-  { label: '01 - 公开级', value: '01' },
-  { label: '10 - 内部级', value: '10' },
-  { label: '30 - 普通级', value: '30' },
-  { label: '50 - 敏感级', value: '50' },
-  { label: '70 - 高敏感级', value: '70' },
-  { label: '90 - 核心绝密级', value: '90' }
-];
-
-const saving = ref(false);
-const adopting = ref(false);
+const savingComment = ref(false);
+const savingMeaning = ref(false);
 const volLoading = ref(false);
 const days = ref(30);
 const tableVolume = ref<Api.Metadata.TableVolumeTrend | null>(null);
+const commentCellRef = ref<InstanceType<typeof CommentInlineCell> | null>(null);
+const meaningCellRef = ref<InstanceType<typeof BusinessMeaningCell> | null>(null);
 
-const form = ref<Api.Metadata.TableGovernanceOperateParams>({
-  displayName: '',
-  businessComment: '',
-  businessDomain: '',
-  recordSensitivityLevel: '',
-  acquireModeCode: '',
-  catalogResourceCode: ''
-});
-
-function syncFormFromDetail(detail: Api.Metadata.MetaTableDetail) {
-  form.value = {
-    displayName: detail.displayName || '',
-    businessComment: detail.businessComment || '',
-    businessDomain: detail.businessDomain || '',
-    recordSensitivityLevel: detail.recordSensitivityLevel || '',
-    acquireModeCode: detail.acquireModeCode || '',
-    catalogResourceCode: detail.catalogResourceCode || ''
-  };
-}
+const effectiveTableComment = computed(() => props.tableDetail.displayComment || props.tableDetail.displayName || '');
 
 interface TooltipItem {
   axisValue?: string;
@@ -171,29 +148,55 @@ async function loadTableVolume() {
   }
 }
 
-async function handleSaveGovernance() {
-  saving.value = true;
+async function handleSaveTableComment(comment: string) {
+  savingComment.value = true;
   try {
-    const { error } = await fetchUpdateTableGovernance(props.tableDetail.tableId, form.value);
+    const { error } = await fetchUpdateTableComment(props.tableDetail.tableId, comment);
     if (!error) {
-      window.$message?.success('表级人工治理信息已保存（后续元数据同步将永久保护不覆盖）');
+      window.$message?.success('表注释已更新');
       emit('updated');
     }
   } finally {
-    saving.value = false;
+    savingComment.value = false;
   }
 }
 
-async function handleAdoptSourceComment() {
-  adopting.value = true;
+async function handleResetTableComment() {
+  savingComment.value = true;
   try {
-    const { error } = await fetchAdoptTableSourceComment(props.tableDetail.tableId);
+    const { error } = await fetchResetTableComment(props.tableDetail.tableId);
     if (!error) {
-      window.$message?.success('已采纳源库最新物理注释至业务说明并清除预警');
+      window.$message?.success('已还原为数据库物理原注释');
       emit('updated');
     }
   } finally {
-    adopting.value = false;
+    savingComment.value = false;
+  }
+}
+
+async function handleAckSourceComment() {
+  savingComment.value = true;
+  try {
+    const { error } = await fetchAckTableSourceComment(props.tableDetail.tableId);
+    if (!error) {
+      window.$message?.success('已确认保留当前表注释');
+      emit('updated');
+    }
+  } finally {
+    savingComment.value = false;
+  }
+}
+
+async function handleSaveTableMeaning(meaning: string) {
+  savingMeaning.value = true;
+  try {
+    const { error } = await fetchUpdateTableBusinessMeaning(props.tableDetail.tableId, meaning);
+    if (!error) {
+      window.$message?.success('表业务含义已更新');
+      emit('updated');
+    }
+  } finally {
+    savingMeaning.value = false;
   }
 }
 
@@ -254,10 +257,9 @@ const dailyColumns = computed<DataTableColumns<Api.Metadata.TableDailyVolumePoin
 const reversedDailySeries = computed(() => [...(tableVolume.value?.dailySeries || [])].reverse());
 
 watch(
-  () => props.tableDetail,
+  () => props.tableDetail?.tableId,
   val => {
     if (val) {
-      syncFormFromDetail(val);
       loadTableVolume();
     }
   },
@@ -274,160 +276,96 @@ watch(
 
 <template>
   <div class="flex-col-stretch gap-12px">
-    <!-- 源注释已变预警条 -->
-    <NAlert
-      v-if="tableDetail.sourceCommentChanged === '1'"
-      type="warning"
-      title="检测到源库物理表注释已发生变更（人工业务说明已被双轨机制保护未覆盖）"
-    >
-      <div class="mt-4px flex flex-col gap-6px text-12px">
-        <div>
-          <span class="font-600">当前人工业务说明：</span>
-          <span>{{ tableDetail.businessComment || '（空）' }}</span>
+    <!-- 统一表基础信息、表注释与独立业务含义卡片 -->
+    <NCard size="small" :bordered="false" class="card-wrapper">
+      <template #header>
+        <div class="flex items-center justify-between gap-8px">
+          <span class="text-14px font-600">表基础信息</span>
+          <div v-if="hasAuth('metadata:catalog:edit')" class="flex items-center gap-8px">
+            <NButton size="tiny" type="primary" ghost @click="commentCellRef?.openEditor()">编辑表注释</NButton>
+            <NButton size="tiny" secondary @click="meaningCellRef?.openEditor()">补充业务含义</NButton>
+          </div>
         </div>
-        <div>
-          <span class="font-600">源库最新物理注释：</span>
-          <span class="text-amber-700 dark:text-amber-300">{{ tableDetail.sourceComment || '（空）' }}</span>
-        </div>
-        <div v-if="hasAuth('metadata:catalog:edit')" class="mt-4px">
-          <NButton size="tiny" type="warning" :loading="adopting" @click="handleAdoptSourceComment">
-            一键采纳最新物理注释
-          </NButton>
-        </div>
-      </div>
-    </NAlert>
+      </template>
 
-    <!-- 双轨元数据信息：左侧物理轨 + 右侧人工治理轨 -->
-    <NGrid :cols="2" :x-gap="12" :y-gap="12" responsive="screen" item-responsive>
-      <NGridItem span="2 l:1">
-        <NCard size="small" :bordered="false" title="物理技术元数据（机扫自动维护）" class="h-full card-wrapper">
-          <NDescriptions label-placement="left" :column="2" size="small" bordered>
-            <NDescriptionsItem label="所属数据源">{{ tableDetail.dsName }}</NDescriptionsItem>
-            <NDescriptionsItem label="库 / Schema">
-              {{ tableDetail.dbName }} / {{ tableDetail.schemaName }}
-            </NDescriptionsItem>
-            <NDescriptionsItem label="当前行数">
-              <span class="font-600 tabular-nums">{{ formatCount(tableDetail.rowCount) }}</span>
-            </NDescriptionsItem>
-            <NDescriptionsItem label="存储容量">
-              <span class="font-600 tabular-nums">{{ formatBytes(tableDetail.storageBytes) }}</span>
-            </NDescriptionsItem>
-            <NDescriptionsItem label="活跃列数">{{ tableDetail.columnCount }}</NDescriptionsItem>
-            <NDescriptionsItem label="语义版本">
-              <NTag size="small" :bordered="false" type="primary">v{{ tableDetail.versionLabel }}</NTag>
-            </NDescriptionsItem>
-            <NDescriptionsItem label="全限定名 FQN" :span="2">
-              <span class="break-all text-12px font-mono">{{ tableDetail.fqn }}</span>
-            </NDescriptionsItem>
-            <NDescriptionsItem label="物理原注释" :span="2">
-              <span class="text-12px text-slate-600 dark:text-slate-300">
-                {{ tableDetail.sourceComment || '（源库未填写表注释）' }}
-              </span>
-            </NDescriptionsItem>
-            <NDescriptionsItem label="最近同步时间" :span="2">
-              {{ tableDetail.lastSyncTime || '-' }}
-            </NDescriptionsItem>
-          </NDescriptions>
-        </NCard>
-      </NGridItem>
+      <div class="flex flex-col gap-12px">
+        <NDescriptions label-placement="left" :column="4" size="small" bordered>
+          <NDescriptionsItem label="所属数据源">{{ tableDetail.dsName }}</NDescriptionsItem>
+          <NDescriptionsItem label="库 / Schema">
+            <span class="font-mono">{{ tableDetail.dbName }} / {{ tableDetail.schemaName }}</span>
+          </NDescriptionsItem>
+          <NDescriptionsItem label="对象类型">
+            <NTag size="small" :bordered="false" type="info">{{ tableDetail.objectType }}</NTag>
+          </NDescriptionsItem>
+          <NDescriptionsItem label="语义版本">
+            <NTag size="small" :bordered="false" type="primary">v{{ tableDetail.versionLabel }}</NTag>
+          </NDescriptionsItem>
+          <NDescriptionsItem label="当前行数">
+            <span class="font-600 tabular-nums">{{ formatCount(tableDetail.rowCount) }}</span>
+          </NDescriptionsItem>
+          <NDescriptionsItem label="存储容量">
+            <span class="font-600 tabular-nums">{{ formatBytes(tableDetail.storageBytes) }}</span>
+          </NDescriptionsItem>
+          <NDescriptionsItem label="活跃列数">
+            <span class="font-600 tabular-nums">{{ tableDetail.columnCount }}</span>
+          </NDescriptionsItem>
+          <NDescriptionsItem label="最近同步时间">
+            {{ tableDetail.lastSyncTime || '-' }}
+          </NDescriptionsItem>
+          <NDescriptionsItem label="全限定名 FQN" :span="4">
+            <span class="break-all text-12px font-mono">{{ tableDetail.fqn }}</span>
+          </NDescriptionsItem>
+        </NDescriptions>
 
-      <NGridItem span="2 l:1">
-        <NCard size="small" :bordered="false" class="h-full card-wrapper">
-          <template #header>
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-6px text-14px font-600">
-                <span>人工业务治理轨（机扫永不覆盖）</span>
-                <NTag
-                  size="tiny"
-                  :bordered="false"
-                  :type="tableDetail.commentOrigin === 'GOVERNED' ? 'primary' : 'default'"
-                >
-                  {{
-                    tableDetail.commentOrigin === 'GOVERNED'
-                      ? '人工核定'
-                      : tableDetail.commentOrigin === 'SOURCE'
-                        ? '沿用物理注释'
-                        : '待补充'
-                  }}
-                </NTag>
+        <!-- 两栏独立区：表注释（短名 + 物理注释溯源） 与 业务含义（自由补充理解与口径） -->
+        <NGrid :cols="2" :x-gap="12" :y-gap="12" responsive="screen" item-responsive>
+          <NGridItem span="2 l:1">
+            <div class="flex flex-col gap-6px">
+              <div class="flex items-center justify-between text-12px">
+                <span class="text-slate-700 font-600 dark:text-slate-200">表注释</span>
+                <span class="text-11px text-slate-400">简洁表名注释 · 修订后悬停可看物理原注释</span>
               </div>
-              <NButton
-                v-if="hasAuth('metadata:catalog:edit')"
-                size="tiny"
-                type="primary"
-                :loading="saving"
-                @click="handleSaveGovernance"
-              >
-                保存治理信息
-              </NButton>
+              <CommentInlineCell
+                ref="commentCellRef"
+                :display-comment="effectiveTableComment"
+                :source-comment="tableDetail.sourceComment || ''"
+                :comment-modified="Boolean(tableDetail.commentModified)"
+                :source-comment-changed="tableDetail.sourceCommentChanged"
+                :updated-by-name="tableDetail.commentUpdatedByName || ''"
+                :updated-time="tableDetail.commentUpdatedTime || ''"
+                :editable="hasAuth('metadata:catalog:edit')"
+                :saving="savingComment"
+                multiline
+                placeholder="暂无表注释，点击右侧「补充」或双击输入简洁表注释"
+                @save="handleSaveTableComment"
+                @reset="handleResetTableComment"
+                @ack-source-change="handleAckSourceComment"
+              />
             </div>
-          </template>
-
-          <NForm label-placement="left" label-width="96" size="small">
-            <NFormItem label="业务中文名">
-              <NInput
-                v-model:value="form.displayName"
-                placeholder="如：实有人口基础登记表"
-                :disabled="!hasAuth('metadata:catalog:edit')"
+          </NGridItem>
+          <NGridItem span="2 l:1">
+            <div class="flex flex-col gap-6px">
+              <div class="flex items-center justify-between text-12px">
+                <span class="text-slate-700 font-600 dark:text-slate-200">业务含义</span>
+                <span class="text-11px text-slate-400">独立存储 · 自由补充业务用途、口径与使用注意事项</span>
+              </div>
+              <BusinessMeaningCell
+                ref="meaningCellRef"
+                :value="tableDetail.businessMeaning || ''"
+                :editable="hasAuth('metadata:catalog:edit')"
+                :saving="savingMeaning"
+                multiline
+                placeholder="暂无业务含义，点击右侧「补充」或双击写下你对这张表的理解与口径说明"
+                input-placeholder="自由补充该表的业务用途、统计口径、上游来源、更新频次与注意事项"
+                @save="handleSaveTableMeaning"
               />
-            </NFormItem>
-            <NFormItem label="业务口径说明">
-              <NInput
-                v-model:value="form.businessComment"
-                type="textarea"
-                :rows="2"
-                placeholder="填写业务含义、口径与更新说明（优先于物理注释展示）"
-                :disabled="!hasAuth('metadata:catalog:edit')"
-              />
-            </NFormItem>
-            <NGrid :cols="2" :x-gap="10">
-              <NGridItem>
-                <NFormItem label="所属业务域">
-                  <NInput
-                    v-model:value="form.businessDomain"
-                    placeholder="如：治安 / 刑侦 / 交管"
-                    :disabled="!hasAuth('metadata:catalog:edit')"
-                  />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="记录敏感级别">
-                  <NSelect
-                    v-model:value="form.recordSensitivityLevel"
-                    :options="sensitivityOptions"
-                    clearable
-                    placeholder="GADSJ 231"
-                    :disabled="!hasAuth('metadata:catalog:edit')"
-                  />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="获取方式">
-                  <NSelect
-                    v-model:value="form.acquireModeCode"
-                    :options="acquireModeOptions"
-                    clearable
-                    placeholder="01~04"
-                    :disabled="!hasAuth('metadata:catalog:edit')"
-                  />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="目录资源编码">
-                  <NInput
-                    v-model:value="form.catalogResourceCode"
-                    placeholder="资源目录编码"
-                    :disabled="!hasAuth('metadata:catalog:edit')"
-                  />
-                </NFormItem>
-              </NGridItem>
-            </NGrid>
-          </NForm>
-        </NCard>
-      </NGridItem>
-    </NGrid>
+            </div>
+          </NGridItem>
+        </NGrid>
+      </div>
+    </NCard>
 
-    <!-- 单表每日数据量变化 ECharts 6 双轴图 + 明细表 -->
+    <!-- 单表每日数据量变化 ECharts 6 双折线图 + 明细表 -->
     <NCard size="small" :bordered="false" class="card-wrapper">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-8px">

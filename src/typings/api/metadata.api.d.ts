@@ -322,8 +322,13 @@ declare namespace Api {
       displayName?: string;
       sourceComment?: string;
       businessComment?: string;
+      businessMeaning?: string;
       displayComment?: string;
       commentOrigin: CommentOrigin;
+      commentModified?: boolean;
+      commentUpdatedBy?: CommonType.IdType;
+      commentUpdatedByName?: string;
+      commentUpdatedTime?: string;
       sourceCommentChanged?: '0' | '1';
       hasColCommentChanged?: boolean;
       businessDomain?: string;
@@ -373,6 +378,7 @@ declare namespace Api {
       status: string;
       displayName?: string;
       businessComment?: string;
+      businessMeaning?: string;
       fieldCategoryCode?: string;
       sensitivityCategoryCode?: string;
       stdDeCode?: string;
@@ -381,9 +387,11 @@ declare namespace Api {
       isEffective?: '0' | '1';
       recognizedEntityType?: string;
       commentUpdatedBy?: CommonType.IdType;
+      commentUpdatedByName?: string;
       commentUpdatedTime?: string;
       displayComment?: string;
       commentOrigin: CommentOrigin;
+      commentModified?: boolean;
     }
 
     interface MetaTagItem {
@@ -419,6 +427,7 @@ declare namespace Api {
       status: string;
       displayName?: string;
       businessComment?: string;
+      businessMeaning?: string;
       businessDomain?: string;
       ownerUserId?: CommonType.IdType | null;
       deptId?: CommonType.IdType | null;
@@ -426,10 +435,12 @@ declare namespace Api {
       acquireModeCode?: string;
       catalogResourceCode?: string;
       commentUpdatedBy?: CommonType.IdType;
+      commentUpdatedByName?: string;
       commentUpdatedTime?: string;
       lastSyncTime?: string;
       displayComment?: string;
       commentOrigin: CommentOrigin;
+      commentModified?: boolean;
       latestDataDate?: string;
       latestRowDelta?: number;
       latestRowDeltaRate?: number;
@@ -442,6 +453,7 @@ declare namespace Api {
     interface TableGovernanceOperateParams {
       displayName?: string;
       businessComment?: string;
+      businessMeaning?: string;
       businessDomain?: string;
       ownerUserId?: CommonType.IdType | null;
       deptId?: CommonType.IdType | null;
@@ -453,6 +465,7 @@ declare namespace Api {
     interface ColumnGovernanceOperateParams {
       displayName?: string;
       businessComment?: string;
+      businessMeaning?: string;
       fieldCategoryCode?: string;
       sensitivityCategoryCode?: string;
       stdDeCode?: string;
@@ -692,8 +705,8 @@ declare namespace Api {
 
     // ==================== 批次 3：GADSJ 210 数据探查画像、8 类命名实体与脱敏样例预览 ====================
 
-    type ProfileMode = 'BASIC' | 'DEEP';
-    type SamplePolicy = 'AUTO_DYNAMIC' | 'FULL' | 'STATIC_ROWS';
+    type ProfileMode = 'FULL' | 'BASIC' | 'DEEP';
+    type SamplePolicy = 'FULL' | 'PARTITION' | 'AUTO_DYNAMIC' | 'STATIC_ROWS';
     type FilterOperator = 'EQ' | 'NE' | 'GT' | 'GTE' | 'LT' | 'LTE' | 'BETWEEN' | 'IN' | 'LIKE';
 
     interface PartitionFilterParams {
@@ -711,7 +724,35 @@ declare namespace Api {
       sampleRowsLimit?: number;
       enableNer?: boolean;
       async?: boolean;
+      includeColumnIds?: CommonType.IdType[] | null;
       partitionFilter?: PartitionFilterParams | null;
+    }
+
+    interface ProfileTask {
+      taskId?: CommonType.IdType | null;
+      dsId: CommonType.IdType;
+      tableId: CommonType.IdType;
+      tableName?: string;
+      taskName: string;
+      cronExpr?: string;
+      enabled: '0' | '1';
+      partitionFilter?: PartitionFilterParams | null;
+      includeColumnIds?: CommonType.IdType[] | null;
+      lastRunTime?: string;
+      lastRunStatus?: string;
+      nextRunTime?: string;
+      schedulerMode?: 'LOCAL' | 'SNAILJOB';
+      remark?: string;
+    }
+
+    interface ProfileTaskOperateParams {
+      tableId: CommonType.IdType;
+      taskName?: string;
+      cronExpr?: string;
+      enabled: '0' | '1';
+      partitionFilter?: PartitionFilterParams | null;
+      includeColumnIds?: CommonType.IdType[] | null;
+      remark?: string;
     }
 
     interface ProfileTopNItem {
@@ -784,6 +825,9 @@ declare namespace Api {
       displayName?: string;
       fqn: string;
       hasProfile: boolean;
+      emptyTable?: boolean;
+      partitionFiltered?: boolean;
+      scopeSummary?: string;
       latestDataDate?: string;
       profileTime?: string;
       totalRows: number;
@@ -825,8 +869,11 @@ declare namespace Api {
       triggerType: string;
       profileMode: ProfileMode;
       samplePolicy: SamplePolicy;
-      status: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED';
+      status: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
       totalColumns: number;
+      completedColumns?: number;
+      stageMessage?: string;
+      scopeSummary?: string;
       scannedRows: number;
       sampleRate: number;
       qualityScore: number;

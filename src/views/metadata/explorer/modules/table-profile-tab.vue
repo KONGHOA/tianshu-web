@@ -1,12 +1,19 @@
 <script setup lang="tsx">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
-import { fetchGetTableProfile, fetchTriggerTableProfile } from '@/service/api/metadata';
+import {
+  fetchCancelProfileExecution,
+  fetchGetProfileExecution,
+  fetchGetTableProfile,
+  fetchTriggerTableProfile
+} from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
 import { useDownload } from '@/hooks/business/download';
 import { formatCount } from '../utils';
 import ColumnProfileDrawer from './column-profile-drawer.vue';
+import ProfileHistoryDrawer from './profile-history-drawer.vue';
+import ProfileScheduleModal from './profile-schedule-modal.vue';
 
 defineOptions({ name: 'TableProfileTab' });
 
@@ -24,44 +31,89 @@ const { hasAuth } = useAuth();
 const { download } = useDownload();
 
 const loading = ref(false);
-const profiling = ref(false);
+const submitting = ref(false);
 const overview = ref<Api.Metadata.TableProfileOverview | null>(null);
 
-const profileMode = ref<Api.Metadata.ProfileMode>('DEEP');
-const samplePolicy = ref<Api.Metadata.SamplePolicy>('AUTO_DYNAMIC');
+// 选列探查 + 分区裁剪（默认全表扫描）
+const selectedColIds = ref<string[]>([]);
 const showPartitionFilter = ref(false);
 const filterCol = ref<string | null>(null);
 const filterOp = ref<Api.Metadata.FilterOperator>('EQ');
 const filterVal = ref('');
 const filterValEnd = ref('');
 
+// 异步执行状态与轮询进度
+const activeExec = ref<Api.Metadata.ProfileExecution | null>(null);
+const elapsedSec = ref(0);
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let elapsedTimer: ReturnType<typeof setInterval> | null = null;
+
+// 明细列表快筛
 const colKeyword = ref('');
 const onlyAbnormal = ref(false);
 
+// 子抽屉与弹窗
 const drawerVisible = ref(false);
 const activeCol = ref<Api.Metadata.ColumnProfile | null>(null);
-
-const samplePolicyOptions = [
-  { label: '智能动态采样（≤10万全量）', value: 'AUTO_DYNAMIC' },
-  { label: '全量精确扫描', value: 'FULL' },
-  { label: '固定抽样 10 万行', value: 'STATIC_ROWS' }
-];
+const historyVisible = ref(false);
+const scheduleVisible = ref(false);
 
 const operatorOptions = [
   { label: '等于 (=)', value: 'EQ' },
   { label: '大于等于 (>=)', value: 'GTE' },
   { label: '小于等于 (<=)', value: 'LTE' },
   { label: '区间 (BETWEEN)', value: 'BETWEEN' },
-  { label: '模糊 (LIKE)', value: 'LIKE' },
+  { label: '包含 (LIKE)', value: 'LIKE' },
   { label: '多值 (IN)', value: 'IN' }
 ];
 
-const columnSelectOptions = computed(() =>
+const columnIdOptions = computed(() =>
+  (props.tableDetail.columns || []).map(c => ({
+    label: c.displayComment ? `${c.displayComment} (${c.columnName})` : c.columnName,
+    value: String(c.columnId)
+  }))
+);
+
+const columnNameOptions = computed(() =>
   (props.tableDetail.columns || []).map(c => ({
     label: c.displayComment ? `${c.displayComment} (${c.columnName})` : `${c.columnName} (${c.dataType})`,
     value: c.columnName
   }))
 );
+
+const hasActivePartitionFilter = computed(() => Boolean(filterCol.value && filterVal.value.trim()));
+
+const activePartitionPreview = computed(() => {
+  if (!hasActivePartitionFilter.value || !filterCol.value) return '';
+  if (filterOp.value === 'BETWEEN') {
+    return `${filterCol.value} ∈ [${filterVal.value.trim()} ~ ${filterValEnd.value.trim()}]`;
+  }
+  const opLabelMap: Record<Api.Metadata.FilterOperator, string> = {
+    EQ: '=',
+    NE: '!=',
+    GT: '>',
+    GTE: '>=',
+    LT: '<',
+    LTE: '<=',
+    BETWEEN: '∈',
+    IN: 'IN',
+    LIKE: '包含'
+  };
+  return `${filterCol.value} ${opLabelMap[filterOp.value] || filterOp.value} ${filterVal.value.trim()}`;
+});
+
+const isRunningExec = computed(
+  () => activeExec.value?.status === 'QUEUED' || activeExec.value?.status === 'RUNNING'
+);
+
+const execProgressPct = computed(() => {
+  if (!activeExec.value) return 0;
+  if (activeExec.value.status === 'SUCCESS') return 100;
+  const total = activeExec.value.totalColumns || 0;
+  const done = activeExec.value.completedColumns || 0;
+  if (total <= 0) return activeExec.value.status === 'RUNNING' ? 15 : 5;
+  return Math.min(96, Math.max(8, Math.round((done * 100) / total)));
+});
 
 const filteredColumnRows = computed(() => {
   const list = overview.value?.columns || [];
@@ -81,11 +133,29 @@ const filteredColumnRows = computed(() => {
 });
 
 const qualityLevelMeta = computed(() => {
+  if (overview.value?.emptyTable) {
+    return { label: '空表', status: 'default' as const, colorClass: 'text-slate-400' };
+  }
   const score = Number(overview.value?.qualityScore ?? 0);
-  if (score >= 85) return { label: '优良', status: 'success' as const, colorClass: 'text-emerald-600 dark:text-emerald-400' };
-  if (score >= 60) return { label: '一般', status: 'warning' as const, colorClass: 'text-amber-600 dark:text-amber-400' };
+  if (score >= 85) {
+    return { label: '优良', status: 'success' as const, colorClass: 'text-emerald-600 dark:text-emerald-400' };
+  }
+  if (score >= 60) {
+    return { label: '一般', status: 'warning' as const, colorClass: 'text-amber-600 dark:text-amber-400' };
+  }
   return { label: '待治理', status: 'error' as const, colorClass: 'text-rose-600 dark:text-rose-400' };
 });
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  if (elapsedTimer) {
+    clearInterval(elapsedTimer);
+    elapsedTimer = null;
+  }
+}
 
 async function loadProfile() {
   if (!props.tableDetail?.tableId) return;
@@ -100,11 +170,20 @@ async function loadProfile() {
   }
 }
 
+function clearPartitionFilter() {
+  filterCol.value = null;
+  filterOp.value = 'EQ';
+  filterVal.value = '';
+  filterValEnd.value = '';
+}
+
 async function handleRunProfile() {
-  profiling.value = true;
+  if (!props.tableDetail?.tableId) return;
+  submitting.value = true;
+  stopPolling();
   try {
     const partitionFilter: Api.Metadata.PartitionFilterParams | null =
-      showPartitionFilter.value && filterCol.value && filterVal.value.trim()
+      hasActivePartitionFilter.value && filterCol.value
         ? {
             columnName: filterCol.value,
             operator: filterOp.value,
@@ -115,26 +194,67 @@ async function handleRunProfile() {
 
     const { data, error } = await fetchTriggerTableProfile({
       tableId: props.tableDetail.tableId,
-      profileMode: profileMode.value,
-      samplePolicy: samplePolicy.value,
-      sampleRowsLimit: 100000,
-      async: false,
+      profileMode: 'FULL',
+      samplePolicy: 'FULL',
+      async: true,
+      includeColumnIds: selectedColIds.value.length > 0 ? selectedColIds.value : null,
       partitionFilter
     });
     if (!error && data) {
-      if (data.status === 'SUCCESS') {
-        window.$message?.success(
-          `数据探查完成：扫描 ${formatCount(data.scannedRows)} 行，综合质量分 ${data.qualityScore}`
-        );
+      activeExec.value = data;
+      elapsedSec.value = 0;
+      if (data.status === 'QUEUED' || data.status === 'RUNNING') {
+        startPolling(data.execId);
       } else {
-        window.$message?.error(data.errorMessage || '数据探查执行失败');
+        await handleExecFinished(data);
       }
-      await loadProfile();
-      emit('updated');
     }
   } finally {
-    profiling.value = false;
+    submitting.value = false;
   }
+}
+
+function startPolling(execId: CommonType.IdType) {
+  stopPolling();
+  elapsedTimer = setInterval(() => {
+    elapsedSec.value += 1;
+  }, 1000);
+
+  pollTimer = setInterval(async () => {
+    const { data, error } = await fetchGetProfileExecution(execId);
+    if (error || !data) {
+      stopPolling();
+      return;
+    }
+    activeExec.value = data;
+    if (data.status !== 'QUEUED' && data.status !== 'RUNNING') {
+      stopPolling();
+      await handleExecFinished(data);
+    }
+  }, 1200);
+}
+
+async function handleExecFinished(exec: Api.Metadata.ProfileExecution) {
+  if (exec.status === 'SUCCESS') {
+    window.$message?.success(
+      `全表探查完成：扫描 ${formatCount(exec.scannedRows)} 行（${exec.totalColumns} 列），综合质量分 ${exec.qualityScore}`
+    );
+    await loadProfile();
+    emit('updated');
+  } else if (exec.status === 'CANCELLED') {
+    window.$message?.warning('探查任务已中止');
+  } else {
+    window.$message?.error(exec.errorMessage || '数据探查执行失败');
+  }
+}
+
+async function handleCancelExec() {
+  if (!activeExec.value?.execId) return;
+  await fetchCancelProfileExecution(activeExec.value.execId);
+  stopPolling();
+  const { data } = await fetchGetProfileExecution(activeExec.value.execId);
+  if (data) activeExec.value = data;
+  window.$message?.warning('已发送探查中止指令');
 }
 
 async function handleExportExcel() {
@@ -220,7 +340,9 @@ const columns = computed<DataTableColumns<Api.Metadata.ColumnProfile>>(() => [
         <span
           class={[
             'text-12.5px font-mono tabular-nums',
-            Number(row.blankCount ?? 0) > 0 ? 'text-amber-600 font-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300'
+            Number(row.blankCount ?? 0) > 0
+              ? 'text-amber-600 font-600 dark:text-amber-400'
+              : 'text-slate-600 dark:text-slate-300'
           ]}
         >
           {formatCount(row.blankCount)}
@@ -240,7 +362,9 @@ const columns = computed<DataTableColumns<Api.Metadata.ColumnProfile>>(() => [
         <span
           class={[
             'text-12.5px font-mono tabular-nums',
-            Number(row.blankRate ?? 0) > 0 ? 'text-amber-600 font-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300'
+            Number(row.blankRate ?? 0) > 0
+              ? 'text-amber-600 font-600 dark:text-amber-400'
+              : 'text-slate-600 dark:text-slate-300'
           ]}
         >
           {formatNumVal(row.blankRate ?? 0, '%')}
@@ -396,97 +520,194 @@ function rowProps(row: Api.Metadata.ColumnProfile) {
 watch(
   () => props.tableDetail?.tableId,
   () => {
+    stopPolling();
+    activeExec.value = null;
+    selectedColIds.value = [];
+    clearPartitionFilter();
+    showPartitionFilter.value = false;
     colKeyword.value = '';
     onlyAbnormal.value = false;
     loadProfile();
   },
   { immediate: true }
 );
+
+onBeforeUnmount(() => {
+  stopPolling();
+});
 </script>
 
 <template>
   <div class="flex-col-stretch gap-12px">
-    <!-- 顶部探查控制卡（统一现代紧凑风格） -->
+    <!-- 极简全表探查操作栏（默认全表精确扫描，按需展开分区裁剪与实时进度条） -->
     <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px !p-14px">
       <div class="flex flex-wrap items-center justify-between gap-10px">
-        <div class="flex flex-wrap items-center gap-10px">
-          <NRadioGroup v-model:value="profileMode" size="small">
-            <NRadioButton value="DEEP">深度探查</NRadioButton>
-            <NRadioButton value="BASIC">基础极速</NRadioButton>
-          </NRadioGroup>
+        <div class="flex flex-wrap items-center gap-8px">
+          <!-- 当前探查范围实时状态胶囊 -->
+          <span
+            class="inline-flex items-center gap-6px rd-full px-10px py-4px text-12px font-600"
+            :class="[
+              hasActivePartitionFilter
+                ? 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300'
+                : 'bg-primary/10 text-primary'
+            ]"
+          >
+            <span class="h-6px w-6px rd-full" :class="[hasActivePartitionFilter ? 'bg-sky-500' : 'bg-primary']" />
+            <span>{{ hasActivePartitionFilter ? '分区裁剪扫描' : '全表精确扫描' }}</span>
+          </span>
 
-          <NSelect v-model:value="samplePolicy" size="small" :options="samplePolicyOptions" class="w-195px" />
-          <NCheckbox v-model:checked="showPartitionFilter" size="small">分区裁剪</NCheckbox>
+          <span
+            v-if="hasActivePartitionFilter"
+            class="max-w-220px truncate rd-6px bg-slate-100 px-8px py-3px text-11px text-slate-600 font-mono dark:bg-white/8 dark:text-slate-300"
+            :title="activePartitionPreview"
+          >
+            {{ activePartitionPreview }}
+          </span>
+
+          <NSelect
+            v-model:value="selectedColIds"
+            size="small"
+            multiple
+            filterable
+            clearable
+            max-tag-count="responsive"
+            :options="columnIdOptions"
+            placeholder="指定探查列（默认全列）"
+            class="w-220px"
+          />
+
+          <NButton
+            size="small"
+            :type="showPartitionFilter || hasActivePartitionFilter ? 'info' : 'default'"
+            :secondary="showPartitionFilter || hasActivePartitionFilter"
+            @click="showPartitionFilter = !showPartitionFilter"
+          >
+            <span class="flex items-center gap-4px">
+              <span>分区裁剪</span>
+              <span v-if="hasActivePartitionFilter" class="h-6px w-6px rd-full bg-sky-500" />
+            </span>
+          </NButton>
         </div>
 
-        <div class="flex items-center gap-8px">
+        <div class="flex flex-wrap items-center gap-8px">
+          <NButton size="small" quaternary @click="historyVisible = true">执行历史</NButton>
+          <NButton v-if="hasAuth('metadata:profile:execute')" size="small" quaternary @click="scheduleVisible = true">
+            定时探查
+          </NButton>
           <NButton
             v-if="hasAuth('metadata:profile:export') && overview?.hasProfile"
             size="small"
             secondary
             @click="handleExportExcel"
           >
-            导出报告 (.xlsx)
+            导出 (.xlsx)
           </NButton>
           <NButton
             v-if="hasAuth('metadata:profile:execute')"
             size="small"
             type="primary"
-            :loading="profiling"
+            :loading="submitting || isRunningExec"
             @click="handleRunProfile"
           >
-            立即执行数据探查
+            开始探查
           </NButton>
         </div>
       </div>
 
-      <!-- 结构化防注入分区过滤条 -->
+      <!-- 可展开结构化防注入分区裁剪条 -->
       <div
         v-if="showPartitionFilter"
         class="flex flex-wrap items-center gap-8px rd-8px border border-slate-200/80 bg-slate-50/80 px-10px py-8px dark:border-white/10 dark:bg-white/4"
       >
-        <span class="text-12px text-slate-500 font-600">结构化安全过滤：</span>
+        <span class="text-12px text-slate-500 font-600">范围过滤：</span>
         <NSelect
           v-model:value="filterCol"
           size="small"
           clearable
           filterable
-          :options="columnSelectOptions"
-          placeholder="选择过滤字段"
+          :options="columnNameOptions"
+          placeholder="选择分区/时间字段"
           class="w-210px"
         />
-        <NSelect v-model:value="filterOp" size="small" :options="operatorOptions" class="w-135px" />
-        <NInput v-model:value="filterVal" size="small" placeholder="条件值（参数化绑定）" class="w-170px" />
+        <NSelect v-model:value="filterOp" size="small" :options="operatorOptions" class="w-130px" />
+        <NInput v-model:value="filterVal" size="small" clearable placeholder="条件值" class="w-170px" />
         <NInput
           v-if="filterOp === 'BETWEEN'"
           v-model:value="filterValEnd"
           size="small"
-          placeholder="区间结束值"
+          clearable
+          placeholder="结束值"
           class="w-150px"
         />
+        <NButton v-if="hasActivePartitionFilter" size="tiny" quaternary @click="clearPartitionFilter">清空条件</NButton>
+      </div>
+
+      <!-- 异步探查实时进度与中止条 -->
+      <div
+        v-if="activeExec && (isRunningExec || activeExec.status === 'FAILED' || activeExec.status === 'CANCELLED')"
+        class="flex flex-wrap items-center justify-between gap-12px rd-8px border border-slate-200/80 bg-slate-50/80 px-12px py-8px dark:border-white/10 dark:bg-white/4"
+      >
+        <div class="min-w-260px flex flex-1 flex-col gap-4px">
+          <div class="flex items-center justify-between text-12px">
+            <span class="font-600">
+              <template v-if="isRunningExec">
+                {{ activeExec.stageMessage || '正在执行全表数据探查...' }}
+                <span class="ml-6px text-11px text-slate-400 font-400 tabular-nums">已耗时 {{ elapsedSec }}s</span>
+              </template>
+              <template v-else-if="activeExec.status === 'CANCELLED'">
+                <span class="text-amber-600 dark:text-amber-400">探查任务已人工中止</span>
+              </template>
+              <template v-else>
+                <span class="text-rose-500">探查执行失败：{{ activeExec.errorMessage || '未知异常' }}</span>
+              </template>
+            </span>
+            <span v-if="isRunningExec" class="text-11px text-slate-400 tabular-nums">
+              {{ activeExec.completedColumns ?? 0 }} / {{ activeExec.totalColumns }} 列
+            </span>
+          </div>
+          <NProgress
+            v-if="isRunningExec"
+            type="line"
+            :height="6"
+            :percentage="execProgressPct"
+            :processing="true"
+            :show-indicator="false"
+          />
+        </div>
+
+        <NButton
+          v-if="isRunningExec && hasAuth('metadata:profile:execute')"
+          size="tiny"
+          type="error"
+          secondary
+          @click="handleCancelExec"
+        >
+          中止任务
+        </NButton>
+        <NButton v-else size="tiny" quaternary @click="activeExec = null">关闭提示</NButton>
       </div>
     </NCard>
 
-    <NSpin :show="loading || profiling">
+    <NSpin :show="loading">
       <!-- 未探查空态 -->
       <NCard v-if="!loading && (!overview || !overview.hasProfile)" size="small" :bordered="false" class="card-wrapper">
-        <NEmpty description="该表尚未执行数据探查，点击「立即执行数据探查」生成完整质量画像" class="py-52px">
+        <NEmpty description="该表尚未执行数据探查，点击「开始探查」执行全表精确统计" class="py-52px">
           <template #extra>
             <NButton
               v-if="hasAuth('metadata:profile:execute')"
               size="small"
               type="primary"
-              :loading="profiling"
+              :loading="submitting || isRunningExec"
               @click="handleRunProfile"
             >
-              立即执行首次数据探查
+              立即执行全表探查
             </NButton>
           </template>
         </NEmpty>
       </NCard>
 
       <div v-else-if="overview" class="flex-col-stretch gap-12px">
-        <!-- 6 张独立单指标 KPI 卡片（全部分开不合并） -->
+        <!-- 6 张独立单指标 KPI 卡片（全部分开不合并，4 项得分带通用 ? 答疑） -->
         <NGrid :cols="6" :x-gap="10" :y-gap="10" responsive="screen" item-responsive>
           <NGridItem span="3 m:2 l:1">
             <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
@@ -510,23 +731,30 @@ watch(
                     <div class="flex flex-col gap-4px text-12px leading-relaxed">
                       <div class="font-600">统计逻辑（满分 100 分）</div>
                       <div>综合质量分 = 完整性得分 × 45% + 规范性得分 × 35% + 唯一性得分 × 20%</div>
-                      <div class="text-11px opacity-80">等级：≥ 85 优良 ｜ 60~84.99 一般 ｜ &lt; 60 待治理</div>
+                      <div class="text-11px opacity-80">
+                        等级：≥ 85 优良 ｜ 60~84.99 一般 ｜ &lt; 60 待治理（空表不评分）
+                      </div>
                     </div>
                   </NTooltip>
                 </div>
                 <NTag size="tiny" :bordered="false" :type="qualityLevelMeta.status">{{ qualityLevelMeta.label }}</NTag>
               </div>
               <div class="mt-6px flex items-baseline gap-6px">
-                <span class="text-22px font-700 tabular-nums" :class="[qualityLevelMeta.colorClass]">
-                  {{ overview.qualityScore }}
-                </span>
-                <span class="text-11px text-slate-400">/ 100</span>
+                <template v-if="overview.emptyTable">
+                  <span class="text-16px text-slate-400 font-600">空表未评分</span>
+                </template>
+                <template v-else>
+                  <span class="text-22px font-700 tabular-nums" :class="[qualityLevelMeta.colorClass]">
+                    {{ overview.qualityScore }}
+                  </span>
+                  <span class="text-11px text-slate-400">/ 100</span>
+                </template>
               </div>
               <NProgress
                 class="mt-6px"
                 type="line"
                 :height="4"
-                :percentage="Number(overview.qualityScore || 0)"
+                :percentage="overview.emptyTable ? 0 : Number(overview.qualityScore || 0)"
                 :show-indicator="false"
                 :status="qualityLevelMeta.status"
               />
@@ -559,13 +787,13 @@ watch(
                 </NTooltip>
               </div>
               <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-                {{ overview.completenessScore }}%
+                {{ overview.emptyTable ? '-' : `${overview.completenessScore}%` }}
               </div>
               <NProgress
                 class="mt-6px"
                 type="line"
                 :height="4"
-                :percentage="Number(overview.completenessScore || 0)"
+                :percentage="overview.emptyTable ? 0 : Number(overview.completenessScore || 0)"
                 :show-indicator="false"
                 status="success"
               />
@@ -600,13 +828,13 @@ watch(
                 </NTooltip>
               </div>
               <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-                {{ overview.validityScore }}%
+                {{ overview.emptyTable ? '-' : `${overview.validityScore}%` }}
               </div>
               <NProgress
                 class="mt-6px"
                 type="line"
                 :height="4"
-                :percentage="Number(overview.validityScore || 0)"
+                :percentage="overview.emptyTable ? 0 : Number(overview.validityScore || 0)"
                 :show-indicator="false"
                 status="info"
               />
@@ -633,7 +861,7 @@ watch(
                   </template>
                   <div class="flex flex-col gap-4px text-12px leading-relaxed">
                     <div class="font-600">统计逻辑</div>
-                    <div>有主键列时：取全部主键列「唯一率（去重数量 ÷ 非空行数）」的平均值（空表计 100%）。</div>
+                    <div>有主键列时：取全部主键列「唯一率（去重数量 ÷ 非空行数）」的平均值（空表不评分）。</div>
                     <div class="text-11px opacity-80">
                       无主键列时：按 min(100%, 40% + 全表各列平均唯一率 × 0.6) 综合估算。
                     </div>
@@ -641,13 +869,13 @@ watch(
                 </NTooltip>
               </div>
               <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-                {{ overview.uniquenessScore }}%
+                {{ overview.emptyTable ? '-' : `${overview.uniquenessScore}%` }}
               </div>
               <NProgress
                 class="mt-6px"
                 type="line"
                 :height="4"
-                :percentage="Number(overview.uniquenessScore || 0)"
+                :percentage="overview.emptyTable ? 0 : Number(overview.uniquenessScore || 0)"
                 :show-indicator="false"
               />
             </NCard>
@@ -655,7 +883,7 @@ watch(
 
           <NGridItem span="3 m:2 l:1">
             <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
-              <div class="text-12px text-slate-500 dark:text-slate-400">扫描行数</div>
+              <div class="text-12px text-slate-500 dark:text-slate-400">探查行数</div>
               <div class="mt-6px text-22px text-primary font-700 tabular-nums">
                 {{ formatCount(overview.sampleRows) }}
               </div>
@@ -665,11 +893,19 @@ watch(
 
           <NGridItem span="3 m:2 l:1">
             <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
-              <div class="text-12px text-slate-500 dark:text-slate-400">采样覆盖率</div>
-              <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-                {{ overview.sampleRate }}%
+              <div class="text-12px text-slate-500 dark:text-slate-400">探查范围</div>
+              <div class="mt-8px flex items-center gap-6px">
+                <NTooltip v-if="overview.partitionFiltered && overview.scopeSummary" trigger="hover" placement="top">
+                  <template #trigger>
+                    <NTag size="small" :bordered="false" type="info" class="cursor-help">分区裁剪</NTag>
+                  </template>
+                  <span class="text-12px font-mono">{{ overview.scopeSummary }}</span>
+                </NTooltip>
+                <NTag v-else size="small" :bordered="false" type="primary">全表扫描</NTag>
               </div>
-              <div class="mt-4px text-11px text-slate-400 tabular-nums">{{ overview.latestDataDate || '-' }}</div>
+              <div class="mt-6px truncate text-11px text-slate-400 tabular-nums">
+                {{ overview.latestDataDate || '-' }}
+              </div>
             </NCard>
           </NGridItem>
         </NGrid>
@@ -716,5 +952,12 @@ watch(
     </NSpin>
 
     <ColumnProfileDrawer v-model:visible="drawerVisible" :column="activeCol" />
+    <ProfileHistoryDrawer
+      v-model:visible="historyVisible"
+      :table-id="tableDetail.tableId"
+      :table-name="tableDetail.tableName"
+      @cancelled="loadProfile"
+    />
+    <ProfileScheduleModal v-model:visible="scheduleVisible" :table-detail="tableDetail" />
   </div>
 </template>

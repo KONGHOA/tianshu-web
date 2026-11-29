@@ -1,6 +1,6 @@
-<script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { fetchGetColumnProfileHistory } from '@/service/api/metadata';
+<script setup lang="tsx">
+import { computed, nextTick, watch } from 'vue';
+import type { DataTableColumns } from 'naive-ui';
 import { type ECOption, useEcharts } from '@/hooks/common/echarts';
 import { useThemeStore } from '@/store/modules/theme';
 import { formatCount } from '../utils';
@@ -16,8 +16,6 @@ const props = defineProps<Props>();
 const visible = defineModel<boolean>('visible', { default: false });
 
 const themeStore = useThemeStore();
-const historyLoading = ref(false);
-const historyPoints = ref<Api.Metadata.ColumnHistoryPoint[]>([]);
 
 const drawerTitle = computed(() => {
   if (!props.column) return '字段画像分布详情';
@@ -27,18 +25,48 @@ const drawerTitle = computed(() => {
     : `字段画像分布详情 — ${props.column.columnName}`;
 });
 
-const hasTopN = computed(() => Boolean(props.column?.topNValues && props.column.topNValues.length > 0));
-const hasHistogram = computed(() => Boolean(props.column?.histogram && props.column.histogram.length > 0));
-const hasQuantiles = computed(() => Boolean(props.column?.quantiles && Object.keys(props.column.quantiles).length > 0));
+const topNList = computed(() => props.column?.topNValues || []);
+const hasTopN = computed(() => topNList.value.length > 0);
+
+const topNTableColumns: DataTableColumns<Api.Metadata.ProfileTopNItem> = [
+  {
+    key: 'rank',
+    title: '排名',
+    width: 60,
+    align: 'center',
+    render: (_row, idx) => <span class="text-12px text-slate-400 tabular-nums">{idx + 1}</span>
+  },
+  {
+    key: 'value',
+    title: '高频值',
+    minWidth: 200,
+    ellipsis: { tooltip: true },
+    render: row => <span class="text-12.5px font-mono">{row.value || '(空)'}</span>
+  },
+  {
+    key: 'count',
+    title: '出现频次',
+    width: 110,
+    align: 'right',
+    render: row => <span class="text-12.5px font-600 font-mono tabular-nums">{formatCount(row.count)}</span>
+  },
+  {
+    key: 'ratio',
+    title: '占比',
+    width: 96,
+    align: 'right',
+    render: row => <span class="text-12.5px text-primary font-600 font-mono tabular-nums">{row.ratio}%</span>
+  }
+];
 
 function buildTopNOption(): ECOption {
   const isDark = themeStore.darkMode;
-  const list = [...(props.column?.topNValues || [])].reverse();
+  const list = [...topNList.value].reverse();
   const textColor = isDark ? '#cbd5e1' : '#475569';
   const splitColor = isDark ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.22)';
   return {
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    grid: { left: 110, right: 36, top: 14, bottom: 24 },
+    grid: { left: 118, right: 36, top: 12, bottom: 24 },
     xAxis: {
       type: 'value',
       axisLabel: { color: textColor, fontSize: 11 },
@@ -61,100 +89,14 @@ function buildTopNOption(): ECOption {
   };
 }
 
-function buildHistogramOption(): ECOption {
-  const isDark = themeStore.darkMode;
-  const buckets = props.column?.histogram || [];
-  const textColor = isDark ? '#cbd5e1' : '#475569';
-  const splitColor = isDark ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.22)';
-  return {
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    grid: { left: 46, right: 20, top: 18, bottom: 44 },
-    xAxis: {
-      type: 'category',
-      data: buckets.map(b => b.label),
-      axisLabel: { color: textColor, fontSize: 10, rotate: 24 }
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: { color: textColor, fontSize: 11 },
-      splitLine: { lineStyle: { color: splitColor } }
-    },
-    series: [
-      {
-        name: '样本频数',
-        type: 'bar',
-        barMaxWidth: 26,
-        data: buckets.map(b => b.count),
-        itemStyle: { color: '#10b981', borderRadius: [4, 4, 0, 0] }
-      }
-    ]
-  };
-}
-
-function buildHistoryOption(): ECOption {
-  const isDark = themeStore.darkMode;
-  const pts = historyPoints.value;
-  const textColor = isDark ? '#cbd5e1' : '#475569';
-  const splitColor = isDark ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.22)';
-  return {
-    tooltip: { trigger: 'axis' },
-    legend: { top: 0, textStyle: { color: textColor } },
-    grid: { left: 46, right: 20, top: 32, bottom: 26 },
-    xAxis: {
-      type: 'category',
-      data: pts.map(p => p.dataDate),
-      axisLabel: { color: textColor, fontSize: 11 }
-    },
-    yAxis: {
-      type: 'value',
-      max: 100,
-      axisLabel: { color: textColor, fontSize: 11, formatter: '{value}%' },
-      splitLine: { lineStyle: { color: splitColor } }
-    },
-    series: [
-      {
-        name: '空值率(%)',
-        type: 'line',
-        smooth: true,
-        data: pts.map(p => p.nullRate),
-        lineStyle: { width: 2, color: '#f43f5e' },
-        itemStyle: { color: '#f43f5e' }
-      },
-      {
-        name: '唯一率(%)',
-        type: 'line',
-        smooth: true,
-        data: pts.map(p => p.distinctRate),
-        lineStyle: { width: 2, color: '#0E42D2' },
-        itemStyle: { color: '#0E42D2' }
-      }
-    ]
-  };
-}
-
 const { domRef: topNRef, updateOptions: updateTopN } = useEcharts(buildTopNOption);
-const { domRef: histRef, updateOptions: updateHist } = useEcharts(buildHistogramOption);
-const { domRef: historyRef, updateOptions: updateHistory } = useEcharts(buildHistoryOption);
-
-async function loadHistory() {
-  if (!props.column?.columnId) return;
-  historyLoading.value = true;
-  try {
-    const { data, error } = await fetchGetColumnProfileHistory(props.column.columnId, 30);
-    if (!error && data) {
-      historyPoints.value = data;
-      await updateHistory(() => buildHistoryOption());
-    }
-  } finally {
-    historyLoading.value = false;
-  }
-}
 
 watch(
   () => [visible.value, props.column?.columnId],
   async ([show]) => {
     if (show && props.column) {
-      await Promise.all([updateTopN(() => buildTopNOption()), updateHist(() => buildHistogramOption()), loadHistory()]);
+      await nextTick();
+      await updateTopN(() => buildTopNOption());
     }
   }
 );
@@ -164,8 +106,6 @@ watch(
   () => {
     if (!visible.value) return;
     updateTopN(() => buildTopNOption());
-    updateHist(() => buildHistogramOption());
-    updateHistory(() => buildHistoryOption());
   }
 );
 </script>
@@ -183,7 +123,7 @@ watch(
             {{ column.displayComment || column.displayName || '-' }}
           </NDescriptionsItem>
           <NDescriptionsItem label="是否主键">{{ column.isPk === '1' ? '是' : '否' }}</NDescriptionsItem>
-          <NDescriptionsItem label="物理类型">
+          <NDescriptionsItem label="字段类型">
             <span class="font-mono">{{ column.rawDataType || column.dataType }}</span>
           </NDescriptionsItem>
           <NDescriptionsItem label="扫描行数">{{ formatCount(column.scannedRows) }}</NDescriptionsItem>
@@ -205,41 +145,20 @@ watch(
           <NDescriptionsItem label="负值数量">{{ column.negativeCount ?? '-' }}</NDescriptionsItem>
         </NDescriptions>
 
-        <!-- 数值分位数卡片 -->
-        <NCard v-if="hasQuantiles && column.quantiles" size="small" title="数值分位数统计（P25 / P50 / P75 / P95）">
-          <div class="grid grid-cols-3 gap-8px text-center sm:grid-cols-6">
-            <div
-              v-for="k in ['min', 'p25', 'p50', 'p75', 'p95', 'max']"
-              :key="k"
-              class="rd-6px bg-slate-50 p-8px dark:bg-white/5"
-            >
-              <div class="text-11px text-slate-400 uppercase">{{ k }}</div>
-              <div class="mt-2px text-13px font-700 tabular-nums">{{ column.quantiles[k] ?? '-' }}</div>
-            </div>
-          </div>
-        </NCard>
-
-        <!-- ECharts 6: TopN 高频值 -->
+        <!-- TopN 高频值分布（图表 + 精确明细表） -->
         <NCard size="small" title="TopN 高频值分布">
-          <NEmpty v-if="!hasTopN" description="主键、超高基数列或基础档探查已自动跳过 TopN 聚合" class="py-20px" />
-          <div v-else ref="topNRef" class="h-240px w-full" />
-        </NCard>
-
-        <!-- ECharts 6: 数值 10 桶直方图 -->
-        <NCard v-if="hasHistogram" size="small" title="数值 10 桶分布直方图">
-          <div ref="histRef" class="h-220px w-full" />
-        </NCard>
-
-        <!-- ECharts 6: 近 30 日历史空值率与唯一率趋势 -->
-        <NCard size="small" title="近 30 日历史空值率与唯一率趋势">
-          <NSpin :show="historyLoading">
-            <NEmpty
-              v-if="!historyLoading && historyPoints.length === 0"
-              description="暂无历史探查记录"
-              class="py-20px"
+          <NEmpty v-if="!hasTopN" description="主键、超高基数列或基础档探查已自动跳过 TopN 聚合" class="py-24px" />
+          <div v-else class="flex-col-stretch gap-12px">
+            <div ref="topNRef" class="h-240px w-full" />
+            <NDataTable
+              size="small"
+              striped
+              :bordered="false"
+              :columns="topNTableColumns"
+              :data="topNList"
+              :row-key="r => r.value"
             />
-            <div v-else ref="historyRef" class="h-210px w-full" />
-          </NSpin>
+          </div>
         </NCard>
       </template>
     </NDrawerContent>

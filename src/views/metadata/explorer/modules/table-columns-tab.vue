@@ -1,12 +1,17 @@
 <script setup lang="tsx">
 import { computed, ref } from 'vue';
-import { NButton, NSpace, NTag } from 'naive-ui';
+import { NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
-import { fetchAdoptColumnSourceComment, fetchUpdateColumnGovernance } from '@/service/api/metadata';
+import {
+  fetchAckColumnSourceComment,
+  fetchResetColumnComment,
+  fetchUpdateColumnBusinessMeaning,
+  fetchUpdateColumnComment
+} from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
-import { useDict } from '@/hooks/business/dict';
-import DictTag from '@/components/custom/dict-tag.vue';
 import { formatColumnType } from '../utils';
+import BusinessMeaningCell from './business-meaning-cell.vue';
+import CommentInlineCell from './comment-inline-cell.vue';
 
 defineOptions({ name: 'TableColumnsTab' });
 
@@ -21,136 +26,110 @@ const emit = defineEmits<{
 }>();
 
 const { hasAuth } = useAuth();
-const { options: fieldCategoryOptions } = useDict('meta_ga_field_category');
-const { options: sensitivityCategoryOptions } = useDict('meta_ga_sensitivity_category');
+
+type ColumnFilterMode = 'ALL' | 'MODIFIED' | 'EMPTY' | 'DRIFT';
 
 const keyword = ref('');
-const onlyCommentChanged = ref(false);
-const onlyUngoverned = ref(false);
+const filterMode = ref<ColumnFilterMode>('ALL');
+const savingColId = ref<string | null>(null);
+const savingMeaningColId = ref<string | null>(null);
 
-const editModalVisible = ref(false);
-const savingCol = ref(false);
-const editingCol = ref<Api.Metadata.MetaColumn | null>(null);
-const colForm = ref<Api.Metadata.ColumnGovernanceOperateParams>({});
+const allColumns = computed(() => props.tableDetail.columns || []);
 
-const compareModalVisible = ref(false);
-const comparingCol = ref<Api.Metadata.MetaColumn | null>(null);
-const adoptingCol = ref(false);
+const modifiedCount = computed(() => allColumns.value.filter(c => Boolean(c.commentModified)).length);
+const emptyCommentCount = computed(() => allColumns.value.filter(c => !(c.displayComment || '').trim()).length);
+const commentedCount = computed(() => allColumns.value.length - emptyCommentCount.value);
+const meaningCount = computed(() => allColumns.value.filter(c => Boolean((c.businessMeaning || '').trim())).length);
+const driftCount = computed(() => allColumns.value.filter(c => c.sourceCommentChanged === '1').length);
 
 const filteredColumns = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
-  return (props.tableDetail.columns || []).filter(col => {
-    if (onlyCommentChanged.value && col.sourceCommentChanged !== '1') return false;
-    if (onlyUngoverned.value && col.commentOrigin === 'GOVERNED' && col.fieldCategoryCode) return false;
+  return allColumns.value.filter(col => {
+    if (filterMode.value === 'MODIFIED' && !col.commentModified) return false;
+    if (filterMode.value === 'EMPTY' && (col.displayComment || '').trim()) return false;
+    if (filterMode.value === 'DRIFT' && col.sourceCommentChanged !== '1') return false;
     if (!kw) return true;
     return (
       col.columnName.toLowerCase().includes(kw) ||
-      (col.displayName || '').toLowerCase().includes(kw) ||
       (col.displayComment || '').toLowerCase().includes(kw) ||
-      (col.stdDeCode || '').toLowerCase().includes(kw)
+      (col.sourceComment || '').toLowerCase().includes(kw) ||
+      (col.businessMeaning || '').toLowerCase().includes(kw) ||
+      formatColumnType(col).toLowerCase().includes(kw)
     );
   });
 });
 
-const governedCount = computed(
-  () =>
-    (props.tableDetail.columns || []).filter(
-      c => c.commentOrigin === 'GOVERNED' || Boolean(c.fieldCategoryCode) || Boolean(c.stdDeCode)
-    ).length
-);
-
-const commentChangedCount = computed(
-  () => (props.tableDetail.columns || []).filter(c => c.sourceCommentChanged === '1').length
-);
-
-function openEditModal(col: Api.Metadata.MetaColumn) {
-  editingCol.value = col;
-  colForm.value = {
-    displayName: col.displayName || '',
-    businessComment: col.businessComment || '',
-    fieldCategoryCode: col.fieldCategoryCode || '',
-    sensitivityCategoryCode: col.sensitivityCategoryCode || '',
-    stdDeCode: col.stdDeCode || '',
-    stdDqCode: col.stdDqCode || '',
-    sjxbh: col.sjxbh || ''
-  };
-  editModalVisible.value = true;
-}
-
-function openCompareModal(col: Api.Metadata.MetaColumn) {
-  comparingCol.value = col;
-  compareModalVisible.value = true;
-}
-
-async function handleSaveColumnGovernance() {
-  if (!editingCol.value) return;
-  savingCol.value = true;
+async function handleSaveColumnComment(col: Api.Metadata.MetaColumn, comment: string) {
+  savingColId.value = String(col.columnId);
   try {
-    const { error } = await fetchUpdateColumnGovernance(editingCol.value.columnId, colForm.value);
+    const { error } = await fetchUpdateColumnComment(col.columnId, comment);
     if (!error) {
-      window.$message?.success(`字段「${editingCol.value.columnName}」双轨治理信息已保存`);
-      editModalVisible.value = false;
+      window.$message?.success(`字段「${col.columnName}」注释已更新`);
       emit('updated');
     }
   } finally {
-    savingCol.value = false;
+    savingColId.value = null;
   }
 }
 
-async function handleAdoptColumnComment() {
-  if (!comparingCol.value) return;
-  adoptingCol.value = true;
+async function handleResetColumnComment(col: Api.Metadata.MetaColumn) {
+  savingColId.value = String(col.columnId);
   try {
-    const { error } = await fetchAdoptColumnSourceComment(comparingCol.value.columnId);
+    const { error } = await fetchResetColumnComment(col.columnId);
     if (!error) {
-      window.$message?.success(`字段「${comparingCol.value.columnName}」已采纳最新物理注释`);
-      compareModalVisible.value = false;
+      window.$message?.success(`字段「${col.columnName}」已还原为物理原注释`);
       emit('updated');
     }
   } finally {
-    adoptingCol.value = false;
+    savingColId.value = null;
   }
 }
 
-async function handleKeepGovernedComment() {
-  if (!comparingCol.value) return;
-  adoptingCol.value = true;
+async function handleAckColumnSourceComment(col: Api.Metadata.MetaColumn) {
+  savingColId.value = String(col.columnId);
   try {
-    const { error } = await fetchUpdateColumnGovernance(comparingCol.value.columnId, {
-      businessComment: comparingCol.value.businessComment || ''
-    });
+    const { error } = await fetchAckColumnSourceComment(col.columnId);
     if (!error) {
-      window.$message?.success('已确认保留人工业务说明并清除变更提示');
-      compareModalVisible.value = false;
+      window.$message?.success(`字段「${col.columnName}」已保留当前注释`);
       emit('updated');
     }
   } finally {
-    adoptingCol.value = false;
+    savingColId.value = null;
   }
 }
+
+async function handleSaveColumnMeaning(col: Api.Metadata.MetaColumn, meaning: string) {
+  savingMeaningColId.value = String(col.columnId);
+  try {
+    const { error } = await fetchUpdateColumnBusinessMeaning(col.columnId, meaning);
+    if (!error) {
+      window.$message?.success(`字段「${col.columnName}」业务含义已更新`);
+      emit('updated');
+    }
+  } finally {
+    savingMeaningColId.value = null;
+  }
+}
+
+const canEdit = computed(() => hasAuth('metadata:catalog:edit'));
 
 const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
   {
     key: 'ordinalPosition',
     title: '#',
-    width: 48,
+    width: 50,
     align: 'center'
   },
   {
     key: 'columnName',
-    title: '物理字段名',
-    minWidth: 165,
+    title: '字段名',
+    minWidth: 175,
     render: row => (
-      <div class="flex flex-wrap items-center gap-4px">
+      <div class="flex flex-wrap items-center gap-6px">
         <span class="text-13px font-600 font-mono">{row.columnName}</span>
         {row.isPk === '1' && (
           <NTag size="tiny" bordered={false} type="warning">
             PK
-          </NTag>
-        )}
-        {row.isNullable === '0' && (
-          <NTag size="tiny" bordered={false} type="error">
-            NN
           </NTag>
         )}
       </div>
@@ -158,103 +137,74 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
   },
   {
     key: 'dataType',
-    title: '物理类型',
-    width: 148,
+    title: '字段类型',
+    width: 155,
     render: row => (
-      <div class="min-w-0">
-        <div class="text-12px font-mono">{formatColumnType(row)}</div>
-        <div class="text-11px text-slate-400">{row.dataType}</div>
-      </div>
+      <NTooltip trigger="hover">
+        {{
+          trigger: () => <span class="text-12px text-slate-600 font-mono dark:text-slate-300">{formatColumnType(row)}</span>,
+          default: () => `规范类型：${row.dataType}`
+        }}
+      </NTooltip>
     )
   },
   {
-    key: 'displayName',
-    title: '业务中文名',
+    key: 'isNullable',
+    title: '是否可空',
+    width: 86,
+    align: 'center',
+    render: row =>
+      row.isNullable === '0' ? (
+        <span class="text-12px text-slate-700 font-600 dark:text-slate-200">否</span>
+      ) : (
+        <span class="text-12px text-slate-400">是</span>
+      )
+  },
+  {
+    key: 'defaultValue',
+    title: '默认值',
     width: 130,
     ellipsis: { tooltip: true },
-    render: row => row.displayName || <span class="text-slate-400">-</span>
+    render: row =>
+      row.defaultValue ? (
+        <span class="text-12px text-slate-500 font-mono dark:text-slate-400">{row.defaultValue}</span>
+      ) : (
+        <span class="text-12px text-slate-400">-</span>
+      )
   },
   {
     key: 'displayComment',
-    title: '双轨业务说明 / 物理注释',
-    minWidth: 230,
+    title: '字段注释',
+    minWidth: 210,
     render: row => (
-      <div class="flex flex-col gap-4px">
-        <div class="flex items-center gap-6px">
-          <NTag
-            size="tiny"
-            bordered={false}
-            type={row.commentOrigin === 'GOVERNED' ? 'primary' : 'default'}
-          >
-            {row.commentOrigin === 'GOVERNED' ? '人工核定' : row.commentOrigin === 'SOURCE' ? '物理注释' : '空'}
-          </NTag>
-          {row.sourceCommentChanged === '1' && (
-            <NButton
-              size="tiny"
-              type="warning"
-              secondary
-              onClick={() => openCompareModal(row)}
-            >
-              源注释已变 · 比对
-            </NButton>
-          )}
-        </div>
-        <div class="line-clamp-2 text-12px text-slate-600 dark:text-slate-300" title={row.displayComment || ''}>
-          {row.displayComment || <span class="text-slate-400">暂无说明</span>}
-        </div>
-      </div>
+      <CommentInlineCell
+        displayComment={row.displayComment || row.displayName || ''}
+        sourceComment={row.sourceComment || ''}
+        commentModified={Boolean(row.commentModified)}
+        sourceCommentChanged={row.sourceCommentChanged}
+        updatedByName={row.commentUpdatedByName || ''}
+        updatedTime={row.commentUpdatedTime || ''}
+        editable={canEdit.value}
+        saving={savingColId.value === String(row.columnId)}
+        placeholder="暂无注释"
+        onSave={(val: string) => handleSaveColumnComment(row, val)}
+        onReset={() => handleResetColumnComment(row)}
+        onAckSourceChange={() => handleAckColumnSourceComment(row)}
+      />
     )
   },
   {
-    key: 'fieldCategoryCode',
-    title: '231 字段分类(17类)',
-    width: 152,
-    render: row =>
-      row.fieldCategoryCode ? (
-        <DictTag size="small" value={row.fieldCategoryCode} dictCode="meta_ga_field_category" />
-      ) : (
-        <span class="text-12px text-slate-400">-</span>
-      )
-  },
-  {
-    key: 'sensitivityCategoryCode',
-    title: '231 敏感度(8类)',
-    width: 138,
-    render: row =>
-      row.sensitivityCategoryCode ? (
-        <DictTag size="small" value={row.sensitivityCategoryCode} dictCode="meta_ga_sensitivity_category" />
-      ) : (
-        <span class="text-12px text-slate-400">-</span>
-      )
-  },
-  {
-    key: 'stdDeCode',
-    title: '201 数据元(DE/DQ)',
-    width: 132,
-    render: row =>
-      row.stdDeCode || row.stdDqCode ? (
-        <div class="text-11px font-mono">
-          {row.stdDeCode && <div class="text-primary">{row.stdDeCode}</div>}
-          {row.stdDqCode && <div class="text-slate-400">{row.stdDqCode}</div>}
-        </div>
-      ) : (
-        <span class="text-12px text-slate-400">-</span>
-      )
-  },
-  {
-    key: 'operate',
-    title: '操作',
-    width: 82,
-    align: 'center',
-    fixed: 'right',
+    key: 'businessMeaning',
+    title: '业务含义',
+    minWidth: 250,
     render: row => (
-      <NSpace justify="center" size={4}>
-        {hasAuth('metadata:catalog:edit') && (
-          <NButton text size="tiny" type="primary" onClick={() => openEditModal(row)}>
-            治理
-          </NButton>
-        )}
-      </NSpace>
+      <BusinessMeaningCell
+        value={row.businessMeaning || ''}
+        editable={canEdit.value}
+        saving={savingMeaningColId.value === String(row.columnId)}
+        placeholder="点击补充业务理解..."
+        onSave={(val: string) => handleSaveColumnMeaning(row, val)}
+      />
     )
   }
 ]);
@@ -268,15 +218,24 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
           v-model:value="keyword"
           size="small"
           clearable
-          placeholder="搜索字段名 / 中文名 / 注释 / DE编码..."
-          class="w-240px"
+          placeholder="搜索字段名 / 字段类型 / 注释 / 业务含义..."
+          class="w-270px"
         />
-        <NCheckbox v-model:checked="onlyCommentChanged">仅看源注释已变 ({{ commentChangedCount }})</NCheckbox>
-        <NCheckbox v-model:checked="onlyUngoverned">仅看待治理字段</NCheckbox>
+        <NRadioGroup v-model:value="filterMode" size="small">
+          <NRadioButton value="ALL">全部 ({{ allColumns.length }})</NRadioButton>
+          <NRadioButton value="MODIFIED">注释已修订 ({{ modifiedCount }})</NRadioButton>
+          <NRadioButton value="EMPTY">暂无注释 ({{ emptyCommentCount }})</NRadioButton>
+          <NRadioButton v-if="driftCount > 0" value="DRIFT">源注释已变 ({{ driftCount }})</NRadioButton>
+        </NRadioGroup>
       </div>
-      <div class="flex items-center gap-8px text-12px text-slate-500 dark:text-slate-400">
-        <span>共 {{ tableDetail.columns.length }} 列</span>
-        <NTag size="small" :bordered="false" type="primary">已治理 {{ governedCount }} 列</NTag>
+
+      <div class="flex flex-wrap items-center gap-10px text-12px text-slate-500 dark:text-slate-400">
+        <span>注释 {{ commentedCount }}/{{ allColumns.length }}</span>
+        <span>业务含义 {{ meaningCount }}/{{ allColumns.length }}</span>
+        <span v-if="modifiedCount > 0" class="inline-flex items-center gap-5px text-amber-700 dark:text-amber-300">
+          <span class="h-6px w-6px rd-full bg-amber-500" />
+          已修订 {{ modifiedCount }} 列（悬停可看物理原注释）
+        </span>
       </div>
     </div>
 
@@ -285,123 +244,8 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
       :columns="columns"
       :data="filteredColumns"
       :row-key="r => r.columnId"
-      :scroll-x="1180"
-      :max-height="520"
+      :scroll-x="1140"
+      :max-height="560"
     />
-
-    <!-- 字段双轨治理编辑弹窗 -->
-    <NModal
-      v-model:show="editModalVisible"
-      preset="card"
-      :title="`字段双轨治理与 GA 贯标 — ${editingCol?.columnName || ''}`"
-      class="w-560px max-w-95vw"
-    >
-      <div v-if="editingCol" class="mb-12px rd-6px bg-slate-50 p-10px text-12px dark:bg-white/5">
-        <div class="flex flex-wrap items-center gap-10px">
-          <span>
-            物理类型：
-            <strong class="font-mono">{{ formatColumnType(editingCol) }}</strong>
-          </span>
-          <span>
-            物理原注释：
-            <strong>{{ editingCol.sourceComment || '（无）' }}</strong>
-          </span>
-        </div>
-        <div class="mt-4px text-11px text-slate-400">
-          双轨保护承诺：保存后的业务中文名、业务说明与 GA 231/201
-          贯标属性在后续元数据同步及列改类型时自动继承，绝不覆盖。
-        </div>
-      </div>
-
-      <NForm label-placement="left" label-width="110" size="small">
-        <NFormItem label="业务中文名">
-          <NInput v-model:value="colForm.displayName" placeholder="如：公民身份号码" />
-        </NFormItem>
-        <NFormItem label="业务口径说明">
-          <NInput
-            v-model:value="colForm.businessComment"
-            type="textarea"
-            :rows="3"
-            placeholder="人工核定口径（非空时优先于源库物理注释展示）"
-          />
-        </NFormItem>
-        <NFormItem label="231 字段分类">
-          <NSelect
-            v-model:value="colForm.fieldCategoryCode"
-            :options="fieldCategoryOptions"
-            clearable
-            filterable
-            placeholder="选择 GADSJ 231 17类字段分类"
-          />
-        </NFormItem>
-        <NFormItem label="231 敏感度分类">
-          <NSelect
-            v-model:value="colForm.sensitivityCategoryCode"
-            :options="sensitivityCategoryOptions"
-            clearable
-            filterable
-            placeholder="选择 GADSJ 231 8类敏感度"
-          />
-        </NFormItem>
-        <NGrid :cols="2" :x-gap="10">
-          <NGridItem>
-            <NFormItem label="201 数据元(DE)">
-              <NInput v-model:value="colForm.stdDeCode" placeholder="如 DE00001" />
-            </NFormItem>
-          </NGridItem>
-          <NGridItem>
-            <NFormItem label="限定词(DQ)">
-              <NInput v-model:value="colForm.stdDqCode" placeholder="如 DQ00001" />
-            </NFormItem>
-          </NGridItem>
-        </NGrid>
-        <NFormItem label="230 数据项编号">
-          <NInput v-model:value="colForm.sjxbh" placeholder="GADSJ 230 不可变数据项编号(SJXBH)" />
-        </NFormItem>
-      </NForm>
-
-      <template #footer>
-        <div class="flex justify-end gap-8px">
-          <NButton size="small" @click="editModalVisible = false">取消</NButton>
-          <NButton size="small" type="primary" :loading="savingCol" @click="handleSaveColumnGovernance">
-            保存治理信息
-          </NButton>
-        </div>
-      </template>
-    </NModal>
-
-    <!-- 源注释变动比对与一键采纳弹窗 -->
-    <NModal
-      v-model:show="compareModalVisible"
-      preset="card"
-      :title="`物理注释变更比对 — ${comparingCol?.columnName || ''}`"
-      class="w-540px max-w-95vw"
-    >
-      <div v-if="comparingCol" class="flex flex-col gap-12px">
-        <NAlert type="warning" :show-icon="true">
-          源库该列物理注释已更新，因存在人工核定业务说明，系统已自动保留人工说明并提醒您决策。
-        </NAlert>
-        <div class="rd-8px border border-blue-200 bg-blue-50/50 p-12px dark:border-blue-500/30 dark:bg-blue-950/20">
-          <div class="mb-4px text-12px text-blue-600 font-600 dark:text-blue-400">当前人工核定业务说明</div>
-          <div class="text-13px">{{ comparingCol.businessComment || '（空）' }}</div>
-        </div>
-        <div class="rd-8px border border-amber-200 bg-amber-50/50 p-12px dark:border-amber-500/30 dark:bg-amber-950/20">
-          <div class="mb-4px text-12px text-amber-700 font-600 dark:text-amber-300">源库最新物理注释</div>
-          <div class="text-13px">{{ comparingCol.sourceComment || '（空）' }}</div>
-        </div>
-      </div>
-
-      <template #footer>
-        <div class="flex justify-end gap-8px">
-          <NButton size="small" @click="compareModalVisible = false">暂不处理</NButton>
-          <NButton size="small" secondary :loading="adoptingCol" @click="handleKeepGovernedComment">
-            保留人工说明并消除提醒
-          </NButton>
-          <NButton size="small" type="warning" :loading="adoptingCol" @click="handleAdoptColumnComment">
-            一键采纳最新物理注释
-          </NButton>
-        </div>
-      </template>
-    </NModal>
   </NCard>
 </template>

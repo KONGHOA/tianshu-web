@@ -13,9 +13,9 @@ import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
 import DictTag from '@/components/custom/dict-tag.vue';
 import DatasourceTypeIcon from '../components/datasource-type-icon.vue';
+import CommentInlineCell from './modules/comment-inline-cell.vue';
 import HierarchyEntitiesPanel from './modules/hierarchy-entities-panel.vue';
 import SyncScheduleTab from './modules/sync-schedule-tab.vue';
-import TableClassificationTab from './modules/table-classification-tab.vue';
 import TableColumnsTab from './modules/table-columns-tab.vue';
 import TableOverviewTab from './modules/table-overview-tab.vue';
 import TableProfileTab from './modules/table-profile-tab.vue';
@@ -32,15 +32,7 @@ useDict('meta_volume_anomaly');
 useDict('meta_sync_status');
 useDict('meta_sync_mode');
 useDict('meta_change_type');
-useDict('meta_ga_field_category');
-useDict('meta_ga_sensitivity_category');
-useDict('meta_ga_acquire_mode');
 useDict('meta_profile_status');
-useDict('meta_named_entity_type');
-useDict('meta_entity_category');
-useDict('meta_cls_match_mode');
-useDict('meta_cls_review_status');
-useDict('meta_mask_strategy');
 
 const route = useRoute();
 const router = useRouter();
@@ -69,9 +61,7 @@ const ctx = ref<HierarchyContext>({});
 const dsTab = ref<'databases' | 'tables' | 'volume' | 'schedule'>('databases');
 const dbTab = ref<'schemas' | 'tables' | 'volume' | 'schedule'>('schemas');
 const schemaTab = ref<'tables' | 'volume' | 'schedule'>('tables');
-const tableTab = ref<'overview' | 'columns' | 'profile' | 'classification' | 'sample' | 'versions' | 'schedule'>(
-  'overview'
-);
+const tableTab = ref<'overview' | 'columns' | 'profile' | 'sample' | 'versions' | 'schedule'>('overview');
 
 const tableLoading = ref(false);
 const syncing = ref(false);
@@ -549,9 +539,17 @@ onMounted(() => {
               </template>
               <template v-else-if="viewLevel === 'TABLE' && tableDetail">
                 <span class="text-16px font-700 font-mono">{{ tableDetail.tableName }}</span>
-                <span v-if="tableDetail.displayName" class="text-13px text-slate-500 dark:text-slate-400">
-                  ({{ tableDetail.displayName }})
-                </span>
+                <CommentInlineCell
+                  v-if="tableDetail.displayComment || tableDetail.displayName"
+                  :display-comment="tableDetail.displayComment || tableDetail.displayName"
+                  :source-comment="tableDetail.sourceComment || ''"
+                  :comment-modified="Boolean(tableDetail.commentModified)"
+                  :source-comment-changed="tableDetail.sourceCommentChanged"
+                  :updated-by-name="tableDetail.commentUpdatedByName || ''"
+                  :updated-time="tableDetail.commentUpdatedTime || ''"
+                  :editable="false"
+                  class="max-w-360px"
+                />
                 <NTag size="small" :bordered="false" type="primary">v{{ tableDetail.versionLabel }}</NTag>
                 <NTag size="small" :bordered="false" type="info">{{ tableDetail.objectType }}</NTag>
               </template>
@@ -594,18 +592,18 @@ onMounted(() => {
       />
     </NCard>
 
-    <!-- Level 4: 表详情完整 6 大治理页签 -->
+    <!-- Level 4: 表详情 6 大核心页签 -->
     <NSpin v-else-if="viewLevel === 'TABLE'" :show="tableLoading">
       <NTabs v-if="tableDetail" v-model:value="tableTab" type="line" animated>
-        <NTabPane name="overview" tab="概览与每日数据量">
+        <NTabPane name="overview" tab="表概览">
           <TableOverviewTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
         </NTabPane>
         <NTabPane name="columns">
           <template #tab>
             <div class="flex items-center gap-6px">
-              <span>字段字典双轨治理 ({{ tableDetail.columns.length }})</span>
+              <span>字段结构 ({{ tableDetail.columns.length }})</span>
               <NTag v-if="colCommentChangedCount > 0" size="tiny" :bordered="false" type="warning">
-                {{ colCommentChangedCount }} 注释已变
+                {{ colCommentChangedCount }} 源已变
               </NTag>
             </div>
           </template>
@@ -613,9 +611,6 @@ onMounted(() => {
         </NTabPane>
         <NTabPane name="profile" tab="数据探查画像">
           <TableProfileTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
-        </NTabPane>
-        <NTabPane name="classification" tab="实体识别与 231 分级">
-          <TableClassificationTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId)" />
         </NTabPane>
         <NTabPane v-if="hasAuth('metadata:sample:preview')" name="sample" tab="脱敏样例预览">
           <TableSampleTab :table-detail="tableDetail" />

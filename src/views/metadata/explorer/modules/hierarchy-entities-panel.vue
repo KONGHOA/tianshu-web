@@ -5,6 +5,7 @@ import type { DataTableColumns } from 'naive-ui';
 import { fetchCatalogDatabases, fetchCatalogSchemas, fetchCatalogTables } from '@/service/api/metadata';
 import DictTag from '@/components/custom/dict-tag.vue';
 import { formatBytes, formatCount, formatDelta } from '../utils';
+import CommentInlineCell from './comment-inline-cell.vue';
 
 defineOptions({ name: 'HierarchyEntitiesPanel' });
 
@@ -309,12 +310,11 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
                       源注释已变
                     </NTag>
                   ),
-                  default: () => '检测到源库表或列物理注释发生变化，点击进入表详情可一键比对采纳'
+                  default: () => '检测到源库表或列物理注释发生变化，进入表详情悬停注释可对比并一键同步'
                 }}
               </NTooltip>
             )}
           </div>
-          {row.displayName && <div class="mt-2px truncate text-11px text-slate-500">{row.displayName}</div>}
         </div>
       </div>
     )
@@ -336,23 +336,32 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
     : []),
   {
     key: 'displayComment',
-    title: '双轨业务 / 物理说明',
-    minWidth: 210,
+    title: '表注释',
+    minWidth: 200,
     render: row => (
-      <div class="flex items-center gap-6px">
-        <NTag
-          size="tiny"
-          bordered={false}
-          type={row.commentOrigin === 'GOVERNED' ? 'primary' : 'default'}
-          class="shrink-0"
-        >
-          {row.commentOrigin === 'GOVERNED' ? '人工' : row.commentOrigin === 'SOURCE' ? '物理' : '空'}
-        </NTag>
-        <span class="truncate text-12px text-slate-600 dark:text-slate-300" title={row.displayComment || ''}>
-          {row.displayComment || <span class="text-slate-400">暂无说明</span>}
-        </span>
-      </div>
+      <CommentInlineCell
+        displayComment={row.displayComment || row.displayName || ''}
+        sourceComment={row.sourceComment || ''}
+        commentModified={Boolean(row.commentModified)}
+        sourceCommentChanged={row.sourceCommentChanged}
+        updatedByName={row.commentUpdatedByName || ''}
+        updatedTime={row.commentUpdatedTime || ''}
+        editable={false}
+        placeholder="暂无注释"
+      />
     )
+  },
+  {
+    key: 'businessMeaning',
+    title: '业务含义',
+    minWidth: 180,
+    ellipsis: { tooltip: true },
+    render: row =>
+      row.businessMeaning ? (
+        <span class="text-12px text-slate-600 dark:text-slate-300">{row.businessMeaning}</span>
+      ) : (
+        <span class="text-12px text-slate-400">-</span>
+      )
   },
   {
     key: 'columnCount',
@@ -442,7 +451,7 @@ watch(
               ? '搜索数据库名称...'
               : mode === 'schemas'
                 ? '搜索 Schema 名称...'
-                : '搜索表名 / 中文名 / 业务说明 / 物理注释...'
+                : '搜索表名 / 表注释 / 业务含义...'
           "
           class="w-260px"
           @keyup.enter="handleSearch"
@@ -502,7 +511,9 @@ watch(
         :scroll-x="1180"
       />
       <div class="flex items-center justify-between pt-4px">
-        <span class="text-12px text-slate-400">支持全量分页浏览当前层级全部物理表与视图，点击表名即可进入双轨治理</span>
+        <span class="text-12px text-slate-400">
+          支持全量分页浏览当前层级全部物理表与视图，点击表名查看表结构、数据探查与脱敏样例
+        </span>
         <NPagination
           v-model:page="pageNum"
           v-model:page-size="pageSize"

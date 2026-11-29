@@ -124,6 +124,74 @@ export function fetchAdoptColumnSourceComment(columnId: CommonType.IdType) {
   });
 }
 
+/** 更新表统一注释与业务含义 */
+export function fetchUpdateTableComment(tableId: CommonType.IdType, comment: string) {
+  return request<boolean>({
+    url: `/metadata/catalog/table/${tableId}/comment`,
+    method: 'put',
+    data: { comment }
+  });
+}
+
+/** 一键还原表注释为数据库物理原注释 */
+export function fetchResetTableComment(tableId: CommonType.IdType) {
+  return request<boolean>({
+    url: `/metadata/catalog/table/${tableId}/reset-comment`,
+    method: 'post'
+  });
+}
+
+/** 保留当前表注释并消除源库物理注释变动提醒 */
+export function fetchAckTableSourceComment(tableId: CommonType.IdType) {
+  return request<boolean>({
+    url: `/metadata/catalog/table/${tableId}/ack-source-comment`,
+    method: 'post'
+  });
+}
+
+/** 更新字段统一注释与业务含义 */
+export function fetchUpdateColumnComment(columnId: CommonType.IdType, comment: string) {
+  return request<boolean>({
+    url: `/metadata/catalog/column/${columnId}/comment`,
+    method: 'put',
+    data: { comment }
+  });
+}
+
+/** 一键还原字段注释为数据库物理原注释 */
+export function fetchResetColumnComment(columnId: CommonType.IdType) {
+  return request<boolean>({
+    url: `/metadata/catalog/column/${columnId}/reset-comment`,
+    method: 'post'
+  });
+}
+
+/** 保留当前字段注释并消除源库物理注释变动提醒 */
+export function fetchAckColumnSourceComment(columnId: CommonType.IdType) {
+  return request<boolean>({
+    url: `/metadata/catalog/column/${columnId}/ack-source-comment`,
+    method: 'post'
+  });
+}
+
+/** 更新表独立业务含义 */
+export function fetchUpdateTableBusinessMeaning(tableId: CommonType.IdType, businessMeaning: string) {
+  return request<boolean>({
+    url: `/metadata/catalog/table/${tableId}/business-meaning`,
+    method: 'put',
+    data: { businessMeaning }
+  });
+}
+
+/** 更新字段独立业务含义 */
+export function fetchUpdateColumnBusinessMeaning(columnId: CommonType.IdType, businessMeaning: string) {
+  return request<boolean>({
+    url: `/metadata/catalog/column/${columnId}/business-meaning`,
+    method: 'put',
+    data: { businessMeaning }
+  });
+}
+
 /** 获取表结构 Major.Minor 版本历史时间轴 */
 export function fetchGetTableVersions(tableId: CommonType.IdType) {
   return request<Api.Metadata.MetaTableVersion[]>({
