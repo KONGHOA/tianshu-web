@@ -302,6 +302,7 @@ declare namespace Api {
       sourceComment?: string;
       businessComment?: string;
       displayComment?: string;
+      orgLayerCode?: string;
       status: string;
       tableCount: number;
       viewCount: number;
@@ -437,6 +438,7 @@ declare namespace Api {
       catalogResourceCode?: string;
       orgLayerCode?: string;
       orgLayerManual?: string;
+      schemaOrgLayerCode?: string;
       commentUpdatedBy?: CommonType.IdType;
       commentUpdatedByName?: string;
       commentUpdatedTime?: string;

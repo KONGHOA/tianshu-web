@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import hljs from 'highlight.js/lib/core';
 import sqlLang from 'highlight.js/lib/languages/sql';
 import { fetchDeleteLineageEdge } from '@/service/api/governance';
@@ -25,13 +25,135 @@ const emit = defineEmits<{
 
 const { hasAuth } = useAuth();
 const deleting = ref(false);
+const showRawSql = ref(false);
 
 const visible = computed({
   get: () => props.show,
   set: val => emit('update:show', val)
 });
 
+/**
+ * 清洗展示态默认内置 Catalog 前缀（如 Apache Doris 的 `internal`. 或 internal.），
+ * 严格跳过单引号字符串字面量与 SQL 注释，不影响后端入库的原始 SQL。
+ */
+function stripDefaultCatalogPrefix(sql: string): string {
+  if (!sql) return '';
+  let out = '';
+  let i = 0;
+  const n = sql.length;
+
+  const isIdentChar = (ch: string) => /[A-Za-z0-9_$]/.test(ch);
+  const isIdentStart = (ch: string) => /[`"A-Za-z_]/.test(ch);
+
+  while (i < n) {
+    const ch = sql[i];
+
+    // 1. 跳过单引号字符串字面量（兼容 '' 与 \' 转义）
+    if (ch === "'") {
+      out += ch;
+      i += 1;
+      while (i < n) {
+        const cur = sql[i];
+        out += cur;
+        i += 1;
+        if (cur === '\\' && i < n) {
+          out += sql[i];
+          i += 1;
+        } else if (cur === "'") {
+          if (i < n && sql[i] === "'") {
+            out += sql[i];
+            i += 1;
+          } else {
+            break;
+          }
+        }
+      }
+      continue;
+    }
+
+    // 2. 跳过单行注释 -- ...
+    if (ch === '-' && i + 1 < n && sql[i + 1] === '-') {
+      while (i < n && sql[i] !== '\n') {
+        out += sql[i];
+        i += 1;
+      }
+      continue;
+    }
+
+    // 3. 跳过块注释 /* ... */
+    if (ch === '/' && i + 1 < n && sql[i + 1] === '*') {
+      out += '/*';
+      i += 2;
+      while (i < n) {
+        if (sql[i] === '*' && i + 1 < n && sql[i + 1] === '/') {
+          out += '*/';
+          i += 2;
+          break;
+        }
+        out += sql[i];
+        i += 1;
+      }
+      continue;
+    }
+
+    // 4. 剥离带反引号/双引号的 `internal`. 或 "internal".
+    if (ch === '`' || ch === '"') {
+      const quotedToken = `${ch}internal${ch}.`;
+      const tokenLen = quotedToken.length;
+      if (i + tokenLen <= n && sql.slice(i, i + tokenLen).toLowerCase() === quotedToken) {
+        const prev = out.length > 0 ? out[out.length - 1] : '';
+        const next = i + tokenLen < n ? sql[i + tokenLen] : '';
+        if (prev !== '.' && isIdentStart(next)) {
+          i += tokenLen;
+          continue;
+        }
+      }
+    }
+
+    // 5. 剥离裸词边界的 internal.
+    if (ch === 'i' || ch === 'I') {
+      const bareToken = 'internal.';
+      const tokenLen = bareToken.length;
+      if (i + tokenLen <= n && sql.slice(i, i + tokenLen).toLowerCase() === bareToken) {
+        const prev = out.length > 0 ? out[out.length - 1] : '';
+        const next = i + tokenLen < n ? sql[i + tokenLen] : '';
+        if (prev !== '.' && !isIdentChar(prev) && isIdentStart(next)) {
+          i += tokenLen;
+          continue;
+        }
+      }
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+const isUpstreamOffline = computed(() => props.fromNode?.entityStatus === 'OFFLINE');
 const sqlText = computed(() => props.edge?.sqlQuery?.trim() || '');
+const cleanedSqlText = computed(() => stripDefaultCatalogPrefix(sqlText.value));
+const hasCleanedSqlDiff = computed(() => cleanedSqlText.value !== sqlText.value);
+const hasCleanedColExprDiff = computed(() =>
+  (props.edge?.columnsLineage || []).some(
+    item => Boolean(item.transformExpr) && stripDefaultCatalogPrefix(item.transformExpr || '') !== item.transformExpr
+  )
+);
+const hasAnyCatalogNoise = computed(() => hasCleanedSqlDiff.value || hasCleanedColExprDiff.value);
+const displaySqlText = computed(() => (showRawSql.value ? sqlText.value : cleanedSqlText.value));
+
+function formatExpr(expr?: string) {
+  if (!expr) return '';
+  return showRawSql.value ? expr : stripDefaultCatalogPrefix(expr);
+}
+
+watch(
+  () => props.edge?.edgeId,
+  () => {
+    showRawSql.value = false;
+  }
+);
 
 async function handleDelete() {
   if (!props.edge?.edgeId) return;
@@ -75,6 +197,12 @@ async function handleDelete() {
             </div>
           </div>
         </div>
+
+        <!-- 上游物理表已下线（悬空引用告警） -->
+        <NAlert v-if="isUpstreamOffline" type="warning" title="上游物理表已下线（悬空引用风险）">
+          上游资产「{{ fromNode?.name || edge.fromFqn }}」已在元数据同步中标记为下线（OFFLINE），但下游视图 DDL
+          仍保留对其引用，可能导致查询或物化刷新异常，请及时核实并处理。
+        </NAlert>
 
         <!-- 231 安全预警提示 -->
         <NAlert
@@ -162,7 +290,7 @@ async function handleDelete() {
                 class="mt-4px truncate text-11px text-slate-400 font-mono"
                 :title="item.transformExpr"
               >
-                表达式：{{ item.transformExpr }}
+                表达式：{{ formatExpr(item.transformExpr) }}
               </div>
             </div>
           </div>
@@ -170,11 +298,21 @@ async function handleDelete() {
 
         <!-- 转换 SQL 源码（使用 NCode + hljs 离线高亮，规避 v-html 风险且适配亮暗主题） -->
         <div v-if="sqlText">
-          <div class="mb-6px text-13px font-600">关联转换 SQL</div>
+          <div class="mb-6px flex items-center justify-between gap-8px">
+            <div class="flex items-center gap-6px">
+              <span class="text-13px font-600">关联转换 SQL</span>
+              <NTag v-if="hasAnyCatalogNoise && !showRawSql" size="tiny" :bordered="false" type="info">
+                已隐藏内置 Catalog 前缀
+              </NTag>
+            </div>
+            <NButton v-if="hasAnyCatalogNoise" size="tiny" quaternary type="primary" @click="showRawSql = !showRawSql">
+              {{ showRawSql ? '切换精简展示' : '查看原始 SQL' }}
+            </NButton>
+          </div>
           <div
             class="max-h-240px overflow-auto rd-8px border border-slate-200/80 bg-slate-50/80 p-10px dark:border-white/10 dark:bg-white/4"
           >
-            <NCode :code="sqlText" :hljs="hljs" language="sql" show-line-numbers word-wrap class="text-12px" />
+            <NCode :code="displaySqlText" :hljs="hljs" language="sql" show-line-numbers word-wrap class="text-12px" />
           </div>
         </div>
       </div>

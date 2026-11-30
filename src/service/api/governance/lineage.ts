@@ -164,12 +164,25 @@ export function fetchHandleLineageSecurityAlert(
   });
 }
 
-/** 更新表的公安数据组织库层编码 */
+/** 更新表的公安数据组织库层编码（传空字符串清除表级覆写并恢复继承 Schema/自动推断） */
 export function fetchUpdateTableOrgLayer(tableId: CommonType.IdType, orgLayerCode: string) {
   return request<void>({
     url: `/governance/lineage/table/${tableId}/org-layer`,
     method: 'put',
     params: { orgLayerCode }
+  });
+}
+
+/** 按 Schema 标注公安数据组织库层（所属表及后续新增表自动继承） */
+export function fetchUpdateSchemaOrgLayer(
+  schemaId: CommonType.IdType,
+  orgLayerCode: string,
+  resetTableOverrides = false
+) {
+  return request<{ affectedTables: number }>({
+    url: `/governance/lineage/schema/${schemaId}/org-layer`,
+    method: 'put',
+    params: { orgLayerCode, resetTableOverrides }
   });
 }
 

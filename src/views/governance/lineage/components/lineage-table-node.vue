@@ -33,18 +33,28 @@ const node = computed(() => props.data.node);
 
 const isRoot = computed(() => node.value.direction === 'ROOT');
 const isUpstream = computed(() => node.value.direction === 'UPSTREAM');
+const isOffline = computed(() => node.value.entityStatus === 'OFFLINE');
+const isExternal = computed(() => node.value.entityStatus === 'EXTERNAL' || node.value.entityType === 'EXTERNAL_ASSET');
+const isMaterializedView = computed(() => node.value.objectType === 'MATERIALIZED_VIEW');
+const isView = computed(() => node.value.objectType === 'VIEW');
 
 const headerToneClass = computed(() => {
+  if (isOffline.value) {
+    return 'border-dashed border-rose-400/80 bg-slate-50/95 shadow-[0_0_0_2px_rgba(244,63,94,0.12)] dark:border-rose-500/70 dark:bg-#1b1d24';
+  }
+  if (isExternal.value) {
+    return 'border-dashed border-slate-400/75 bg-slate-50/85 dark:border-slate-500/70 dark:bg-#1b1e25';
+  }
   if (props.data.showSecurity && node.value.hasSecurityRisk) {
-    return 'border-rose-400/90 shadow-[0_0_0_2px_rgba(244,63,94,0.18)] dark:border-rose-500/80';
+    return 'border-rose-400/90 bg-white shadow-[0_0_0_2px_rgba(244,63,94,0.18)] dark:border-rose-500/80 dark:bg-#1e2128';
   }
   if (isRoot.value) {
-    return 'border-primary shadow-[0_0_0_2px_rgba(14,66,210,0.16)]';
+    return 'border-primary bg-white shadow-[0_0_0_2px_rgba(14,66,210,0.16)] dark:bg-#1e2128';
   }
   if (isUpstream.value) {
-    return 'border-emerald-400/80 dark:border-emerald-500/60';
+    return 'border-emerald-400/80 bg-white dark:border-emerald-500/60 dark:bg-#1e2128';
   }
-  return 'border-amber-400/80 dark:border-amber-500/60';
+  return 'border-amber-400/80 bg-white dark:border-amber-500/60 dark:bg-#1e2128';
 });
 
 const directionBadgeClass = computed(() => {
@@ -97,6 +107,7 @@ const actionMenuOptions = computed<DropdownOption[]>(() => {
     opts.push({ label: '添加下游血缘', key: 'add-down' });
   }
   if (
+    !isOffline.value &&
     (node.value.entityType === 'TABLE' || node.value.entityType === 'VIEW') &&
     node.value.entityId &&
     node.value.dsId
@@ -138,7 +149,7 @@ function acquireModeLabel(code?: string) {
 
 <template>
   <div
-    class="relative w-276px select-none rd-10px border bg-white text-12px transition-all dark:bg-#1e2128"
+    class="relative w-276px select-none rd-10px border text-12px transition-all"
     :class="[headerToneClass, data.dimmed ? 'opacity-35' : 'opacity-100']"
   >
     <!-- 表级左右连线锚点 -->
@@ -177,15 +188,44 @@ function acquireModeLabel(code?: string) {
       <icon-carbon-add class="text-12px" />
     </button>
 
-    <!-- 节点顶部元信息条：方向 + 库层 + 菜单 -->
+    <!-- 节点顶部元信息条：方向 + 状态/类型 + 库层 + 菜单 -->
     <div class="flex items-center justify-between gap-6px border-b border-slate-100 px-10px py-6px dark:border-white/8">
-      <div class="min-w-0 flex items-center gap-5px">
+      <div class="min-w-0 flex items-center gap-4px">
         <span class="shrink-0 rd-4px px-5px py-1px text-10px font-600" :class="directionBadgeClass">
           {{ directionLabel }}
         </span>
+        <NTooltip v-if="isOffline" trigger="hover">
+          <template #trigger>
+            <span
+              class="shrink-0 rd-4px bg-rose-500/14 px-5px py-1px text-10px text-rose-700 font-600 dark:text-rose-300"
+            >
+              上游已下线
+            </span>
+          </template>
+          该物理表已从源库下线，下游视图仍存在引用（悬空引用风险）
+        </NTooltip>
+        <span
+          v-else-if="isMaterializedView"
+          class="shrink-0 rd-4px bg-amber-500/14 px-4px py-1px text-10px text-amber-700 font-600 dark:text-amber-300"
+          title="物化视图 (MATERIALIZED_VIEW)"
+        >
+          MV
+        </span>
+        <span
+          v-else-if="isView"
+          class="shrink-0 rd-4px bg-sky-500/12 px-4px py-1px text-10px text-sky-700 font-600 dark:text-sky-300"
+          title="视图 (VIEW)"
+        >
+          VIEW
+        </span>
         <span
           v-if="node.orgLayerLabel"
-          class="truncate rd-4px bg-slate-100 px-5px py-1px text-10px text-slate-600 dark:bg-white/8 dark:text-slate-300"
+          class="truncate rd-4px px-5px py-1px text-10px"
+          :class="
+            isExternal
+              ? 'bg-slate-200/80 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+              : 'bg-slate-100 text-slate-600 dark:bg-white/8 dark:text-slate-300'
+          "
         >
           {{ node.orgLayerLabel }}
         </span>
@@ -229,7 +269,11 @@ function acquireModeLabel(code?: string) {
           </div>
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-13px text-slate-900 font-700 font-mono dark:text-slate-50" :title="node.name">
+          <div
+            class="truncate text-13px font-700 font-mono"
+            :class="isOffline ? 'text-slate-600 dark:text-slate-300' : 'text-slate-900 dark:text-slate-50'"
+            :title="node.fqn || node.name"
+          >
             {{ node.name }}
           </div>
           <div

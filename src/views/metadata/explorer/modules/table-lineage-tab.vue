@@ -26,21 +26,29 @@ const currentOrgLayer = ref<string | null>(props.tableDetail.orgLayerCode || nul
 const savingLayer = ref(false);
 const graphCanvasRef = ref<InstanceType<typeof LineageGraphCanvas> | null>(null);
 
-const canEditLayer = computed(() => hasAuth('governance:lineage:edit'));
+const canEditLayer = computed(() => hasAuth('governance:lineage:edit') || hasAuth('metadata:catalog:edit'));
 
 const layerOptions = computed(() =>
   orgLayerOptions.value.length > 0
     ? orgLayerOptions.value
     : [
-        { label: '01 原始库', value: '01' },
-        { label: '02 资源库', value: '02' },
-        { label: '03 主题库', value: '03' },
-        { label: '04 知识库', value: '04' },
-        { label: '05 业务库', value: '05' },
-        { label: '06 专题库', value: '06' },
-        { label: '07 应用服务', value: '07' }
+        { label: '00 来源业务系统', value: 'SOURCE' },
+        { label: '00 贴源 ODS', value: 'ODS' },
+        { label: '01 原始库 (GA 240)', value: 'ORIGINAL_240' },
+        { label: '02 资源库 (GA 241)', value: 'RESOURCE_241' },
+        { label: '03 主题库 (GA 242)', value: 'TOPIC_242' },
+        { label: '04 知识库', value: 'KNOWLEDGE_04' },
+        { label: '05 业务/专题库', value: 'BUSINESS_05' },
+        { label: '06 索引库 (GA 243)', value: 'INDEX_243' }
       ]
 );
+
+const inheritedSchemaLabel = computed(() => {
+  const code = props.tableDetail.schemaOrgLayerCode;
+  if (!code) return '';
+  const hit = layerOptions.value.find(o => o.value === code);
+  return String(hit?.label || code);
+});
 
 watch(
   () => props.tableDetail.orgLayerCode,
@@ -50,12 +58,19 @@ watch(
 );
 
 async function handleLayerChange(val: string | null) {
-  if (!val) return;
+  const nextCode = val || '';
   savingLayer.value = true;
   try {
-    const { error } = await fetchUpdateTableOrgLayer(props.tableDetail.tableId, val);
+    const { error } = await fetchUpdateTableOrgLayer(props.tableDetail.tableId, nextCode);
     if (!error) {
-      window.$message?.success('已更新表的公安数据组织库层');
+      currentOrgLayer.value = val;
+      window.$message?.success(
+        nextCode
+          ? '已保存表级公安库层覆写'
+          : inheritedSchemaLabel.value
+            ? `已清除表级覆写，恢复继承 Schema「${inheritedSchemaLabel.value}」`
+            : '已清除表级覆写，恢复自动推断'
+      );
       emit('updated');
       graphCanvasRef.value?.reload();
     }
@@ -96,14 +111,19 @@ function handleDrillTable(tableId: CommonType.IdType) {
 
       <div class="flex items-center gap-8px">
         <span class="text-12px text-slate-500">公安六库层级 (GA 200):</span>
+        <NTag v-if="currentOrgLayer" size="tiny" :bordered="false" type="primary">表级覆写</NTag>
+        <NTag v-else-if="inheritedSchemaLabel" size="tiny" :bordered="false" type="info">
+          继承 Schema · {{ inheritedSchemaLabel }}
+        </NTag>
         <NSelect
-          v-model:value="currentOrgLayer"
+          :value="currentOrgLayer"
           size="small"
+          clearable
           :disabled="!canEditLayer"
           :loading="savingLayer"
           :options="layerOptions"
-          placeholder="未识别库层"
-          class="shrink-0 !w-136px"
+          :placeholder="inheritedSchemaLabel ? '单表覆写（清空恢复继承）' : '自动推断（可手工标注）'"
+          class="shrink-0 !w-176px"
           @update:value="handleLayerChange"
         />
       </div>
@@ -115,6 +135,7 @@ function handleDrillTable(tableId: CommonType.IdType) {
       :table-id="tableDetail.tableId"
       :object-type="tableDetail.objectType"
       :ds-id="tableDetail.dsId"
+      :ds-type="tableDetail.dsType"
       :db-name="tableDetail.dbName"
       :schema-name="tableDetail.schemaName"
       height="610px"

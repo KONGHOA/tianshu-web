@@ -9,6 +9,7 @@ import {
   fetchTreeDatasources,
   fetchTriggerMetadataSync
 } from '@/service/api/metadata';
+import { fetchUpdateSchemaOrgLayer } from '@/service/api/governance';
 import { useTabStore } from '@/store/modules/tab';
 import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
@@ -34,7 +35,7 @@ useDict('meta_sync_status');
 useDict('meta_sync_mode');
 useDict('meta_change_type');
 useDict('meta_profile_status');
-useDict('gov_org_layer');
+const { options: orgLayerDictOptions } = useDict('gov_org_layer');
 useDict('gov_lineage_source');
 useDict('gov_lineage_transform');
 useDict('gov_lineage_risk_type');
@@ -55,6 +56,7 @@ interface HierarchyContext {
   dbName?: string;
   schemaId?: CommonType.IdType | null;
   schemaName?: string;
+  schemaOrgLayerCode?: string;
   tableId?: CommonType.IdType | null;
   tableName?: string;
 }
@@ -76,8 +78,51 @@ const syncDrawerVisible = ref(false);
 const tableLoading = ref(false);
 const syncing = ref(false);
 const syncMenuShow = ref(false);
+const savingSchemaLayer = ref(false);
 const tableDetail = ref<Api.Metadata.MetaTableDetail | null>(null);
 const refreshTick = ref(0);
+
+const canEditOrgLayer = computed(() => hasAuth('governance:lineage:edit') || hasAuth('metadata:catalog:edit'));
+const schemaOrgLayerOptions = computed(() =>
+  orgLayerDictOptions.value.length > 0
+    ? orgLayerDictOptions.value
+    : [
+        { label: '来源业务库', value: 'SOURCE' },
+        { label: '贴源 ODS', value: 'ODS' },
+        { label: '01 原始库(240)', value: 'ORIGINAL_240' },
+        { label: '02 资源库(241)', value: 'RESOURCE_241' },
+        { label: '03 主题库(242)', value: 'TOPIC_242' },
+        { label: '04 知识库', value: 'KNOWLEDGE_04' },
+        { label: '05 业务/专题库', value: 'BUSINESS_05' },
+        { label: '06 要素索引库(243)', value: 'INDEX_243' }
+      ]
+);
+
+async function handleHeaderSchemaLayerChange(val: string | null) {
+  if (!ctx.value.schemaId) return;
+  const nextCode = val || '';
+  savingSchemaLayer.value = true;
+  try {
+    const { data, error } = await fetchUpdateSchemaOrgLayer(ctx.value.schemaId, nextCode);
+    if (!error) {
+      ctx.value = {
+        ...ctx.value,
+        schemaOrgLayerCode: nextCode
+      };
+      const count = data?.affectedTables ?? 0;
+      if (nextCode) {
+        const hit = schemaOrgLayerOptions.value.find(o => o.value === nextCode);
+        window.$message?.success(
+          `已将 Schema「${ctx.value.schemaName}」标注为「${hit?.label || nextCode}」，库内 ${count} 张表及后续新增表将自动继承`
+        );
+      } else {
+        window.$message?.success(`已清除 Schema「${ctx.value.schemaName}」库层标注，恢复按命名规则自动推断`);
+      }
+    }
+  } finally {
+    savingSchemaLayer.value = false;
+  }
+}
 
 // 顶栏数据源平级快捷切换状态（不可清空，始终保持绑定某个数据源）
 const dsSwitcherShow = ref(false);
@@ -280,6 +325,7 @@ async function handleDrillSchema(schema: Api.Metadata.MetaSchemaItem) {
     dbName: schema.dbName || ctx.value.dbName,
     schemaId: schema.schemaId,
     schemaName: schema.schemaName,
+    schemaOrgLayerCode: schema.orgLayerCode || '',
     tableId: null,
     tableName: ''
   };
@@ -310,6 +356,7 @@ async function loadTableDetail(
         dbName: data.dbName,
         schemaId: data.schemaId,
         schemaName: data.schemaName,
+        schemaOrgLayerCode: data.schemaOrgLayerCode || '',
         tableId: data.tableId,
         tableName: data.tableName
       };
@@ -465,7 +512,8 @@ async function hydrateFromRoute(force = false) {
           dbId: schemaHit.dbId,
           dbName: schemaHit.dbName,
           schemaId: schemaHit.schemaId,
-          schemaName: schemaHit.schemaName
+          schemaName: schemaHit.schemaName,
+          schemaOrgLayerCode: schemaHit.orgLayerCode || ''
         };
         schemaTab.value = 'tables';
         lastHydratedFullPath = route.fullPath;
@@ -791,6 +839,22 @@ onActivated(() => {
                   {{ ctx.schemaName }}
                 </span>
                 <NTag size="tiny" :bordered="false" type="info" class="ml-4px shrink-0">Schema</NTag>
+                <NTooltip v-if="ctx.schemaId" trigger="hover">
+                  <template #trigger>
+                    <NSelect
+                      :value="ctx.schemaOrgLayerCode || null"
+                      size="tiny"
+                      clearable
+                      :disabled="!canEditOrgLayer"
+                      :loading="savingSchemaLayer"
+                      :options="schemaOrgLayerOptions"
+                      placeholder="整库标注六库层级..."
+                      class="ml-6px shrink-0 !w-152px"
+                      @update:value="handleHeaderSchemaLayerChange"
+                    />
+                  </template>
+                  按整个 Schema 标注公安六库层级：库内全部表与后续新增表自动继承（表级可单独覆写）
+                </NTooltip>
               </template>
               <button
                 v-else
@@ -811,8 +875,13 @@ onActivated(() => {
               >
                 {{ tableDetail.tableName }}
               </span>
-              <NTag size="tiny" :bordered="false" type="info" class="ml-4px shrink-0">
-                {{ tableDetail.objectType }}
+              <NTag
+                size="tiny"
+                :bordered="false"
+                :type="tableDetail.objectType === 'MATERIALIZED_VIEW' ? 'warning' : 'info'"
+                class="ml-4px shrink-0"
+              >
+                {{ tableDetail.objectType === 'MATERIALIZED_VIEW' ? '物化视图 (MV)' : tableDetail.objectType }}
               </NTag>
               <NTooltip trigger="hover">
                 <template #trigger>

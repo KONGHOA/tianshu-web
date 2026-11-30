@@ -1,13 +1,15 @@
 <script setup lang="tsx">
 import { computed, ref, watch } from 'vue';
-import { NButton, NTag, NTooltip } from 'naive-ui';
-import type { DataTableColumns } from 'naive-ui';
+import { NButton, NSelect, NTag, NTooltip } from 'naive-ui';
+import type { DataTableColumns, SelectOption } from 'naive-ui';
 import IconCarbonDataBase from '~icons/carbon/data-base';
 import IconCarbonFolder from '~icons/carbon/folder';
 import IconCarbonTableSplit from '~icons/carbon/table-split';
 import IconCarbonView from '~icons/carbon/view';
 import { fetchCatalogDatabases, fetchCatalogSchemas, fetchCatalogTables } from '@/service/api/metadata';
+import { fetchUpdateSchemaOrgLayer } from '@/service/api/governance';
 import { useAuth } from '@/hooks/business/auth';
+import { useDict } from '@/hooks/business/dict';
 import DictTag from '@/components/custom/dict-tag.vue';
 import { formatBytes, formatCount, formatDelta } from '../utils';
 import ColumnCommentImportModal from './column-comment-import-modal.vue';
@@ -33,6 +35,47 @@ const emit = defineEmits<{
 }>();
 
 const { hasAuth } = useAuth();
+const { options: orgLayerDictOptions } = useDict('gov_org_layer');
+
+const canEditOrgLayer = computed(() => hasAuth('governance:lineage:edit') || hasAuth('metadata:catalog:edit'));
+const savingSchemaLayerId = ref<string | null>(null);
+
+const orgLayerOptions = computed<SelectOption[]>(() =>
+  orgLayerDictOptions.value.length > 0
+    ? orgLayerDictOptions.value
+    : [
+        { label: '来源业务库', value: 'SOURCE' },
+        { label: '贴源 ODS', value: 'ODS' },
+        { label: '01 原始库(240)', value: 'ORIGINAL_240' },
+        { label: '02 资源库(241)', value: 'RESOURCE_241' },
+        { label: '03 主题库(242)', value: 'TOPIC_242' },
+        { label: '04 知识库', value: 'KNOWLEDGE_04' },
+        { label: '05 业务/专题库', value: 'BUSINESS_05' },
+        { label: '06 要素索引库(243)', value: 'INDEX_243' }
+      ]
+);
+
+async function handleSchemaLayerChange(row: Api.Metadata.MetaSchemaItem, val: string | null) {
+  const nextCode = val || '';
+  savingSchemaLayerId.value = String(row.schemaId);
+  try {
+    const { data, error } = await fetchUpdateSchemaOrgLayer(row.schemaId, nextCode);
+    if (!error) {
+      row.orgLayerCode = nextCode;
+      const count = data?.affectedTables ?? row.tableCount + row.viewCount;
+      if (nextCode) {
+        const hit = orgLayerOptions.value.find(o => o.value === nextCode);
+        window.$message?.success(
+          `已将 Schema「${row.schemaName}」标注为「${hit?.label || nextCode}」，库内 ${count} 张表及后续新增表将自动继承`
+        );
+      } else {
+        window.$message?.success(`已清除 Schema「${row.schemaName}」库层标注，恢复按命名规则自动推断`);
+      }
+    }
+  } finally {
+    savingSchemaLayerId.value = null;
+  }
+}
 
 const loading = ref(false);
 const importModalVisible = ref(false);
@@ -52,7 +95,8 @@ const tables = ref<Api.Metadata.MetaTableListItem[]>([]);
 
 const objectTypeOptions = [
   { label: '物理表 (TABLE)', value: 'TABLE' },
-  { label: '视图 (VIEW)', value: 'VIEW' }
+  { label: '视图 (VIEW)', value: 'VIEW' },
+  { label: '物化视图 (MATERIALIZED_VIEW)', value: 'MATERIALIZED_VIEW' }
 ];
 
 const sortOptions = [
@@ -228,8 +272,29 @@ const schemaColumns = computed<DataTableColumns<Api.Metadata.MetaSchemaItem>>(()
   {
     key: 'dbName',
     title: '所属库',
-    width: 130,
+    width: 120,
     render: row => <span class="text-12px text-slate-500 font-mono">{row.dbName}</span>
+  },
+  {
+    key: 'orgLayerCode',
+    title: '公安六库层级',
+    width: 172,
+    render: row =>
+      canEditOrgLayer.value ? (
+        <NSelect
+          size="tiny"
+          clearable
+          value={row.orgLayerCode || null}
+          loading={savingSchemaLayerId.value === String(row.schemaId)}
+          options={orgLayerOptions.value}
+          placeholder="跟随自动推断"
+          onUpdateValue={(val: string | null) => handleSchemaLayerChange(row, val)}
+        />
+      ) : row.orgLayerCode ? (
+        <DictTag size="small" value={row.orgLayerCode} dictCode="gov_org_layer" />
+      ) : (
+        <span class="text-12px text-slate-400">自动推断</span>
+      )
   },
   {
     key: 'displayComment',
@@ -294,7 +359,9 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
     fixed: 'left',
     render: row => (
       <div class="min-w-0 flex items-start gap-8px">
-        {row.objectType === 'VIEW' ? (
+        {row.objectType === 'MATERIALIZED_VIEW' ? (
+          <IconCarbonView class="mt-2px shrink-0 text-15px text-cyan-600 dark:text-cyan-400" />
+        ) : row.objectType === 'VIEW' ? (
           <IconCarbonView class="mt-2px shrink-0 text-15px text-purple-500" />
         ) : (
           <IconCarbonTableSplit class="mt-2px shrink-0 text-15px text-emerald-600 dark:text-emerald-400" />
@@ -310,6 +377,11 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
             {row.objectType === 'VIEW' && (
               <NTag size="tiny" bordered={false} type="info">
                 VIEW
+              </NTag>
+            )}
+            {row.objectType === 'MATERIALIZED_VIEW' && (
+              <NTag size="tiny" bordered={false} type="warning">
+                MV · 物化视图
               </NTag>
             )}
             {(row.sourceCommentChanged === '1' || row.hasColCommentChanged) && (

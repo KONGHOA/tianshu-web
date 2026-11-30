@@ -25,6 +25,7 @@ interface Props {
   fqn?: string;
   objectType?: string;
   dsId?: CommonType.IdType | null;
+  dsType?: string;
   dbName?: string;
   schemaName?: string;
   height?: string;
@@ -36,6 +37,7 @@ const props = withDefaults(defineProps<Props>(), {
   fqn: '',
   objectType: 'TABLE',
   dsId: null,
+  dsType: '',
   dbName: '',
   schemaName: '',
   height: '620px',
@@ -138,6 +140,7 @@ const selectedEdgeFromNode = computed(() =>
 const selectedEdgeToNode = computed(() =>
   selectedEdge.value ? nodeMap.value.get(selectedEdge.value.toNodeId) || null : null
 );
+const hasOfflineNodes = computed(() => (graphData.value?.nodes || []).some(n => n.entityStatus === 'OFFLINE'));
 
 function buildColumnHighlight(startKey: string) {
   if (!startKey || !graphData.value) {
@@ -347,13 +350,16 @@ function rebuildFlowElements(shouldFitView = true) {
 
   const builtEdges: Edge[] = [];
   for (const e of g.edges) {
+    const fromNodeObj = nodeMap.value.get(e.fromNodeId);
+    const toNodeObj = nodeMap.value.get(e.toNodeId);
+    const isOfflineEdge = fromNodeObj?.entityStatus === 'OFFLINE' || toNodeObj?.entityStatus === 'OFFLINE';
     const isRisk = showSecurity.value && Boolean(e.securityRisks && e.securityRisks.length > 0);
     const colItems = e.columnsLineage || [];
     const tableLabelParts: string[] = [];
     if (e.pipelineName) {
       tableLabelParts.push(e.pipelineName.length > 16 ? `${e.pipelineName.slice(0, 16)}…` : e.pipelineName);
     } else if (e.sourceType === 'VIEW_DDL') {
-      tableLabelParts.push('视图DDL');
+      tableLabelParts.push(e.pipelineType === 'MATERIALIZED_VIEW' ? '物化视图DDL' : '视图DDL');
     } else if (e.sourceType === 'MANUAL') {
       tableLabelParts.push('手工');
     } else if (e.sourceType === 'SQL_PARSE' || e.sourceType === 'DS_SQL_AST') {
@@ -362,11 +368,14 @@ function rebuildFlowElements(shouldFitView = true) {
     if (colItems.length > 0) {
       tableLabelParts.push(`${colItems.length}列`);
     }
+    if (isOfflineEdge) {
+      tableLabelParts.push('悬空引用');
+    }
     if (isRisk) {
       tableLabelParts.push('231风险');
     }
 
-    const baseStroke = isRisk ? '#f43f5e' : '#0e42d2';
+    const baseStroke = isRisk ? '#f43f5e' : isOfflineEdge ? '#f59e0b' : '#0e42d2';
     const muteTableEdge = showColumns.value && colItems.length > 0;
 
     builtEdges.push({
@@ -380,11 +389,11 @@ function rebuildFlowElements(shouldFitView = true) {
       label: tableLabelParts.join(' · '),
       labelStyle: {
         fontSize: '10px',
-        fontWeight: isRisk ? 700 : 500,
-        fill: isRisk ? '#e11d48' : '#475569'
+        fontWeight: isRisk || isOfflineEdge ? 700 : 500,
+        fill: isRisk ? '#e11d48' : isOfflineEdge ? '#b45309' : '#475569'
       },
       labelBgStyle: {
-        fill: isRisk ? '#fff1f2' : '#f8fafc',
+        fill: isRisk ? '#fff1f2' : isOfflineEdge ? '#fffbeb' : '#f8fafc',
         fillOpacity: 0.92
       },
       labelBgPadding: [6, 3],
@@ -398,7 +407,7 @@ function rebuildFlowElements(shouldFitView = true) {
       style: {
         stroke: muteTableEdge ? '#cbd5e1' : baseStroke,
         strokeWidth: muteTableEdge ? 1.15 : isRisk ? 2.2 : 1.75,
-        strokeDasharray: isRisk || muteTableEdge ? '5 4' : undefined,
+        strokeDasharray: isRisk || isOfflineEdge || muteTableEdge ? '5 4' : undefined,
         opacity: hasColFilter ? 0.25 : muteTableEdge ? 0.6 : 0.92
       },
       data: { rawEdge: e }
@@ -633,7 +642,14 @@ defineExpose({ reload: loadGraph });
         </NButton>
 
         <NButton
-          v-if="canParse && (objectType === 'VIEW' || rootNode?.entityType === 'VIEW') && activeTarget.tableId"
+          v-if="
+            canParse &&
+            (objectType === 'VIEW' ||
+              objectType === 'MATERIALIZED_VIEW' ||
+              rootNode?.entityType === 'VIEW' ||
+              rootNode?.objectType === 'MATERIALIZED_VIEW') &&
+            activeTarget.tableId
+          "
           size="tiny"
           type="info"
           secondary
@@ -731,6 +747,10 @@ defineExpose({ reload: loadGraph });
           <i class="h-8px w-8px inline-block rd-full bg-rose-500" />
           231风险
         </span>
+        <span v-if="hasOfflineNodes" class="inline-flex items-center gap-4px text-rose-600 font-600 dark:text-rose-400">
+          <i class="h-8px w-8px inline-block rd-full border border-rose-500 border-dashed bg-rose-100" />
+          上游已下线
+        </span>
       </div>
 
       <!-- 孤表无血缘友好引导浮层 -->
@@ -762,6 +782,7 @@ defineExpose({ reload: loadGraph });
     <LineageSqlParseModal
       v-model:show="sqlModalShow"
       :default-ds-id="dsId || rootNode?.dsId"
+      :default-ds-type="dsType || rootNode?.dsType"
       :default-db-name="dbName || rootNode?.dbName"
       :default-schema-name="schemaName || rootNode?.schemaName"
       @committed="loadGraph"

@@ -31,6 +31,7 @@ const graphDrawerShow = ref(false);
 const drawerTable = ref<{
   tableId: CommonType.IdType;
   dsId?: CommonType.IdType | null;
+  dsType?: string;
   tableName?: string;
   objectType?: string;
 } | null>(null);
@@ -65,6 +66,7 @@ function handleInspectCatalogRow(row: Api.Governance.LineageCatalogRow) {
   drawerTable.value = {
     tableId: row.tableId,
     dsId: row.dsId,
+    dsType: row.dsType,
     tableName: row.tableName,
     objectType: row.objectType
   };
@@ -283,6 +285,7 @@ onMounted(() => {
           v-if="drawerTable"
           :table-id="drawerTable.tableId"
           :ds-id="drawerTable.dsId"
+          :ds-type="drawerTable.dsType"
           :object-type="drawerTable.objectType"
           height="calc(100vh - 150px)"
           @drill-table="handleDrillFromDrawer"

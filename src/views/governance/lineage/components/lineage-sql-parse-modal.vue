@@ -10,6 +10,7 @@ defineOptions({ name: 'LineageSqlParseModal' });
 interface Props {
   show: boolean;
   defaultDsId?: CommonType.IdType | null;
+  defaultDsType?: string;
   defaultDbName?: string;
   defaultSchemaName?: string;
 }
@@ -52,6 +53,8 @@ SELECT
 FROM tmp_person_clean;`;
 
 const dsOptions = ref<SelectOption[]>([]);
+const dsTypeById = ref<Map<string, string>>(new Map());
+const userPickedDialect = ref(false);
 const parsing = ref(false);
 const committing = ref(false);
 const preview = ref<Api.Governance.LineageSqlPreview | null>(null);
@@ -65,13 +68,64 @@ const form = reactive({
   sqlScript: ''
 });
 
+function resolveDialectFromDsType(rawType?: string): string {
+  const normalized = (rawType || '').trim().toLowerCase();
+  if (!normalized) return 'postgresql';
+  if (['doris', 'mysql', 'starrocks', 'mariadb', 'tidb', 'oceanbase'].some(k => normalized.includes(k))) {
+    return 'mysql';
+  }
+  if (normalized.includes('oracle')) {
+    return 'oracle';
+  }
+  if (normalized === 'dm' || normalized === 'dm8' || normalized.includes('dameng')) {
+    return 'dm';
+  }
+  if (normalized.includes('hive') || normalized.includes('spark')) {
+    return 'hive';
+  }
+  return 'postgresql';
+}
+
+function syncDialectByContext() {
+  if (userPickedDialect.value) return;
+  const byId = form.dsId ? dsTypeById.value.get(String(form.dsId)) : '';
+  const effectiveType = byId || props.defaultDsType || '';
+  form.dialect = resolveDialectFromDsType(effectiveType);
+}
+
+function handleDsChange(val: CommonType.IdType | null) {
+  form.dsId = val;
+  if (!userPickedDialect.value && val) {
+    const mappedType = dsTypeById.value.get(String(val));
+    if (mappedType) {
+      form.dialect = resolveDialectFromDsType(mappedType);
+    }
+  }
+}
+
+function handleDialectManualChange(val: string) {
+  form.dialect = val;
+  userPickedDialect.value = true;
+}
+
 async function loadDatasources() {
   const { data, error } = await fetchTreeDatasources();
   if (!error && data) {
-    dsOptions.value = data.map(d => ({
-      label: d.subLabel ? `${d.label} (${d.subLabel})` : d.label,
-      value: d.id
-    }));
+    const typeMap = new Map<string, string>();
+    dsOptions.value = data.map(d => {
+      const dsType = d.dsType || d.subLabel || '';
+      if (dsType) {
+        typeMap.set(String(d.id), dsType);
+      }
+      return {
+        label: d.subLabel ? `${d.label} (${d.subLabel})` : d.label,
+        value: d.id
+      };
+    });
+    dsTypeById.value = typeMap;
+    if (props.show) {
+      syncDialectByContext();
+    }
   }
 }
 
@@ -79,10 +133,12 @@ watch(
   () => props.show,
   opened => {
     if (!opened) return;
+    userPickedDialect.value = false;
     form.dsId = props.defaultDsId || null;
     form.defaultDbName = props.defaultDbName || '';
     form.defaultSchemaName = props.defaultSchemaName || '';
     preview.value = null;
+    syncDialectByContext();
   }
 );
 
@@ -150,17 +206,23 @@ async function runParse(commitToGraph: boolean) {
       <div class="grid grid-cols-4 gap-10px">
         <div>
           <div class="mb-4px text-11.5px text-slate-500">SQL 方言</div>
-          <NSelect v-model:value="form.dialect" size="small" :options="dialectOptions" />
+          <NSelect
+            :value="form.dialect"
+            size="small"
+            :options="dialectOptions"
+            @update:value="handleDialectManualChange"
+          />
         </div>
         <div>
           <div class="mb-4px text-11.5px text-slate-500">默认归属数据源（用于自动匹配元数据表）</div>
           <NSelect
-            v-model:value="form.dsId"
+            :value="form.dsId"
             size="small"
             clearable
             filterable
             :options="dsOptions"
             placeholder="不限定则按全局表名反查"
+            @update:value="handleDsChange"
           />
         </div>
         <div>

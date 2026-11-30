@@ -57,6 +57,8 @@ declare namespace Api {
     interface LineageNode {
       nodeId: string;
       entityType: LineageEntityType | string;
+      objectType?: string;
+      entityStatus?: 'ACTIVE' | 'OFFLINE' | 'EXTERNAL' | string;
       entityId?: CommonType.IdType | null;
       fqn: string;
       name: string;
@@ -240,6 +242,7 @@ declare namespace Api {
       dsName?: string;
       dsType?: string;
       dbName?: string;
+      schemaId?: CommonType.IdType;
       schemaName?: string;
       tableName: string;
       displayName?: string;
@@ -247,6 +250,8 @@ declare namespace Api {
       fqn: string;
       orgLayerCode?: string;
       orgLayerLabel?: string;
+      orgLayerSource?: 'TABLE' | 'SCHEMA' | 'AUTO' | string;
+      schemaOrgLayerCode?: string;
       recordSensitivityLevel?: string;
       acquireModeCode?: string;
       appName?: string;

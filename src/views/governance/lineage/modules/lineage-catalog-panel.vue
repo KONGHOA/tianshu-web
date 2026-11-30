@@ -45,13 +45,14 @@ const orgLayerOptions = computed<SelectOption[]>(() =>
   orgLayerDictOptions.value.length > 0
     ? orgLayerDictOptions.value
     : [
-        { label: '01 原始库', value: '01' },
-        { label: '02 资源库', value: '02' },
-        { label: '03 主题库', value: '03' },
-        { label: '04 知识库', value: '04' },
-        { label: '05 业务库', value: '05' },
-        { label: '06 专题库', value: '06' },
-        { label: '07 应用服务', value: '07' }
+        { label: '00 来源业务系统', value: 'SOURCE' },
+        { label: '00 贴源 ODS', value: 'ODS' },
+        { label: '01 原始库 (GA 240)', value: 'ORIGINAL_240' },
+        { label: '02 资源库 (GA 241)', value: 'RESOURCE_241' },
+        { label: '03 主题库 (GA 242)', value: 'TOPIC_242' },
+        { label: '04 知识库', value: 'KNOWLEDGE_04' },
+        { label: '05 业务/专题库', value: 'BUSINESS_05' },
+        { label: '06 索引库 (GA 243)', value: 'INDEX_243' }
       ]
 );
 
@@ -109,10 +110,15 @@ function applyExternalFilter(filter: { orgLayerCode?: string; dsId?: string; key
   loadCatalog();
 }
 
-async function handleQuickLayerUpdate(row: Api.Governance.LineageCatalogRow, val: string) {
-  const { error } = await fetchUpdateTableOrgLayer(row.tableId, val);
+async function handleQuickLayerUpdate(row: Api.Governance.LineageCatalogRow, val: string | null) {
+  const nextCode = val || '';
+  const { error } = await fetchUpdateTableOrgLayer(row.tableId, nextCode);
   if (!error) {
-    window.$message?.success(`已更新「${row.tableName}」的公安库层`);
+    window.$message?.success(
+      nextCode
+        ? `已设置「${row.tableName}」表级库层覆写`
+        : `已清除「${row.tableName}」表级覆写，恢复继承 Schema / 自动推断`
+    );
     loadCatalog();
     emit('updated');
   }
@@ -138,9 +144,11 @@ const columns = computed<DataTableColumns<Api.Governance.LineageCatalogRow>>(() 
             },
             { default: () => row.tableName }
           ),
-          row.objectType === 'VIEW'
-            ? h(NTag, { size: 'tiny', bordered: false, type: 'info' }, { default: () => 'VIEW' })
-            : null
+          row.objectType === 'MATERIALIZED_VIEW'
+            ? h(NTag, { size: 'tiny', bordered: false, type: 'warning' }, { default: () => 'MV' })
+            : row.objectType === 'VIEW'
+              ? h(NTag, { size: 'tiny', bordered: false, type: 'info' }, { default: () => 'VIEW' })
+              : null
         ]),
         row.displayName && row.displayName !== row.tableName
           ? h('span', { class: 'text-11px text-slate-400 truncate' }, row.displayName)
@@ -165,19 +173,32 @@ const columns = computed<DataTableColumns<Api.Governance.LineageCatalogRow>>(() 
   {
     title: '公安六库层级',
     key: 'orgLayerCode',
-    width: 146,
-    render: row =>
-      canEdit.value
-        ? h(NSelect, {
-            size: 'tiny',
-            value: row.orgLayerCode || null,
-            options: orgLayerOptions.value,
-            placeholder: '待标注',
-            onUpdateValue: (val: string) => handleQuickLayerUpdate(row, val)
-          })
-        : row.orgLayerLabel
-          ? h(NTag, { size: 'tiny', bordered: false, type: 'info' }, { default: () => row.orgLayerLabel })
-          : h('span', { class: 'text-slate-400 text-12px' }, '未标注')
+    width: 176,
+    render: row => {
+      const sourceText =
+        row.orgLayerSource === 'TABLE' ? '表级覆写' : row.orgLayerSource === 'SCHEMA' ? '继承 Schema' : '自动推断';
+      const sourceClass =
+        row.orgLayerSource === 'TABLE'
+          ? 'text-primary'
+          : row.orgLayerSource === 'SCHEMA'
+            ? 'text-sky-600 dark:text-sky-400'
+            : 'text-slate-400';
+      return h('div', { class: 'flex flex-col gap-2px' }, [
+        canEdit.value
+          ? h(NSelect, {
+              size: 'tiny',
+              clearable: row.orgLayerSource === 'TABLE',
+              value: row.orgLayerCode || null,
+              options: orgLayerOptions.value,
+              placeholder: '待标注',
+              onUpdateValue: (val: string | null) => handleQuickLayerUpdate(row, val)
+            })
+          : row.orgLayerLabel
+            ? h(NTag, { size: 'tiny', bordered: false, type: 'info' }, { default: () => row.orgLayerLabel })
+            : h('span', { class: 'text-slate-400 text-12px' }, '未标注'),
+        h('span', { class: `text-10px ${sourceClass}` }, sourceText)
+      ]);
+    }
   },
   {
     title: '血缘度 (上游 / 下游 / 列)',
