@@ -321,8 +321,15 @@ const local: App.I18n.Schema = {
     metadata_explorer: 'Metadata Explorer',
     metadata_application: 'Source Applications',
     metadata_classification: 'Entity Classification',
+    standard: 'Data Standards',
+    standard_overview: 'Overview & References',
+    standard_assets: 'Core Standards',
+    standard_modeling: 'Modeling & Rules',
+    standard_compliance: 'Compliance & Transcode',
+    standard_approval: 'Approval & Archive',
     governance: 'Data Governance',
-    governance_lineage: 'Data Lineage'
+    governance_lineage: 'Data Lineage',
+    governance_standard: 'Data Standards'
   },
   menu: {
     system_tenant: 'Tenant Management',

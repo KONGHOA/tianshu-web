@@ -30,6 +30,7 @@ declare module "@elegant-router/types" {
     "demo_tree": "/demo/tree";
     "governance": "/governance";
     "governance_lineage": "/governance/lineage";
+    "governance_standard": "/governance/standard";
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
     "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?";
@@ -44,6 +45,12 @@ declare module "@elegant-router/types" {
     "monitor_online": "/monitor/online";
     "monitor_operlog": "/monitor/operlog";
     "social-callback": "/social-callback";
+    "standard": "/standard";
+    "standard_approval": "/standard/approval";
+    "standard_assets": "/standard/assets";
+    "standard_compliance": "/standard/compliance";
+    "standard_modeling": "/standard/modeling";
+    "standard_overview": "/standard/overview";
     "system": "/system";
     "system_client": "/system/client";
     "system_config": "/system/config";
@@ -121,6 +128,7 @@ declare module "@elegant-router/types" {
     | "metadata"
     | "monitor"
     | "social-callback"
+    | "standard"
     | "system"
     | "tool"
     | "user-center"
@@ -153,6 +161,7 @@ declare module "@elegant-router/types" {
     | "demo_demo"
     | "demo_tree"
     | "governance_lineage"
+    | "governance_standard"
     | "home"
     | "metadata_application"
     | "metadata_classification"
@@ -162,6 +171,11 @@ declare module "@elegant-router/types" {
     | "monitor_logininfor"
     | "monitor_online"
     | "monitor_operlog"
+    | "standard_approval"
+    | "standard_assets"
+    | "standard_compliance"
+    | "standard_modeling"
+    | "standard_overview"
     | "system_client"
     | "system_config"
     | "system_dept"

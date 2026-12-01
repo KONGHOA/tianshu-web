@@ -1,7 +1,9 @@
 <script setup lang="tsx">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
+import { fetchStdTableColumnCompliance } from '@/service/api/governance';
 import {
   fetchAckColumnSourceComment,
   fetchResetColumnComment,
@@ -26,6 +28,7 @@ const emit = defineEmits<{
   (e: 'updated'): void;
 }>();
 
+const router = useRouter();
 const { hasAuth } = useAuth();
 
 type ColumnFilterMode = 'ALL' | 'MODIFIED' | 'EMPTY' | 'DRIFT';
@@ -35,6 +38,57 @@ const filterMode = ref<ColumnFilterMode>('ALL');
 const savingColId = ref<string | null>(null);
 const savingMeaningColId = ref<string | null>(null);
 const importModalVisible = ref(false);
+const complianceMap = ref<Record<string, Api.GovernanceStandard.StdColumnComplianceVo>>({});
+
+const SENSITIVITY_LABELS: Record<string, string> = {
+  '01': '01 非敏感',
+  '02': '02 身份敏感',
+  '03': '03 地址敏感',
+  '04': '04 群组内容',
+  '05': '05 行为轨迹',
+  '06': '06 精准轨迹',
+  '07': '07 生物识别',
+  '08': '08 极高隐私'
+};
+
+async function loadStdCompliance() {
+  const tableId = props.tableDetail?.tableId;
+  if (!tableId) {
+    complianceMap.value = {};
+    return;
+  }
+  try {
+    const res = await fetchStdTableColumnCompliance(tableId);
+    if (!res.error && res.data) {
+      const next: Record<string, Api.GovernanceStandard.StdColumnComplianceVo> = {};
+      for (const item of res.data) {
+        next[String(item.columnId)] = item;
+      }
+      complianceMap.value = next;
+    }
+  } catch {
+    complianceMap.value = {};
+  }
+}
+
+watch(
+  () => props.tableDetail.tableId,
+  () => {
+    loadStdCompliance();
+  }
+);
+
+onMounted(loadStdCompliance);
+
+function openStandardCompliance(tab: 'compliance' | 'quarantine' = 'compliance') {
+  router.push({
+    path: '/standard/compliance',
+    query: {
+      tab,
+      tableId: String(props.tableDetail.tableId)
+    }
+  });
+}
 
 const allColumns = computed(() => props.tableDetail.columns || []);
 
@@ -43,6 +97,16 @@ const emptyCommentCount = computed(() => allColumns.value.filter(c => !(c.displa
 const commentedCount = computed(() => allColumns.value.length - emptyCommentCount.value);
 const meaningCount = computed(() => allColumns.value.filter(c => Boolean((c.businessMeaning || '').trim())).length);
 const driftCount = computed(() => allColumns.value.filter(c => c.sourceCommentChanged === '1').length);
+const stdConfirmedCount = computed(
+  () =>
+    allColumns.value.filter(c => {
+      const comp = complianceMap.value[String(c.columnId)];
+      return comp?.confirmStatus === 'CONFIRMED' || Boolean(c.stdDeCode);
+    }).length
+);
+const totalOpenDirtyCount = computed(() =>
+  Object.values(complianceMap.value).reduce((sum, item) => sum + (item.openDirtyCount || 0), 0)
+);
 
 const filteredColumns = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
@@ -207,7 +271,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
   {
     key: 'businessMeaning',
     title: '业务含义',
-    minWidth: 250,
+    minWidth: 220,
     render: row => (
       <BusinessMeaningCell
         value={row.businessMeaning || ''}
@@ -217,6 +281,77 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
         onSave={(val: string) => handleSaveColumnMeaning(row, val)}
       />
     )
+  },
+  {
+    key: 'stdCompliance',
+    title: '标准贯标 / 231安全 / 232红点',
+    minWidth: 240,
+    render: row => {
+      const comp = complianceMap.value[String(row.columnId)];
+      const deCode = comp?.deInternalId || row.stdDeCode || '';
+      const dqCode = comp?.dqInternalId || row.stdDqCode || '';
+      const sjxbh = comp?.sjxbh || row.sjxbh || '';
+      const sensCode = comp?.sensitivityCategoryCode || row.sensitivityCategoryCode || '';
+      const dirtyCount = comp?.openDirtyCount || 0;
+      const isSuggested = comp?.confirmStatus === 'SUGGESTED';
+      return (
+        <div class="flex flex-wrap items-center gap-4px">
+          {deCode ? (
+            <NTooltip trigger="hover">
+              {{
+                trigger: () => (
+                  <span class="inline-flex cursor-pointer" onClick={() => openStandardCompliance('compliance')}>
+                    <NTag size="tiny" bordered={false} type={isSuggested ? 'warning' : 'primary'}>
+                      {isSuggested ? `待审:${deCode}` : deCode}
+                      {comp?.deCnName ? ` ${comp.deCnName}` : ''}
+                    </NTag>
+                  </span>
+                ),
+                default: () => (
+                  <div class="text-12px">
+                    <div>
+                      数据元：{deCode} {comp?.deCnName || ''}
+                    </div>
+                    {dqCode && (
+                      <div>
+                        限定词：{dqCode} {comp?.dqCnName || ''}
+                      </div>
+                    )}
+                    {comp?.codeSetCode && <div>代码集：{comp.codeSetCode}</div>}
+                    {sjxbh && <div>SJXBH：{sjxbh}</div>}
+                    {comp?.matchReason && <div>来源：{comp.matchReason}</div>}
+                  </div>
+                )
+              }}
+            </NTooltip>
+          ) : (
+            <span
+              class="cursor-pointer text-11px text-slate-400 hover:text-primary"
+              onClick={() => openStandardCompliance('compliance')}
+            >
+              未贯标
+            </span>
+          )}
+          {comp?.codeSetCode && (
+            <NTag size="tiny" bordered={false} type="success">
+              {comp.codeSetCode}
+            </NTag>
+          )}
+          {sensCode && (
+            <NTag size="tiny" bordered={false} type={sensCode === '01' ? 'default' : 'error'}>
+              {SENSITIVITY_LABELS[sensCode] || `231:${sensCode}`}
+            </NTag>
+          )}
+          {dirtyCount > 0 && (
+            <span class="inline-flex cursor-pointer" onClick={() => openStandardCompliance('quarantine')}>
+              <NTag size="tiny" round type="error">
+                232脏码 {dirtyCount}
+              </NTag>
+            </span>
+          )}
+        </div>
+      );
+    }
   }
 ]);
 </script>
@@ -236,6 +371,22 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
           class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-500 tabular-nums dark:bg-white/8 dark:text-slate-400"
         >
           业务含义 {{ meaningCount }}/{{ allColumns.length }}
+        </span>
+        <span
+          class="inline-flex cursor-pointer items-center rd-full bg-primary/10 px-8px py-2px text-11px text-primary font-500 tabular-nums hover:bg-primary/15"
+          title="点击前往数据标准中心执行一键贯标与231安全派生"
+          @click="openStandardCompliance('compliance')"
+        >
+          标准贯标 {{ stdConfirmedCount }}/{{ allColumns.length }}
+        </span>
+        <span
+          v-if="totalOpenDirtyCount > 0"
+          class="inline-flex cursor-pointer items-center gap-4px rd-full bg-rose-500/12 px-8px py-2px text-11px text-rose-600 font-600 tabular-nums"
+          title="存在待处置的 GA/DSJ 232 脏码隔离或原值暂留项，点击前往处置"
+          @click="openStandardCompliance('quarantine')"
+        >
+          <span class="h-6px w-6px rd-full bg-rose-500" />
+          232 脏码 {{ totalOpenDirtyCount }}
         </span>
         <span
           v-if="modifiedCount > 0"
@@ -266,6 +417,9 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
             <icon-carbon-search class="text-13px text-slate-400" />
           </template>
         </NInput>
+        <NButton size="small" type="info" ghost class="shrink-0" @click="openStandardCompliance('compliance')">
+          智能贯标
+        </NButton>
         <NButton v-if="canEdit" size="small" type="primary" ghost class="shrink-0" @click="importModalVisible = true">
           <template #icon>
             <icon-carbon-upload class="text-14px" />
@@ -284,7 +438,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
         :columns="columns"
         :data="filteredColumns"
         :row-key="r => r.columnId"
-        :scroll-x="1160"
+        :scroll-x="1400"
         :max-height="560"
       />
     </div>

@@ -50,14 +50,11 @@ export function showErrorMsg(state: RequestInstanceState, message: string) {
   if (!isExist) {
     state.errMsgStack.push(message);
 
-    window.$message?.error(message, {
-      onLeave: () => {
-        state.errMsgStack = state.errMsgStack.filter(msg => msg !== message);
+    // 仅对 800ms 内的并发同源报错去重，避免用户主动二次点击时被 5 秒长去重窗静默吞错
+    setTimeout(() => {
+      state.errMsgStack = state.errMsgStack.filter(msg => msg !== message);
+    }, 800);
 
-        setTimeout(() => {
-          state.errMsgStack = [];
-        }, 5000);
-      }
-    });
+    window.$message?.error(message);
   }
 }

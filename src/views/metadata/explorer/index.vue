@@ -620,6 +620,41 @@ async function handleQuickSync(opts: QuickSyncOptions) {
   }
 }
 
+async function handleDirectQuickSync() {
+  if (!activeDsId.value) return;
+  if (viewLevel.value === 'SCHEMA' && ctx.value.schemaName) {
+    await handleQuickSync({
+      dsId: activeDsId.value,
+      dsName: activeDsName.value,
+      syncMode: 'NEW_TABLES_ONLY',
+      collectStats: false,
+      dbName: ctx.value.dbName,
+      schemaName: ctx.value.schemaName,
+      actionDesc: '当前 Schema 仅新增表极速同步'
+    });
+    return;
+  }
+  if (viewLevel.value === 'DATABASE' && ctx.value.dbName) {
+    await handleQuickSync({
+      dsId: activeDsId.value,
+      dsName: activeDsName.value,
+      syncMode: 'NEW_TABLES_ONLY',
+      collectStats: false,
+      dbName: ctx.value.dbName,
+      actionDesc: '当前库仅新增表极速同步'
+    });
+    return;
+  }
+  const isEmptyDs = (findDatasourceNode(activeDsId.value)?.childCount ?? 0) === 0;
+  await handleQuickSync({
+    dsId: activeDsId.value,
+    dsName: activeDsName.value,
+    syncMode: isEmptyDs ? 'FULL' : 'NEW_TABLES_ONLY',
+    collectStats: isEmptyDs,
+    actionDesc: isEmptyDs ? '首次全量同步与日数据量快采' : '仅新增表极速同步'
+  });
+}
+
 async function handleSyncCurrentTable() {
   if (!tableDetail.value) return;
   if (activeDsDisabled.value) {
@@ -1021,32 +1056,100 @@ onActivated(() => {
             数据源已停用，请先前往数据源中心启用后再执行同步
           </NTooltip>
 
-          <NPopover
-            v-else-if="activeDsId && hasAuth('metadata:sync:execute')"
-            v-model:show="syncMenuShow"
-            trigger="click"
-            placement="bottom-end"
-            :width="320"
-            content-class="!p-6px"
-          >
-            <template #trigger>
-              <NButton size="small" type="primary" :loading="syncing">
-                <template #icon>
-                  <icon-carbon-renew class="text-14px" />
-                </template>
-                <span class="inline-flex items-center gap-4px">
-                  <span>立即同步</span>
-                  <icon-carbon-chevron-down class="text-13px opacity-85" />
-                </span>
-              </NButton>
-            </template>
+          <NButtonGroup v-else-if="activeDsId && hasAuth('metadata:sync:execute')" size="small">
+            <NButton size="small" type="primary" :loading="syncing" @click="handleDirectQuickSync">
+              <template #icon>
+                <icon-carbon-renew class="text-14px" />
+              </template>
+              立即同步
+            </NButton>
+            <NPopover
+              v-model:show="syncMenuShow"
+              trigger="click"
+              placement="bottom-end"
+              :width="320"
+              content-class="!p-6px"
+            >
+              <template #trigger>
+                <NButton
+                  size="small"
+                  type="primary"
+                  :disabled="syncing"
+                  aria-label="选择同步策略"
+                  title="选择同步策略（仅新增表 / 全量 / 采集数据量）"
+                  class="!px-6px"
+                >
+                  <icon-carbon-chevron-down class="text-13px opacity-90" />
+                </NButton>
+              </template>
 
-            <div class="flex flex-col gap-2px">
-              <!-- 当前数据库 / Schema 局部作用域快捷项 -->
-              <template v-if="(viewLevel === 'DATABASE' && ctx.dbName) || (viewLevel === 'SCHEMA' && ctx.schemaName)">
-                <div class="px-8px pb-2px pt-4px text-11px text-slate-400 font-600">
-                  {{ viewLevel === 'SCHEMA' ? `当前 Schema（${ctx.schemaName}）` : `当前数据库（${ctx.dbName}）` }}
-                </div>
+              <div class="flex flex-col gap-2px">
+                <!-- 当前数据库 / Schema 局部作用域快捷项 -->
+                <template v-if="(viewLevel === 'DATABASE' && ctx.dbName) || (viewLevel === 'SCHEMA' && ctx.schemaName)">
+                  <div class="px-8px pb-2px pt-4px text-11px text-slate-400 font-600">
+                    {{ viewLevel === 'SCHEMA' ? `当前 Schema（${ctx.schemaName}）` : `当前数据库（${ctx.dbName}）` }}
+                  </div>
+
+                  <button
+                    type="button"
+                    class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
+                    @click="
+                      handleQuickSync({
+                        dsId: activeDsId,
+                        dsName: activeDsName,
+                        syncMode: 'NEW_TABLES_ONLY',
+                        collectStats: false,
+                        dbName: ctx.dbName,
+                        schemaName: viewLevel === 'SCHEMA' ? ctx.schemaName : undefined,
+                        actionDesc: viewLevel === 'SCHEMA' ? '当前 Schema 仅新增表极速同步' : '当前库仅新增表极速同步'
+                      })
+                    "
+                  >
+                    <icon-carbon-flash class="mt-2px shrink-0 text-15px text-emerald-500" />
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-6px">
+                        <span class="text-13px text-slate-800 font-600 dark:text-slate-100">
+                          仅同步当前{{ viewLevel === 'SCHEMA' ? ' Schema ' : '库' }}新增表
+                        </span>
+                        <NTag size="tiny" :bordered="false" type="success">极速</NTag>
+                      </div>
+                      <div class="mt-2px text-11px text-slate-400 leading-snug">
+                        仅扫描本范围新增表，跳过存量老表与统计
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
+                    @click="
+                      handleQuickSync({
+                        dsId: activeDsId,
+                        dsName: activeDsName,
+                        syncMode: 'FULL',
+                        collectStats: false,
+                        dbName: ctx.dbName,
+                        schemaName: viewLevel === 'SCHEMA' ? ctx.schemaName : undefined,
+                        actionDesc: viewLevel === 'SCHEMA' ? '当前 Schema 全量同步' : '当前库全量同步'
+                      })
+                    "
+                  >
+                    <icon-carbon-renew class="mt-2px shrink-0 text-15px text-primary" />
+                    <div class="min-w-0 flex-1">
+                      <div class="text-13px text-slate-800 font-600 dark:text-slate-100">
+                        全量同步当前{{ viewLevel === 'SCHEMA' ? ' Schema' : '库' }}
+                      </div>
+                      <div class="mt-2px text-11px text-slate-400 leading-snug">
+                        对比本范围结构变更与下线，不波及外围库/Schema
+                      </div>
+                    </div>
+                  </button>
+
+                  <div class="my-4px border-t border-slate-100 dark:border-white/8" />
+                </template>
+
+                <!-- 整数据源同步选项 -->
+                <div class="px-8px pb-2px pt-4px text-11px text-slate-400 font-600">整数据源</div>
 
                 <button
                   type="button"
@@ -1057,22 +1160,40 @@ onActivated(() => {
                       dsName: activeDsName,
                       syncMode: 'NEW_TABLES_ONLY',
                       collectStats: false,
-                      dbName: ctx.dbName,
-                      schemaName: viewLevel === 'SCHEMA' ? ctx.schemaName : undefined,
-                      actionDesc: viewLevel === 'SCHEMA' ? '当前 Schema 仅新增表极速同步' : '当前库仅新增表极速同步'
+                      actionDesc: '仅新增表极速同步（跳过存量表与统计）'
                     })
                   "
                 >
                   <icon-carbon-flash class="mt-2px shrink-0 text-15px text-emerald-500" />
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-6px">
-                      <span class="text-13px text-slate-800 font-600 dark:text-slate-100">
-                        仅同步当前{{ viewLevel === 'SCHEMA' ? ' Schema ' : '库' }}新增表
-                      </span>
-                      <NTag size="tiny" :bordered="false" type="success">极速</NTag>
+                      <span class="text-13px text-slate-800 font-600 dark:text-slate-100">仅同步新增表（极速）</span>
+                      <NTag size="tiny" :bordered="false" type="success">推荐</NTag>
                     </div>
                     <div class="mt-2px text-11px text-slate-400 leading-snug">
-                      仅扫描本范围新增表，跳过存量老表与统计
+                      跳过存量老表拉列与统计，适合 Hive / 大库秒级拉新表
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
+                  @click="
+                    handleQuickSync({
+                      dsId: activeDsId,
+                      dsName: activeDsName,
+                      syncMode: 'NEW_TABLES_ONLY',
+                      collectStats: true,
+                      actionDesc: '仅新增表同步与日数据量快采'
+                    })
+                  "
+                >
+                  <icon-carbon-chart-line class="mt-2px shrink-0 text-15px text-blue-500" />
+                  <div class="min-w-0 flex-1">
+                    <div class="text-13px text-slate-800 font-600 dark:text-slate-100">仅同步新增表 + 采集数据量</div>
+                    <div class="mt-2px text-11px text-slate-400 leading-snug">
+                      仅拉取新表结构，同时刷新全库每日行数与容量趋势
                     </div>
                   </div>
                 </button>
@@ -1085,100 +1206,22 @@ onActivated(() => {
                       dsId: activeDsId,
                       dsName: activeDsName,
                       syncMode: 'FULL',
-                      collectStats: false,
-                      dbName: ctx.dbName,
-                      schemaName: viewLevel === 'SCHEMA' ? ctx.schemaName : undefined,
-                      actionDesc: viewLevel === 'SCHEMA' ? '当前 Schema 全量同步' : '当前库全量同步'
+                      collectStats: true,
+                      actionDesc: '全量同步与日数据量快采'
                     })
                   "
                 >
-                  <icon-carbon-renew class="mt-2px shrink-0 text-15px text-primary" />
+                  <icon-carbon-renew class="mt-2px shrink-0 text-15px text-slate-500 dark:text-slate-300" />
                   <div class="min-w-0 flex-1">
-                    <div class="text-13px text-slate-800 font-600 dark:text-slate-100">
-                      全量同步当前{{ viewLevel === 'SCHEMA' ? ' Schema' : '库' }}
-                    </div>
+                    <div class="text-13px text-slate-800 font-600 dark:text-slate-100">全量同步 + 采集数据量</div>
                     <div class="mt-2px text-11px text-slate-400 leading-snug">
-                      对比本范围结构变更与下线，不波及外围库/Schema
+                      全库结构对比、下线检测与日数据量采集（大库耗时较长）
                     </div>
                   </div>
                 </button>
-
-                <div class="my-4px border-t border-slate-100 dark:border-white/8" />
-              </template>
-
-              <!-- 整数据源同步选项 -->
-              <div class="px-8px pb-2px pt-4px text-11px text-slate-400 font-600">整数据源</div>
-
-              <button
-                type="button"
-                class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
-                @click="
-                  handleQuickSync({
-                    dsId: activeDsId,
-                    dsName: activeDsName,
-                    syncMode: 'NEW_TABLES_ONLY',
-                    collectStats: false,
-                    actionDesc: '仅新增表极速同步（跳过存量表与统计）'
-                  })
-                "
-              >
-                <icon-carbon-flash class="mt-2px shrink-0 text-15px text-emerald-500" />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-6px">
-                    <span class="text-13px text-slate-800 font-600 dark:text-slate-100">仅同步新增表（极速）</span>
-                    <NTag size="tiny" :bordered="false" type="success">推荐</NTag>
-                  </div>
-                  <div class="mt-2px text-11px text-slate-400 leading-snug">
-                    跳过存量老表拉列与统计，适合 Hive / 大库秒级拉新表
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
-                @click="
-                  handleQuickSync({
-                    dsId: activeDsId,
-                    dsName: activeDsName,
-                    syncMode: 'NEW_TABLES_ONLY',
-                    collectStats: true,
-                    actionDesc: '仅新增表同步与日数据量快采'
-                  })
-                "
-              >
-                <icon-carbon-chart-line class="mt-2px shrink-0 text-15px text-blue-500" />
-                <div class="min-w-0 flex-1">
-                  <div class="text-13px text-slate-800 font-600 dark:text-slate-100">仅同步新增表 + 采集数据量</div>
-                  <div class="mt-2px text-11px text-slate-400 leading-snug">
-                    仅拉取新表结构，同时刷新全库每日行数与容量趋势
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
-                @click="
-                  handleQuickSync({
-                    dsId: activeDsId,
-                    dsName: activeDsName,
-                    syncMode: 'FULL',
-                    collectStats: true,
-                    actionDesc: '全量同步与日数据量快采'
-                  })
-                "
-              >
-                <icon-carbon-renew class="mt-2px shrink-0 text-15px text-slate-500 dark:text-slate-300" />
-                <div class="min-w-0 flex-1">
-                  <div class="text-13px text-slate-800 font-600 dark:text-slate-100">全量同步 + 采集数据量</div>
-                  <div class="mt-2px text-11px text-slate-400 leading-snug">
-                    全库结构对比、下线检测与日数据量采集（大库耗时较长）
-                  </div>
-                </div>
-              </button>
-            </div>
-          </NPopover>
+              </div>
+            </NPopover>
+          </NButtonGroup>
         </div>
       </div>
     </NCard>

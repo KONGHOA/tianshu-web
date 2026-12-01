@@ -96,6 +96,15 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'governance_lineage',
           i18nKey: 'route.governance_lineage'
         }
+      },
+      {
+        name: 'governance_standard',
+        path: '/governance/standard',
+        component: 'view.governance_standard',
+        meta: {
+          title: 'governance_standard',
+          i18nKey: 'route.governance_standard'
+        }
       }
     ]
   },
@@ -239,6 +248,62 @@ export const generatedRoutes: GeneratedRoute[] = [
       constant: true,
       hideInMenu: true
     }
+  },
+  {
+    name: 'standard',
+    path: '/standard',
+    component: 'layout.base',
+    meta: {
+      title: 'standard',
+      i18nKey: 'route.standard'
+    },
+    children: [
+      {
+        name: 'standard_approval',
+        path: '/standard/approval',
+        component: 'view.standard_approval',
+        meta: {
+          title: 'standard_approval',
+          i18nKey: 'route.standard_approval'
+        }
+      },
+      {
+        name: 'standard_assets',
+        path: '/standard/assets',
+        component: 'view.standard_assets',
+        meta: {
+          title: 'standard_assets',
+          i18nKey: 'route.standard_assets'
+        }
+      },
+      {
+        name: 'standard_compliance',
+        path: '/standard/compliance',
+        component: 'view.standard_compliance',
+        meta: {
+          title: 'standard_compliance',
+          i18nKey: 'route.standard_compliance'
+        }
+      },
+      {
+        name: 'standard_modeling',
+        path: '/standard/modeling',
+        component: 'view.standard_modeling',
+        meta: {
+          title: 'standard_modeling',
+          i18nKey: 'route.standard_modeling'
+        }
+      },
+      {
+        name: 'standard_overview',
+        path: '/standard/overview',
+        component: 'view.standard_overview',
+        meta: {
+          title: 'standard_overview',
+          i18nKey: 'route.standard_overview'
+        }
+      }
+    ]
   },
   {
     name: 'system',
