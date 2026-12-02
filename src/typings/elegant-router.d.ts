@@ -33,6 +33,12 @@ declare module "@elegant-router/types" {
     "governance_standard": "/governance/standard";
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
+    "integration": "/integration";
+    "integration_canvas": "/integration/canvas";
+    "integration_jobs": "/integration/jobs";
+    "integration_ops": "/integration/ops";
+    "integration_overview": "/integration/overview";
+    "integration_reconcile": "/integration/reconcile";
     "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?";
     "metadata": "/metadata";
     "metadata_application": "/metadata/application";
@@ -124,6 +130,7 @@ declare module "@elegant-router/types" {
     | "governance"
     | "home"
     | "iframe-page"
+    | "integration"
     | "login"
     | "metadata"
     | "monitor"
@@ -163,6 +170,11 @@ declare module "@elegant-router/types" {
     | "governance_lineage"
     | "governance_standard"
     | "home"
+    | "integration_canvas"
+    | "integration_jobs"
+    | "integration_ops"
+    | "integration_overview"
+    | "integration_reconcile"
     | "metadata_application"
     | "metadata_classification"
     | "metadata_datasource"

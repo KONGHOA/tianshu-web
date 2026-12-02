@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { NButton, NPopconfirm, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
@@ -27,6 +28,7 @@ import {
 defineOptions({ name: 'LogicalModelPanel' });
 
 const emit = defineEmits<{ (e: 'changed'): void }>();
+const router = useRouter();
 const { hasAuth } = useAuth();
 const canEditModel = computed(() => hasAuth(['governance:standard:add', 'governance:standard:edit']));
 const canRemoveModel = computed(() => hasAuth('governance:standard:remove'));
@@ -42,6 +44,18 @@ const modelTotal = ref(0);
 const models = ref<Api.GovernanceStandard.StdLogicalModel[]>([]);
 const selectedModelId = ref<CommonType.IdType | null>(null);
 const detail = ref<Api.GovernanceStandard.StdLogicalModelDetail | null>(null);
+
+function launchModelIntegration() {
+  if (!detail.value?.model) return;
+  router.push({
+    path: '/integration/jobs',
+    query: {
+      action: 'create',
+      modelId: String(detail.value.model.modelId),
+      jobName: `${detail.value.model.modelName} 标化落库接入`
+    }
+  });
+}
 
 const deList = ref<Api.GovernanceStandard.StdDataElement[]>([]);
 const dqList = ref<Api.GovernanceStandard.StdQualifier[]>([]);
@@ -617,6 +631,7 @@ defineExpose({ reload, openCreateModel });
               <NButton v-if="canEditModel" size="small" type="primary" secondary @click="openCreateField">
                 + 组装字段
               </NButton>
+              <NButton size="small" type="success" secondary @click="launchModelIntegration">基于模型发起接入</NButton>
               <NButton size="small" type="primary" @click="openCompileDdl">编译四方言 DDL</NButton>
             </NSpace>
           </div>

@@ -329,7 +329,13 @@ const local: App.I18n.Schema = {
     standard_approval: 'Approval & Archive',
     governance: 'Data Governance',
     governance_lineage: 'Data Lineage',
-    governance_standard: 'Data Standards'
+    governance_standard: 'Data Standards',
+    integration: 'Data Integration',
+    integration_overview: 'Overview',
+    integration_jobs: 'Sync Tasks',
+    integration_canvas: 'Sync Studio',
+    integration_reconcile: '213 Reconciliation',
+    integration_ops: 'Ops & Engines'
   },
   menu: {
     system_tenant: 'Tenant Management',

@@ -1006,6 +1006,29 @@ onActivated(() => {
             同步调度
           </NButton>
 
+          <NButton
+            v-if="viewLevel === 'TABLE' && tableDetail"
+            size="small"
+            type="success"
+            secondary
+            @click="
+              router.push({
+                path: '/integration/jobs',
+                query: {
+                  action: 'create',
+                  sourceDsId: String(tableDetail.dsId),
+                  sourceTableId: String(tableDetail.tableId),
+                  sourceTableName: tableDetail.schemaName
+                    ? `${tableDetail.schemaName}.${tableDetail.tableName}`
+                    : tableDetail.tableName,
+                  jobName: `${tableDetail.tableName} 贴源接入`
+                }
+              })
+            "
+          >
+            一键配置贴源接入
+          </NButton>
+
           <NTooltip v-if="viewLevel === 'TABLE' && tableDetail" trigger="hover">
             <template #trigger>
               <NButton

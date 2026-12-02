@@ -325,7 +325,13 @@ const local: App.I18n.Schema = {
     standard_approval: '审签与归档中心',
     governance: '数据治理',
     governance_lineage: '数据血缘',
-    governance_standard: '数据标准中心'
+    governance_standard: '数据标准中心',
+    integration: '数据接入中心',
+    integration_overview: '接入总览',
+    integration_jobs: '同步任务',
+    integration_canvas: '同步任务工作台',
+    integration_reconcile: '213 数据对账',
+    integration_ops: '运维与引擎'
   },
   menu: {
     system_tenant: '租户管理',

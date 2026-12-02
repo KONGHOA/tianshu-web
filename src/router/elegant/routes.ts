@@ -133,6 +133,62 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'integration',
+    path: '/integration',
+    component: 'layout.base',
+    meta: {
+      title: 'integration',
+      i18nKey: 'route.integration'
+    },
+    children: [
+      {
+        name: 'integration_canvas',
+        path: '/integration/canvas',
+        component: 'view.integration_canvas',
+        meta: {
+          title: 'integration_canvas',
+          i18nKey: 'route.integration_canvas'
+        }
+      },
+      {
+        name: 'integration_jobs',
+        path: '/integration/jobs',
+        component: 'view.integration_jobs',
+        meta: {
+          title: 'integration_jobs',
+          i18nKey: 'route.integration_jobs'
+        }
+      },
+      {
+        name: 'integration_ops',
+        path: '/integration/ops',
+        component: 'view.integration_ops',
+        meta: {
+          title: 'integration_ops',
+          i18nKey: 'route.integration_ops'
+        }
+      },
+      {
+        name: 'integration_overview',
+        path: '/integration/overview',
+        component: 'view.integration_overview',
+        meta: {
+          title: 'integration_overview',
+          i18nKey: 'route.integration_overview'
+        }
+      },
+      {
+        name: 'integration_reconcile',
+        path: '/integration/reconcile',
+        component: 'view.integration_reconcile',
+        meta: {
+          title: 'integration_reconcile',
+          i18nKey: 'route.integration_reconcile'
+        }
+      }
+    ]
+  },
+  {
     name: 'login',
     path: '/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?',
     component: 'layout.blank$view.login',
