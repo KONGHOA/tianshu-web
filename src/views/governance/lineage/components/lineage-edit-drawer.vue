@@ -30,11 +30,11 @@ const visible = computed({
 });
 
 const entityTypeOptions: SelectOption[] = [
-  { label: '物理表 (TABLE)', value: 'TABLE' },
-  { label: '数据库视图 (VIEW)', value: 'VIEW' },
-  { label: '234 警务应用 (APPLICATION_234)', value: 'APPLICATION_234' },
-  { label: '250 数据服务接口 (DATA_SERVICE_250)', value: 'DATA_SERVICE_250' },
-  { label: '外部/暂未纳管资产 (EXTERNAL_ASSET)', value: 'EXTERNAL_ASSET' }
+  { label: '物理表', value: 'TABLE' },
+  { label: '数据库视图', value: 'VIEW' },
+  { label: '业务应用系统', value: 'APPLICATION_234' },
+  { label: '数据服务接口', value: 'DATA_SERVICE_250' },
+  { label: '外部/暂未纳管资产', value: 'EXTERNAL_ASSET' }
 ];
 
 const form = reactive({
@@ -259,7 +259,7 @@ async function handleSubmit() {
   try {
     const { error } = await fetchSaveLineageEdge(payload);
     if (!error) {
-      window.$message?.success('手工血缘关系已保存并完成 231 合规校验');
+      window.$message?.success('手工血缘关系已保存并完成安全合规校验');
       visible.value = false;
       emit('saved');
     }
@@ -305,7 +305,7 @@ async function handleSubmit() {
               clearable
               :loading="searchingPeer"
               :options="peerOptions"
-              placeholder="输入表名、视图名或 234 应用名称检索..."
+              placeholder="输入表名、视图名或应用系统名称检索..."
               @search="searchPeers"
             />
           </NFormItem>
@@ -320,7 +320,7 @@ async function handleSubmit() {
           </NGrid>
 
           <NGrid :cols="2" :x-gap="12">
-            <NFormItemGi label="转换语义 (GA 240/241/242)">
+            <NFormItemGi label="加工转换语义">
               <NSelect
                 v-model:value="form.transformType"
                 :options="

@@ -247,7 +247,7 @@ const columns: DataTableColumns<Api.Integration.JobInstance> = [
                 size: 'tiny',
                 type: 'warning',
                 quaternary: true,
-                title: '断点存档（Savepoint）暂停',
+                title: '断点存档暂停',
                 onClick: () => handleAction(row, 'pause')
               },
               () => '断点暂停'
@@ -372,13 +372,13 @@ defineExpose({ reload: loadRuns });
                   >{{ logText }}</pre
                 >
               </NTabPane>
-              <NTabPane name="hocon" tab="作业脚本（HOCON）">
+              <NTabPane name="hocon" tab="作业脚本">
                 <div class="mb-6px flex items-center gap-8px text-11.5px text-slate-500 dark:text-slate-400">
-                  <IntTermHelp term="hocon" label="本次执行作业脚本（HOCON）" />
+                  <IntTermHelp term="hocon" label="本次执行作业脚本" />
                   <IntTermHelp term="config_shade" label="国密 SM4 脱敏" />
                 </div>
                 <pre class="h-215px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11.5px text-emerald-300">{{
-                  selectedInst.renderedHoconMasked || '# 暂无作业脚本（HOCON）快照'
+                  selectedInst.renderedHoconMasked || '# 暂无作业脚本快照'
                 }}</pre>
               </NTabPane>
             </NTabs>

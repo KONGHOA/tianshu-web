@@ -392,7 +392,7 @@ async function handleBatchConfirm() {
     });
     if (!error && data) {
       window.$message?.success(
-        `批量审签完成：落码 ${data.mappedCount} 条（反哺同义词 ${data.synonymLearnedCount} 条），232 脏码隔离 ${data.dirtyIsolatedCount} 条，原值暂留 ${data.keepRawCount} 条`
+        `批量审签完成：落码 ${data.mappedCount} 条（反哺同义词 ${data.synonymLearnedCount} 条），异常码值隔离 ${data.dirtyIsolatedCount} 条，原值暂留 ${data.keepRawCount} 条`
       );
       emit('saved');
       show.value = false;
@@ -418,7 +418,7 @@ async function handleExportCoFill() {
     a.download = `天枢落码业务协填确认单_${sniffResp.value.codeSetCode}_${sourceSystemCode.value || 'ALL'}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
-    window.$message?.success('已导出 FastExcel 业务协填包（内含下拉数据有效性校验与标准参考 Sheet）');
+    window.$message?.success('已导出 Excel 业务协填包（内含下拉数据有效性校验与标准参考 Sheet）');
   }
 }
 
@@ -472,7 +472,7 @@ watch(show, val => {
               <span class="font-semibold text-15px">智能落码嗅探与三桶审签工作台</span>
               <NTag size="tiny" type="info" :bordered="false">零扫库 Top-N</NTag>
               <NTag size="tiny" type="warning" :bordered="false">黑盒防瞎猜护栏</NTag>
-              <NTag size="tiny" :bordered="false">FastExcel 离线协填</NTag>
+              <NTag size="tiny" :bordered="false">Excel 离线协填</NTag>
             </div>
             <div class="hidden items-center gap-6px text-11px md:flex">
               <span
@@ -796,7 +796,7 @@ watch(show, val => {
               <NSpace size="small">
                 <NButton size="tiny" type="success" secondary @click="selectAllHighBucket">一键勾选全部绿桶</NButton>
                 <NButton size="tiny" type="error" secondary @click="markAllLowBucket('DIRTY_ISOLATE')">
-                  红桶全标 232 隔离
+                  红桶全标异常隔离
                 </NButton>
                 <NButton size="tiny" type="warning" secondary @click="markAllLowBucket('KEEP_RAW')">
                   红桶全标原值暂留
@@ -807,7 +807,7 @@ watch(show, val => {
               </NSpace>
               <NSpace size="small">
                 <NButton v-if="canExportCoFill" size="tiny" type="info" secondary @click="handleExportCoFill">
-                  导出 FastExcel 业务协填包
+                  导出 Excel 业务协填包
                 </NButton>
               </NSpace>
             </div>
@@ -881,7 +881,7 @@ watch(show, val => {
                         size="tiny"
                         :options="[
                           { label: '落码映射 (MAP)', value: 'MAP' },
-                          { label: '232 脏码隔离', value: 'DIRTY_ISOLATE' },
+                          { label: '异常码值隔离', value: 'DIRTY_ISOLATE' },
                           { label: '原值暂留观察', value: 'KEEP_RAW' }
                         ]"
                         @update:value="row.checked = true"
@@ -924,9 +924,7 @@ watch(show, val => {
                         </div>
                       </template>
                       <span v-else class="text-11px text-slate-400">
-                        {{
-                          row.editAction === 'KEEP_RAW' ? '主表保留原值并标 RAW_PENDING' : '旁路写入 232 脏码隔离台账'
-                        }}
+                        {{ row.editAction === 'KEEP_RAW' ? '主表保留原值并标原值暂留' : '旁路写入异常码值隔离台账' }}
                       </span>
                     </td>
                     <td class="text-11px text-slate-600 leading-relaxed dark:text-slate-300">
@@ -998,7 +996,7 @@ watch(show, val => {
                   <span class="font-semibold text-13px text-slate-700 dark:text-slate-200">三桶审签与离线协填</span>
                 </div>
                 <p class="text-12px text-slate-500 leading-relaxed dark:text-slate-400">
-                  绿桶高置信一键批量确认，黄桶支持透视脱敏行样本辅助研判，红桶可直入 232 脏码隔离或导出协填包。
+                  绿桶高置信一键批量确认，黄桶支持透视脱敏行样本辅助研判，红桶可直入异常码值隔离或导出协填包。
                 </p>
               </div>
             </div>
@@ -1015,7 +1013,7 @@ watch(show, val => {
               </span>
               <template v-if="checkedStats.total > 0">
                 <NTag size="tiny" type="success" :bordered="false">落码 {{ checkedStats.map }}</NTag>
-                <NTag size="tiny" type="error" :bordered="false">232 隔离 {{ checkedStats.dirty }}</NTag>
+                <NTag size="tiny" type="error" :bordered="false">异常隔离 {{ checkedStats.dirty }}</NTag>
                 <NTag size="tiny" type="warning" :bordered="false">原值暂留 {{ checkedStats.keepRaw }}</NTag>
               </template>
               <span class="text-11px text-slate-400">（确认落码将自动沉淀至跨源同义词知识库）</span>
@@ -1030,7 +1028,7 @@ watch(show, val => {
                 :loading="confirming"
                 @click="handleBatchConfirm"
               >
-                批量确认写入 Crosswalk 与 232 隔离台账
+                批量确认写入转码映射与隔离台账
               </NButton>
             </NSpace>
           </div>
@@ -1046,7 +1044,7 @@ watch(show, val => {
       class="w-860px"
     >
       <NAlert type="info" :bordered="false" class="mb-8px text-12px">
-        已自动依据现网 210/231 识别分类与实时脱敏策略隐藏同行身份证号、手机号、姓名、住址、密码等全部敏感列。
+        已自动依据现网智能分类分级识别与实时脱敏策略隐藏同行身份证号、手机号、姓名、住址、密码等全部敏感列。
       </NAlert>
       <NSpin :show="sampleLoading">
         <div v-if="sampleRows.length > 0" class="overflow-x-auto">

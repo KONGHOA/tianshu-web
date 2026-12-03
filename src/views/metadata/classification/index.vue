@@ -205,7 +205,7 @@ const ruleColumns = computed<DataTableColumns<Api.Metadata.ClassificationRule>>(
   },
   {
     key: 'ga231',
-    title: '推荐 231 分级',
+    title: '推荐安全分级',
     width: 175,
     render: row => (
       <div class="flex flex-wrap items-center gap-4px">
@@ -421,7 +421,7 @@ const reviewColumns = computed<DataTableColumns<Api.Metadata.ClassificationResul
   },
   {
     key: 'suggested231',
-    title: '推荐 231 分级',
+    title: '推荐安全分级',
     width: 185,
     render: row => (
       <div class="flex flex-wrap items-center gap-4px">
@@ -630,7 +630,7 @@ onMounted(() => {
     <NCard size="small" :bordered="false" class="card-wrapper">
       <div class="flex flex-wrap items-center justify-between gap-10px">
         <div>
-          <div class="text-16px font-700">210 公安实体识别与 231 分级规则中心</div>
+          <div class="text-16px font-700">敏感数据识别与分级规则中心</div>
           <div class="mt-2px text-12px text-slate-500 dark:text-slate-400">
             独立于数据探查运行：支持 16 类公安实体预置规则 +
             自定义扩展规则、在线沙箱试算、智能抽样/零扫表识别与动态样例脱敏联动
@@ -739,8 +739,8 @@ onMounted(() => {
         </div>
       </NTabPane>
 
-      <!-- Tab 2: 231 分级建议审核台 -->
-      <NTabPane name="review" tab="231 分级建议审核台">
+      <!-- Tab 2: 安全分级建议审核台 -->
+      <NTabPane name="review" tab="安全分级建议审核台">
         <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px">
           <div class="flex flex-wrap items-center justify-between gap-8px">
             <div class="flex flex-wrap items-center gap-8px">
@@ -792,7 +792,7 @@ onMounted(() => {
                 :loading="reviewing"
                 @click="handleBatchReview(checkedResultKeys, 'ACCEPT')"
               >
-                批量采纳 231 ({{ checkedResultKeys.length }})
+                批量采纳分级建议 ({{ checkedResultKeys.length }})
               </NButton>
               <NButton
                 size="small"

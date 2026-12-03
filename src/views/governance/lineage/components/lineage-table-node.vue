@@ -311,7 +311,7 @@ function acquireModeLabel(code?: string) {
           <template #icon>
             <icon-carbon-warning-alt class="text-11px" />
           </template>
-          231 风险
+          安全风险
         </NTag>
         <span v-if="node.appName" class="max-w-120px truncate text-10px text-slate-400" :title="node.appName">
           {{ node.appName }}

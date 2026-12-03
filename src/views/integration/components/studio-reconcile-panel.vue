@@ -91,7 +91,7 @@ async function handleQuickResend(bill: Api.Integration.ReconcileBill) {
     const { data, error } = await fetchResendIntReconcileBill(bill.billId, reason);
     if (!error) {
       const instId = data?.instanceId ? `（补采实例 #${data.instanceId}）` : '';
-      window.$message?.success(`已触发补采重发${instId}并关联原失败单号 SCSBDH`);
+      window.$message?.success(`已触发补采重发${instId}并关联原失败对账单号`);
       await loadBills();
     }
   } finally {
@@ -110,7 +110,7 @@ async function confirmAction() {
     if (actionMode.value === 'resend') {
       const { error } = await fetchResendIntReconcileBill(actionBill.value.billId, actionReason.value.trim());
       if (!error) {
-        window.$message?.success('已触发补采重发并关联原失败单号 SCSBDH');
+        window.$message?.success('已触发补采重发并关联原失败对账单号');
         actionModalShow.value = false;
         loadBills();
       }
@@ -129,7 +129,7 @@ async function confirmAction() {
 
 const columns: DataTableColumns<Api.Integration.ReconcileBill> = [
   {
-    title: 'GA/DSJ 213 40 位对账单号',
+    title: '对账单号',
     key: 'providerBillNo',
     minWidth: 260,
     render: row =>
@@ -144,7 +144,7 @@ const columns: DataTableColumns<Api.Integration.ReconcileBill> = [
     width: 115,
     render: row =>
       h(NTag, { size: 'tiny', type: row.stage === 'STANDARD' ? 'warning' : 'info' }, () =>
-        row.stage === 'STANDARD' ? '213-② 守恒' : '213-① 贴源'
+        row.stage === 'STANDARD' ? '加工守恒对账' : '贴源接入对账'
       )
   },
   {
@@ -232,7 +232,7 @@ defineExpose({ reload: loadBills });
       v-if="!jobId"
       class="flex flex-1 items-center justify-center rd-12px border border-slate-200/90 bg-white p-32px dark:border-white/10 dark:bg-[#181b22]"
     >
-      <NEmpty description="请先保存当前同步任务后即可在本工作台直接发起 GA/DSJ 213 双段对账" />
+      <NEmpty description="请先保存当前同步任务后即可在本工作台直接发起数据对账" />
     </div>
 
     <div
@@ -241,18 +241,18 @@ defineExpose({ reload: loadBills });
     >
       <div class="flex flex-wrap items-center justify-between gap-8px">
         <div class="flex flex-wrap items-center gap-4px text-12.5px text-slate-600 dark:text-slate-300">
-          <IntTermHelp term="reconcile_213" label="本任务专属 GA/DSJ 213 数据对账" />
-          <span>（支持贴源一次核账与</span>
-          <span class="font-mono font-600">ODS = 240 + 去重 + 232问题</span>
+          <IntTermHelp term="reconcile_213" label="本任务专属数据对账" />
+          <span>（支持贴源接入核账与</span>
+          <span class="font-mono font-600">贴源总数 = 标化入库 + 去重 + 问题隔离</span>
           <IntTermHelp term="conservation_213" />
-          <span>二次守恒核账）</span>
+          <span>加工守恒核账）</span>
         </div>
         <NSpace size="small">
           <NButton size="small" type="primary" secondary :loading="executing" @click="triggerReconcile('INGEST')">
-            + 触发 213-① 贴源对账
+            + 触发贴源接入对账
           </NButton>
           <NButton size="small" type="warning" secondary :loading="executing" @click="triggerReconcile('STANDARD')">
-            + 触发 213-② 守恒对账
+            + 触发加工守恒对账
           </NButton>
           <NButton size="small" quaternary :loading="loading" @click="loadBills">刷新</NButton>
         </NSpace>
@@ -269,7 +269,7 @@ defineExpose({ reload: loadBills });
     </div>
 
     <NDrawer v-model:show="detailDrawerShow" width="min(680px, 92vw)">
-      <NDrawerContent :title="`213 差异诊断 · ${selectedBill?.providerBillNo || ''}`" closable>
+      <NDrawerContent :title="`对账差异诊断 · ${selectedBill?.providerBillNo || ''}`" closable>
         <template v-if="selectedBill">
           <NDescriptions bordered size="small" :column="2" label-placement="left">
             <NDescriptionsItem label="供方单号">{{ selectedBill.providerBillNo }}</NDescriptionsItem>
@@ -283,7 +283,7 @@ defineExpose({ reload: loadBills });
             <NDescriptionsItem label="对账耗时">{{ selectedBill.reconcileLatencyMs }} ms</NDescriptionsItem>
             <NDescriptionsItem>
               <template #label>
-                <IntTermHelp term="scsbdh" label="补采原失败单号（SCSBDH）" />
+                <IntTermHelp term="scsbdh" label="原失败对账单号" />
               </template>
               {{ selectedBill.prevFailBillNo || '无' }}
             </NDescriptionsItem>
@@ -315,7 +315,7 @@ defineExpose({ reload: loadBills });
     <NModal
       v-model:show="actionModalShow"
       preset="card"
-      :title="actionMode === 'resend' ? '触发 GA/DSJ 213 补采重发' : '确认 GA/DSJ 213 核账销账'"
+      :title="actionMode === 'resend' ? '触发差异补采重发' : '确认核账销账'"
       style="width: min(480px, 92vw)"
     >
       <NForm label-placement="top" size="small">

@@ -108,30 +108,30 @@ const publishStatusOptions = [
 ];
 
 const channelFilterOptions = [
-  { label: 'DS 3.4.3 + Zeta', value: 'DOLPHIN_ZETA_REST' },
-  { label: 'DS 原生插件', value: 'DOLPHIN_NATIVE_SEATUNNEL' },
-  { label: 'Zeta 常驻直连', value: 'ZETA_DIRECT' },
-  { label: '本地单机执行', value: 'LOCAL_FALLBACK' }
+  { label: '定时编排 + 集群执行', value: 'DOLPHIN_ZETA_REST' },
+  { label: '调度托管执行', value: 'DOLPHIN_NATIVE_SEATUNNEL' },
+  { label: '实时常驻引擎', value: 'ZETA_DIRECT' },
+  { label: '平台内置执行器', value: 'LOCAL_FALLBACK' }
 ];
 
 const STAGE_SHORT: Record<string, string> = {
   INGEST_ODS: 'ODS 贴源',
   STREAM_FUSED: '流式落标',
-  STD_PROCESS: '240 标化'
+  STD_PROCESS: '标准落标'
 };
 
 const CHANNEL_SHORT: Record<string, string> = {
-  DOLPHIN_ZETA_REST: 'DS 3.4.3',
-  DOLPHIN_NATIVE_SEATUNNEL: 'DS 原生',
-  ZETA_DIRECT: 'Zeta',
-  LOCAL_FALLBACK: '本地'
+  DOLPHIN_ZETA_REST: '集群定时',
+  DOLPHIN_NATIVE_SEATUNNEL: '调度托管',
+  ZETA_DIRECT: '常驻引擎',
+  LOCAL_FALLBACK: '内置执行'
 };
 
 const CHANNEL_FULL: Record<string, string> = {
-  DOLPHIN_ZETA_REST: 'DS 3.4.3 + Zeta REST',
-  DOLPHIN_NATIVE_SEATUNNEL: 'DS 3.4.3 原生 SeaTunnel 插件',
-  ZETA_DIRECT: 'SeaTunnel Zeta 常驻直连',
-  LOCAL_FALLBACK: '本地轻量执行器'
+  DOLPHIN_ZETA_REST: '定时编排 + 集群执行',
+  DOLPHIN_NATIVE_SEATUNNEL: '调度托管执行',
+  ZETA_DIRECT: '实时常驻引擎',
+  LOCAL_FALLBACK: '平台内置执行器'
 };
 
 const dsTypeMap = computed<Record<string, string>>(() => {
@@ -498,7 +498,7 @@ function handleDelete(job: Api.Integration.JobDefinition) {
 function getMoreOptions(job: Api.Integration.JobDefinition): DropdownOption[] {
   const opts: DropdownOption[] = [
     { label: '进入工作台', key: 'studio' },
-    { label: '213 数据对账', key: 'reconcile' },
+    { label: '数据对账', key: 'reconcile' },
     { label: '运行实例与日志', key: 'runs' },
     { label: '增量水位与版本', key: 'versions' },
     { type: 'divider', key: 'd1' },
@@ -1049,7 +1049,7 @@ onBeforeUnmount(() => {
           <template v-else>
             <div class="text-14px text-[#17171A] font-500 dark:text-slate-100">尚未创建同步任务</div>
             <div class="text-12.5px text-[#64748B] dark:text-slate-400">
-              创建首条链路以配置源表抽取、GA/DSJ 240 标化与 213 对账
+              创建首条链路以配置源表抽取、标准落标与自动数据对账
             </div>
             <NButton size="small" type="primary" @click="createSceneShow = true">+ 新建同步任务</NButton>
           </template>
@@ -1190,7 +1190,7 @@ onBeforeUnmount(() => {
                       : 'bg-[#F1F5F9] text-[#64748B] dark:bg-white/8 dark:text-slate-400'
                   "
                 >
-                  <span>240 六大公共列 {{ inspectedJob.injectGa240Cols === '1' ? '已启' : '关闭' }}</span>
+                  <span>标准管理公共列 {{ inspectedJob.injectGa240Cols === '1' ? '已启' : '关闭' }}</span>
                   <IntTermHelp term="ga240_cols" />
                 </span>
                 <span
@@ -1201,7 +1201,7 @@ onBeforeUnmount(() => {
                       : 'bg-[#F1F5F9] text-[#64748B] dark:bg-white/8 dark:text-slate-400'
                   "
                 >
-                  <span>213 对账 {{ inspectedJob.reconcileEnabled === '1' ? '已启' : '关闭' }}</span>
+                  <span>数据对账 {{ inspectedJob.reconcileEnabled === '1' ? '已启' : '关闭' }}</span>
                   <IntTermHelp term="reconcile_213" />
                 </span>
                 <span
@@ -1246,7 +1246,7 @@ onBeforeUnmount(() => {
 
               <span class="text-[#64748B]">今日产出</span>
               <span class="text-[#17171A] dark:text-slate-100">
-                入库 {{ Number(inspectedJob.todayRows || 0).toLocaleString() }} 行 · 232 脏行
+                入库 {{ Number(inspectedJob.todayRows || 0).toLocaleString() }} 行 · 异常脏数据
                 {{ Number(inspectedJob.todayDirtyRows || 0).toLocaleString() }}
               </span>
             </div>
@@ -1286,7 +1286,7 @@ onBeforeUnmount(() => {
           <div class="w-full flex flex-wrap items-center justify-between gap-8px">
             <NSpace size="small">
               <NButton size="small" secondary @click="openStudio(inspectedJob.jobId, 'runs')">运行日志</NButton>
-              <NButton size="small" secondary @click="openStudio(inspectedJob.jobId, 'reconcile')">213 对账</NButton>
+              <NButton size="small" secondary @click="openStudio(inspectedJob.jobId, 'reconcile')">数据对账</NButton>
             </NSpace>
             <NSpace size="small">
               <NButton
@@ -1319,7 +1319,7 @@ onBeforeUnmount(() => {
           ，发布后将生成正式版本快照。
         </NAlert>
         <NForm label-placement="left" :label-width="148" size="small">
-          <NFormItem label="同步到 DS 3.4.3 编排">
+          <NFormItem label="同步到定时调度引擎">
             <NSwitch
               v-model:value="publishOpts.syncToDolphin"
               :disabled="!publishTarget.submitChannel.startsWith('DOLPHIN')"

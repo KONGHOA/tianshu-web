@@ -232,9 +232,9 @@ function openEdit(row: Api.GovernanceStandard.StdDataElement) {
 }
 
 async function handleSubmitApproval(row: Api.GovernanceStandard.StdDataElement) {
-  const { error } = await fetchSubmitStdDataElement(row.deId, { reason: '提交 GA/T 541 审核发布' });
+  const { error } = await fetchSubmitStdDataElement(row.deId, { reason: '提交变更审核发布' });
   if (!error) {
-    window.$message?.success(`数据元 ${row.internalId} 已提交 GA/T 541 审批`);
+    window.$message?.success(`数据元 ${row.internalId} 已提交变更审批`);
     await loadList();
     emit('changed');
   }
@@ -469,7 +469,7 @@ onMounted(() => {
                       </span>
                     </template>
                     <div class="text-12px leading-relaxed">
-                      <div class="mb-4px font-semibold">GA/DSJ 201 版本规范：Vm.n.(x)</div>
+                      <div class="mb-4px font-semibold">数据元版本规范：Vm.n.(x)</div>
                       <div>· m（主版本）：核心必选属性变更时递增</div>
                       <div>· n（次版本）：描述类非必选属性修订时递增</div>
                       <div>· (x)（括号后缀）：仅绑定标准代码集时显示，代表当前引用码表版本，码表升版时自动级联更新</div>
@@ -664,7 +664,7 @@ onMounted(() => {
 
     <DeFormDrawer v-model:show="drawerShow" :de-id="editingDeId" @saved="handleDrawerSaved" />
 
-    <NModal v-model:show="deprecateShow" preset="card" title="发起 GA/T 541 数据元废止审批" class="w-520px">
+    <NModal v-model:show="deprecateShow" preset="card" title="发起数据元废止审批" class="w-520px">
       <div class="flex flex-col gap-10px">
         <div class="text-13px">
           目标数据元：

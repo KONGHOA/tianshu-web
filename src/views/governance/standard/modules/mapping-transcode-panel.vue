@@ -96,8 +96,8 @@ const synFilterCodeSetId = ref<CommonType.IdType | null>(null);
 const synKeyword = ref('');
 
 const ACTION_META_MAP: Record<string, { label: string; type: 'success' | 'error' | 'warning' }> = {
-  MAP: { label: '落码映射 (MAP)', type: 'success' },
-  DIRTY_ISOLATE: { label: '232 脏码隔离', type: 'error' },
+  MAP: { label: '落码映射', type: 'success' },
+  DIRTY_ISOLATE: { label: '异常码值隔离', type: 'error' },
   KEEP_RAW: { label: '原值暂留', type: 'warning' }
 };
 
@@ -110,7 +110,7 @@ const SOURCE_STATUS_MAP: Record<string, { label: string; type: 'success' | 'info
 const SYN_ORIGIN_MAP: Record<string, { label: string; type: 'info' | 'success' | 'warning' }> = {
   SEED: { label: '预置种子', type: 'info' },
   MANUAL_CONFIRM: { label: '审签自学习', type: 'success' },
-  QUARANTINE_FIX: { label: '232 补码反哺', type: 'warning' }
+  QUARANTINE_FIX: { label: '异常补码反哺', type: 'warning' }
 };
 
 const appNameByCode = computed(() => {
@@ -322,7 +322,7 @@ async function handlePromote(src: Api.GovernanceStandard.StdSourceCodeSet) {
   });
   if (!error) {
     const code = data?.codeSet?.codeSetCode || 'EXT_*';
-    window.$message?.success(`已一键升格为扩展标准代码集 [${code}] 并提交 GA/T 541 审批`);
+    window.$message?.success(`已一键升格为扩展标准代码集 [${code}] 并提交变更审批`);
     loadAll();
     emit('changed');
   }
@@ -475,8 +475,8 @@ onMounted(async () => {
             <NSelect
               v-model:value="filterAction"
               :options="[
-                { label: '落码映射 (MAP)', value: 'MAP' },
-                { label: '232 脏码隔离', value: 'DIRTY_ISOLATE' },
+                { label: '落码映射', value: 'MAP' },
+                { label: '异常码值隔离', value: 'DIRTY_ISOLATE' },
                 { label: '原值暂留', value: 'KEEP_RAW' }
               ]"
               clearable
@@ -571,8 +571,7 @@ onMounted(async () => {
         class="flex flex-wrap items-center justify-between gap-8px rounded-8px border border-slate-200/80 bg-slate-50/70 px-12px py-10px text-12px text-slate-600 dark:border-slate-700/70 dark:bg-slate-800/40 dark:text-slate-300"
       >
         <span>
-          源系统自带字典表可整表导入一次对标复用；若无现行国标/行标，支持一键升格为扩展标准代码集 (EXT_*) 并走 GA/T 541
-          审批。
+          源系统自带字典表可整表导入一次对标复用；若无现行国标/行标，支持一键升格为扩展标准代码集并提交标准变更审批。
         </span>
         <NTag size="tiny" type="info" :bordered="false">共 {{ sourceSets.length }} 张非标码表</NTag>
       </div>
@@ -740,7 +739,7 @@ onMounted(async () => {
 
           <div class="p-12px">
             <NTabs v-model:value="sqlTab" type="segment" size="small">
-              <NTabPane name="transcode" tab="1. 双轨转码 SQL (UDF + 240)">
+              <NTabPane name="transcode" tab="1. 双轨转码 SQL（含公共列）">
                 <pre
                   class="max-h-400px overflow-auto rounded-6px bg-slate-900 p-12px font-mono text-12px text-emerald-300"
                   >{{ compiled.transcodeSelectSql }}</pre
@@ -752,19 +751,19 @@ onMounted(async () => {
                   >{{ compiled.crosswalkTableDdl }}</pre
                 >
               </NTabPane>
-              <NTabPane name="quarantine" tab="3. 232 隔离 DDL + 分流">
+              <NTabPane name="quarantine" tab="3. 异常隔离 DDL + 分流">
                 <pre
                   class="max-h-400px overflow-auto rounded-6px bg-slate-900 p-12px font-mono text-12px text-amber-300"
                   >{{ `${compiled.quarantineTableDdl}\n${compiled.quarantineInsertSql}` }}</pre
                 >
               </NTabPane>
-              <NTabPane name="recon" tab="4. 213 对账守恒核验">
+              <NTabPane name="recon" tab="4. 对账守恒核验">
                 <pre
                   class="max-h-400px overflow-auto rounded-6px bg-slate-900 p-12px font-mono text-12px text-purple-300"
                   >{{ compiled.reconciliationSql }}</pre
                 >
               </NTabPane>
-              <NTabPane name="replay" tab="5. 232 补码回流复检">
+              <NTabPane name="replay" tab="5. 异常补码回流复检">
                 <pre
                   class="max-h-400px overflow-auto rounded-6px bg-slate-900 p-12px font-mono text-12px text-cyan-300"
                   >{{ compiled.replayFixSql }}</pre

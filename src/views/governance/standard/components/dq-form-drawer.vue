@@ -173,7 +173,7 @@ watch(show, val => {
           <span class="font-semibold text-16px">{{ qualifier ? '编辑限定词' : '注册限定词' }}</span>
           <StdFieldLabel
             label=""
-            tip="遵循 GA/T 1054.1 16 项限定词规范及 GA/T 1053 拼音首字母最短不重自动消歧算法；日常注册填完「基础属性」即可提交"
+            tip="遵循 16 项限定词标准属性规范及拼音首字母最短不重自动消歧算法；日常注册填完「基础属性」即可提交"
           />
           <template v-if="form.internalId">
             <NTag size="small" type="primary" :bordered="false" class="font-mono">
@@ -233,7 +233,7 @@ watch(show, val => {
                       <template #label>
                         <StdFieldLabel
                           label="限定词标识符"
-                          tip="第 5 项：纯小写字母，遵循 GA/T 1053 附录 A 最短不重算法逐字扩展，禁止补数字"
+                          tip="第 5 项：纯小写字母，遵循最短不重算法逐字扩展，禁止补数字"
                         />
                       </template>
                       <NInputGroup>
@@ -259,7 +259,7 @@ watch(show, val => {
 
                     <NFormItem :show-feedback="false">
                       <template #label>
-                        <StdFieldLabel label="语义分类" tip="第 2 项：按 GA/T 1054.1 划分的限定词语义类别" />
+                        <StdFieldLabel label="语义分类" tip="第 2 项：按限定词语义类别划分" />
                       </template>
                       <NSelect v-model:value="form.category" :options="DQ_CATEGORY_OPTIONS" clearable />
                     </NFormItem>
@@ -408,7 +408,7 @@ watch(show, val => {
 
                     <NFormItem :show-feedback="false">
                       <template #label>
-                        <StdFieldLabel label="当前状态" tip="第 10 项：遵循 GA/T 541 审批生命周期自动流转" />
+                        <StdFieldLabel label="当前状态" tip="第 10 项：遵循标准变更审批生命周期自动流转" />
                       </template>
                       <NTag :type="STD_STATUS_TAG_MAP[form.status] || 'default'" :bordered="false" size="medium">
                         {{ form.status || '原始' }}

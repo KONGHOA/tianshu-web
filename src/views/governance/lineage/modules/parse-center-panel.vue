@@ -30,7 +30,7 @@ const OPENLINEAGE_SAMPLE = `{
   "eventType": "COMPLETE",
   "eventTime": "2026-11-29T12:00:00Z",
   "job": {
-    "namespace": "dolphinscheduler-prod",
+    "namespace": "tianshu-scheduler-prod",
     "name": "dwd_syrk_wide_daily",
     "facets": {
       "sql": { "query": "INSERT INTO dwd_syrk_wide SELECT gmsfhm, xm FROM ods_rk_jbxx" }
@@ -102,7 +102,7 @@ async function handleBatchParseViews() {
 async function copyOpenLineagePayload() {
   try {
     await navigator.clipboard.writeText(OPENLINEAGE_SAMPLE);
-    window.$message?.success('已复制 OpenLineage 标准 JSON 报文模板');
+    window.$message?.success('已复制标准血缘上报 JSON 报文模板');
   } catch {
     window.$message?.warning('浏览器剪贴板受限，请手动选中复制');
   }
@@ -112,8 +112,8 @@ function jobTypeLabel(type: string) {
   const map: Record<string, string> = {
     VIEW_DDL_BATCH: '批量视图 DDL 解析',
     SQL_ADHOC: '在线 SQL 解析',
-    OPENLINEAGE_PUSH: 'OpenLineage 推送',
-    DS_SYNC: 'DolphinScheduler 同步'
+    OPENLINEAGE_PUSH: '标准血缘推送',
+    DS_SYNC: '定时调度同步'
   };
   return map[type] || type;
 }
@@ -253,14 +253,13 @@ defineExpose({ reload: loadJobs });
             <span>SQL 脚本在线解析工作台</span>
           </div>
           <p class="mt-6px text-12px text-slate-500 leading-relaxed dark:text-slate-400">
-            双引擎（JSqlParser 5.2 AST + Druid 兜底）解析多语句 ETL SQL，支持 CTE、JOIN、临时表穿透折叠及
-            DolphinScheduler
+            智能 SQL 语法树引擎解析多语句加工脚本，支持 CTE、JOIN、临时表穿透折叠及调度参数变量
             <code>!{}</code>
             /
             <code>$[]</code>
             /
             <code>${}</code>
-            变量。
+            。
           </p>
         </div>
         <div class="flex justify-end">
@@ -270,19 +269,19 @@ defineExpose({ reload: loadJobs });
         </div>
       </div>
 
-      <!-- 卡片 3：OpenLineage / DolphinScheduler 开放接入 -->
+      <!-- 卡片 3：外部任务血缘推送接入 -->
       <div
         class="flex flex-col justify-between gap-10px rd-10px border border-slate-200/80 bg-slate-50/70 p-14px dark:border-white/10 dark:bg-white/4"
       >
         <div>
           <div class="flex items-center gap-8px text-14px font-700">
             <icon-carbon-network-4 class="text-18px text-emerald-500" />
-            <span>OpenLineage & 调度引擎接入</span>
+            <span>外部任务血缘推送接入</span>
           </div>
           <p class="mt-6px text-12px text-slate-500 leading-relaxed dark:text-slate-400">
-            内置标准
+            内置标准血缘接收端点
             <code>POST /governance/lineage/openlineage</code>
-            接收端点，无缝承接 Spark / Flink / SeaTunnel 与 DolphinScheduler 调度任务血缘推送。
+            ，兼容开放血缘推送协议，无缝承接外部计算与定时调度作业的血缘上报。
           </p>
         </div>
         <div class="flex justify-end">
@@ -329,29 +328,16 @@ defineExpose({ reload: loadJobs });
       "
     />
 
-    <NModal
-      v-model:show="openLineageGuideShow"
-      preset="card"
-      title="OpenLineage / DolphinScheduler 血缘推送接入指南"
-      class="w-700px"
-    >
+    <NModal v-model:show="openLineageGuideShow" preset="card" title="标准血缘上报接口接入指南" class="w-700px">
       <div class="flex flex-col gap-10px text-12.5px">
         <NDescriptions :column="1" size="small" bordered label-placement="left">
           <NDescriptionsItem label="推送端点">
             <code class="font-mono text-primary">POST /governance/lineage/openlineage</code>
           </NDescriptionsItem>
-          <NDescriptionsItem label="适用引擎">
-            Spark OpenLineage Listener / Flink / SeaTunnel / Apache DolphinScheduler 调度作业
+          <NDescriptionsItem label="适用范围">
+            外部批流计算作业、数据同步作业与定时调度任务（兼容开放血缘推送协议）
           </NDescriptionsItem>
-          <NDescriptionsItem label="双轨保护策略">
-            自动采集写入
-            <code>OPENLINEAGE</code>
-            /
-            <code>DS_SQL_AST</code>
-            轨道，绝不覆盖人工维护 (
-            <code>MANUAL</code>
-            ) 血缘
-          </NDescriptionsItem>
+          <NDescriptionsItem label="双轨保护策略">自动采集写入「自动采集」轨道，绝不覆盖人工维护血缘</NDescriptionsItem>
         </NDescriptions>
 
         <div class="flex items-center justify-between">

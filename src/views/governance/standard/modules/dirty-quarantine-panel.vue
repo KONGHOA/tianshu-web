@@ -96,7 +96,7 @@ async function handleSubmitFix() {
       opinion: fixOpinion.value || undefined
     });
     if (!error) {
-      window.$message?.success('232 脏码隔离记录已闭环处置并销账');
+      window.$message?.success('异常码值隔离记录已闭环处置并销账');
       replaySql.value = data?.replaySql || '';
       if (!replaySql.value) {
         fixShow.value = false;
@@ -121,17 +121,17 @@ onMounted(loadAll);
 
 <template>
   <div class="flex-col-stretch gap-12px">
-    <!-- GA/DSJ 213 对账与 232 隔离态势卡 -->
+    <!-- 数据对账与异常码值隔离态势卡 -->
     <div class="grid grid-cols-2 gap-10px md:grid-cols-4">
       <NCard size="small" :bordered="false" class="bg-rose-50/70 dark:bg-rose-950/30">
-        <div class="text-12px text-rose-700 dark:text-rose-300">待处置 232 脏码 (DIRTY_ISOLATE)</div>
+        <div class="text-12px text-rose-700 dark:text-rose-300">待处置异常码值</div>
         <div class="mt-4px font-bold text-20px text-rose-600">
           {{ stats?.openDirtyCount ?? 0 }}
           <span class="text-12px font-normal">项 / {{ stats?.openDirtyRows ?? 0 }} 行</span>
         </div>
       </NCard>
       <NCard size="small" :bordered="false" class="bg-amber-50/70 dark:bg-amber-950/30">
-        <div class="text-12px text-amber-700 dark:text-amber-300">待增补原值观察池 (RAW_PENDING)</div>
+        <div class="text-12px text-amber-700 dark:text-amber-300">待增补原值观察池</div>
         <div class="mt-4px font-bold text-20px text-amber-600">
           {{ stats?.openRawPendingCount ?? 0 }}
           <span class="text-12px font-normal">项 / {{ stats?.openRawPendingRows ?? 0 }} 行</span>
@@ -147,7 +147,7 @@ onMounted(loadAll);
         </div>
       </NCard>
       <NCard size="small" :bordered="false" class="bg-slate-100 dark:bg-slate-800/70">
-        <div class="text-12px text-slate-600 dark:text-slate-300">已确认垃圾滤除 & 213 对账总量</div>
+        <div class="text-12px text-slate-600 dark:text-slate-300">已确认垃圾滤除 & 对账总量</div>
         <div class="mt-4px font-bold text-20px">
           {{ stats?.dismissedCount ?? 0 }}
           <span class="text-12px font-normal text-slate-500">项 · 总样本 {{ stats?.totalInputRows ?? 0 }} 行</span>
@@ -207,7 +207,7 @@ onMounted(loadAll);
             <th class="w-120px">隔离类型</th>
             <th>所属代码集与源表字段</th>
             <th class="w-100px">处置状态</th>
-            <th class="w-260px">232 闭环处置操作</th>
+            <th class="w-260px">闭环处置操作</th>
           </tr>
         </thead>
         <tbody>
@@ -223,7 +223,7 @@ onMounted(loadAll);
             </td>
             <td>
               <NTag size="tiny" :type="row.quarantineType === 'RAW_PENDING' ? 'warning' : 'error'">
-                {{ row.quarantineType === 'RAW_PENDING' ? '原值暂留观察' : '232 脏码隔离' }}
+                {{ row.quarantineType === 'RAW_PENDING' ? '原值暂留观察' : '异常码值隔离' }}
               </NTag>
             </td>
             <td class="text-12px">
@@ -259,22 +259,22 @@ onMounted(loadAll);
       </NTable>
       <NEmpty
         v-if="!loading && list.length === 0"
-        description="当前暂无待处置的 232 脏码隔离或原值暂留记录"
+        description="当前暂无待处置的异常码值隔离或原值暂留记录"
         class="py-24px"
       />
     </NSpin>
 
-    <!-- 232 闭环处置弹窗 -->
+    <!-- 异常码值闭环处置弹窗 -->
     <NModal
       v-model:show="fixShow"
       preset="card"
-      :title="`232 隔离处置 · 原值 [${fixTarget?.rawValue}]`"
+      :title="`异常码值处置 · 原值 [${fixTarget?.rawValue}]`"
       class="w-620px"
     >
       <div class="flex-col gap-10px">
         <template v-if="fixAction === 'MAP_FIX'">
           <NAlert type="info" :bordered="false" class="text-12px">
-            补码确认后将同步写入 Crosswalk、反哺跨源同义词知识库，并自动生成 232 增量回流复检 SQL。
+            补码确认后将同步写入转码映射、反哺跨源同义词知识库，并自动生成增量回流复检 SQL。
           </NAlert>
           <NFormItem label="选择落标标准码值" required :show-feedback="false">
             <NSelect
@@ -287,7 +287,7 @@ onMounted(loadAll);
         </template>
         <template v-else-if="fixAction === 'PROMOTE_ITEM'">
           <NAlert type="warning" :bordered="false" class="text-12px">
-            适用于新业务合法枚举（RAW_PENDING）：直接收录为所属代码集的新增有效码值并销账。
+            适用于新业务合法枚举：直接收录为所属代码集的新增有效码值并销账。
           </NAlert>
           <div class="grid grid-cols-2 gap-8px">
             <NFormItem label="新增标准码值" required :show-feedback="false">
@@ -300,7 +300,7 @@ onMounted(loadAll);
         </template>
         <template v-else>
           <NAlert type="error" :bordered="false" class="text-12px">
-            确认该野码为无业务意义的垃圾脏值，执行 232 滤除销账（留痕保留审计）。
+            确认该野码为无业务意义的垃圾脏值，执行滤除销账（留痕保留审计）。
           </NAlert>
         </template>
 
@@ -310,7 +310,7 @@ onMounted(loadAll);
 
         <div v-if="replaySql">
           <div class="mb-4px font-semibold text-12px text-emerald-600">
-            已生成 232 增量回流复检 SQL（可直接复制到数仓重跑销账）：
+            已生成增量回流复检 SQL（可直接复制到数仓重跑销账）：
           </div>
           <pre class="max-h-220px overflow-auto rounded bg-slate-900 p-10px font-mono text-11px text-emerald-300">{{
             replaySql

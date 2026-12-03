@@ -324,12 +324,12 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdColumnCompli
                 ? h(NTag, { size: 'tiny', type: 'success', bordered: false }, { default: () => r.codeSetCode })
                 : null
             ]),
-            r.sjxbh ? h('span', { class: 'font-mono text-11px text-slate-500' }, `SJXBH: ${r.sjxbh}`) : null
+            r.sjxbh ? h('span', { class: 'font-mono text-11px text-slate-500' }, `数据项编码: ${r.sjxbh}`) : null
           ])
         : h('span', { class: 'text-12px text-slate-400' }, '未关联标准数据元')
   },
   {
-    title: '合规 / 231安全 / 232红点',
+    title: '合规 / 安全分级 / 异常码值',
     key: 'security',
     minWidth: 200,
     render: r => {
@@ -344,16 +344,15 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdColumnCompli
               { size: 'tiny', type: 'error', bordered: false },
               {
                 default: () =>
-                  SENSITIVITY_CATEGORY_LABEL_MAP[r.sensitivityCategoryCode || ''] ||
-                  `231敏:${r.sensitivityCategoryCode}`
+                  SENSITIVITY_CATEGORY_LABEL_MAP[r.sensitivityCategoryCode || ''] || `敏感:${r.sensitivityCategoryCode}`
               }
             )
           : null,
         r.securityDerived === '1'
-          ? h(NTag, { size: 'tiny', type: 'success', bordered: false }, { default: () => '231已派生' })
+          ? h(NTag, { size: 'tiny', type: 'success', bordered: false }, { default: () => '安全已派生' })
           : null,
         r.openDirtyCount > 0
-          ? h(NTag, { size: 'tiny', type: 'error', round: true }, { default: () => `232脏码 ${r.openDirtyCount}` })
+          ? h(NTag, { size: 'tiny', type: 'error', round: true }, { default: () => `异常码值 ${r.openDirtyCount}` })
           : null
       ]);
     }
@@ -443,10 +442,10 @@ defineExpose({
           :disabled="!selectedTableId"
           @click="handleRecommend"
         >
-          一键智能贯标推荐 (210反推 + 1053命名)
+          一键智能贯标推荐
         </NButton>
         <NCheckbox v-if="canMapColumn" v-model:checked="triggerLineageScan" size="small">
-          落标同步触发 231 血缘安全扫描
+          落标同步触发血缘安全扫描
         </NCheckbox>
       </div>
 
@@ -455,7 +454,7 @@ defineExpose({
         <NTag size="small" type="success" bordered>已落标 {{ stats.confirmed }}</NTag>
         <NTag size="small" type="warning" bordered>待审推荐 {{ stats.suggested }}</NTag>
         <NTag size="small" bordered>豁免 {{ stats.exempted }}</NTag>
-        <NTag v-if="stats.dirtyAlerts > 0" size="small" type="error" round>232 脏码红点 {{ stats.dirtyAlerts }}</NTag>
+        <NTag v-if="stats.dirtyAlerts > 0" size="small" type="error" round>异常码值 {{ stats.dirtyAlerts }}</NTag>
       </div>
     </div>
 

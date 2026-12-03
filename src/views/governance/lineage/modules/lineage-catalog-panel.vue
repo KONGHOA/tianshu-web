@@ -47,12 +47,12 @@ const orgLayerOptions = computed<SelectOption[]>(() =>
     : [
         { label: '00 来源业务系统', value: 'SOURCE' },
         { label: '00 贴源 ODS', value: 'ODS' },
-        { label: '01 原始库 (GA 240)', value: 'ORIGINAL_240' },
-        { label: '02 资源库 (GA 241)', value: 'RESOURCE_241' },
-        { label: '03 主题库 (GA 242)', value: 'TOPIC_242' },
+        { label: '01 原始库', value: 'ORIGINAL_240' },
+        { label: '02 资源库', value: 'RESOURCE_241' },
+        { label: '03 主题库', value: 'TOPIC_242' },
         { label: '04 知识库', value: 'KNOWLEDGE_04' },
         { label: '05 业务/专题库', value: 'BUSINESS_05' },
-        { label: '06 索引库 (GA 243)', value: 'INDEX_243' }
+        { label: '06 索引库', value: 'INDEX_243' }
       ]
 );
 
@@ -229,7 +229,7 @@ const columns = computed<DataTableColumns<Api.Governance.LineageCatalogRow>>(() 
         : h('span', { class: 'text-slate-400 text-11px' }, '-')
   },
   {
-    title: '231 安全预警',
+    title: '安全传播预警',
     key: 'openAlertCount',
     width: 115,
     align: 'center',

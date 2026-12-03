@@ -249,7 +249,7 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdPublicItemVo
     render: r => h('span', { class: 'font-mono font-semibold text-primary' }, r.item.itemCode)
   },
   {
-    title: 'GA/T 1053 胶囊组合（限定词链 + 数据元）',
+    title: '胶囊组合（限定词链 + 数据元）',
     key: 'capsule',
     minWidth: 260,
     render: r =>
@@ -287,7 +287,7 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdPublicItemVo
       ])
   },
   {
-    title: '230 / 231 属性',
+    title: '检索与安全属性',
     key: 'attrs',
     width: 210,
     render: r =>
@@ -436,7 +436,7 @@ defineExpose({ reload, openCreate });
       class="!w-720px"
     >
       <div class="mb-12px rounded-8px bg-slate-50 p-10px dark:bg-slate-800/60">
-        <div class="text-11px text-slate-500">GA/T 1053 实时拼装预览（防重签名自动校验）：</div>
+        <div class="text-11px text-slate-500">业务模型字段实时拼装预览（防重签名自动校验）：</div>
         <div class="mt-4px flex flex-wrap items-center gap-10px">
           <span class="font-semibold text-14px text-primary">{{ composedPreview.itemName }}</span>
           <NTag size="small" type="info" bordered>{{ composedPreview.itemIdent }}</NTag>
@@ -462,14 +462,14 @@ defineExpose({ reload, openCreate });
           <NFormItem label="选用数据元同义词（可选，留空用正式中文名）">
             <NInput v-model:value="form.synonymUsed" placeholder="如：身份证号" />
           </NFormItem>
-          <NFormItem label="GA/DSJ 230 匹配方式 (PPFS)">
+          <NFormItem label="匹配方式">
             <NSelect v-model:value="form.matchModesJson" multiple :options="MATCH_MODE_OPTIONS" />
           </NFormItem>
-          <NFormItem label="GA/DSJ 231 字段分类代码（留空继承 DE）">
-            <NInput v-model:value="form.fieldCategoryCode" placeholder="01~16, 99（留空自动继承DE）" />
+          <NFormItem label="字段安全分类代码（留空继承数据元）">
+            <NInput v-model:value="form.fieldCategoryCode" placeholder="01~16, 99（留空自动继承）" />
           </NFormItem>
-          <NFormItem label="GA/DSJ 231 敏感度分类代码（留空继承 DE）">
-            <NInput v-model:value="form.sensitivityCategoryCode" placeholder="01~08（留空自动继承DE）" />
+          <NFormItem label="字段敏感度级别代码（留空继承数据元）">
+            <NInput v-model:value="form.sensitivityCategoryCode" placeholder="01~08（留空自动继承）" />
           </NFormItem>
         </div>
 

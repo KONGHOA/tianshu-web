@@ -334,7 +334,7 @@ const local: App.I18n.Schema = {
     integration_overview: 'Overview',
     integration_jobs: 'Sync Tasks',
     integration_canvas: 'Sync Studio',
-    integration_reconcile: '213 Reconciliation',
+    integration_reconcile: 'Data Reconciliation',
     integration_ops: 'Ops & Engines'
   },
   menu: {

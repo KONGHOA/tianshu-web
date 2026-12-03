@@ -3,7 +3,7 @@ export interface IntTermEntry {
   desc: string;
 }
 
-/** 数据接入中心统一专业术语词典（通俗风格：是什么 / 解决什么问题 / 什么时候用，≤ 3 行） */
+/** 数据接入中心统一专业术语词典（纯业务通俗风格：是什么 / 解决什么问题 / 什么时候用，≤ 3 行） */
 export const INT_TERM_GLOSSARY = {
   full_sync: {
     title: '全量同步',
@@ -34,40 +34,40 @@ export const INT_TERM_GLOSSARY = {
     desc: '一次网络传输从源库拉取的行数，批量搬运远快于逐行读取；设得过大则会增加内存占用。'
   },
   savepoint: {
-    title: '断点存档（Savepoint）',
+    title: '断点存档',
     desc: '流作业暂停时保存当前处理进度，恢复后从存档点继续运行，不丢不重。'
   },
   checkpoint: {
-    title: '检查点（Checkpoint）',
-    desc: '流作业每 30 秒等固定间隔自动存档，故障后自动回到最近存档点续跑。'
+    title: '自动检查点',
+    desc: '流作业按固定间隔（默认 30 秒）自动存档，故障后自动回到最近存档点续跑。'
   },
   backpressure: {
     title: '背压',
     desc: '下游处理不过来时压力向上游传导的现象，持续偏高说明需要扩资源或调高并行度。'
   },
   schema_gate: {
-    title: 'Schema 门禁（GA/DSJ 212）',
+    title: '表结构变更门禁',
     desc: '源表结构变了（加删列、改类型）时作业的处理策略：严格阻断、自动加列演化或忽略继续。'
   },
   ga240_cols: {
-    title: 'GA/DSJ 240 六大公共列',
+    title: '标准管理公共列（6 列）',
     desc: '每张接入表自动附加的 6 个管理列：主记录 ID、来源系统、采集地、入库时间、敏感级别、备注。'
   },
   dirty_policy: {
-    title: '脏数据处置（GA/DSJ 232）',
-    desc: '不达标数据的去向：旁路写入 232 问题库人工处置、静默跳过，或遇到脏行立即报错停作业。'
+    title: '异常脏数据处置',
+    desc: '不达标数据的去向：旁路写入问题数据隔离库人工处置、静默跳过，或遇到异常数据立即报错停作业。'
   },
   upsert: {
     title: '存在即更新（UPSERT）',
     desc: '按主键判断有则更新、无则插入，重复执行不会报主键冲突（具备幂等性）。'
   },
   scsbdh: {
-    title: '补采原失败单号（SCSBDH）',
-    desc: '失败单补采重发时新账单携带的原失败单号，用于串联补采溯源血缘链。'
+    title: '原失败对账单号',
+    desc: '对账失败发起补采重发时，新账单自动携带的原失败对账单号（协议字段 SCSBDH），用于串联补采溯源链。'
   },
   hocon: {
-    title: '作业脚本（HOCON）',
-    desc: 'SeaTunnel 作业描述文件，表单向导与可视化画布最终都会编译成它下发执行。'
+    title: '同步作业脚本',
+    desc: '平台自动编译生成的作业执行脚本，表单向导与拓扑画布最终都会编译成它下发同步引擎执行。'
   },
   cron: {
     title: '定时表达式（Cron）',
@@ -82,20 +82,20 @@ export const INT_TERM_GLOSSARY = {
     desc: '限制每秒从源库最多读取的行数（0 表示不限速），用于防止同步作业打满线上业务库。'
   },
   two_pc: {
-    title: '两阶段提交（2PC）',
-    desc: '先预写数据再统一确认提交的事务机制，可确保异常重跑时数据不丢不重（精确一次）。'
+    title: '两阶段提交（精确一次）',
+    desc: '先预写数据再统一确认提交的事务机制，可确保异常重跑时数据不丢不重。'
   },
   virtual_table: {
     title: '虚拟表',
     desc: 'Kafka、SFTP/FTP、HTTP 接口等无固定表结构，通过虚拟表登记字段与类型后即可像库表一样配置同步。'
   },
   reconcile_213: {
-    title: 'GA/DSJ 213 数据对账',
+    title: '数据对账',
     desc: '核对供方发出与接方入库的条数、大小及指纹是否一致；一致自动或人工销账，有差异可一键补采。'
   },
   conservation_213: {
-    title: '213-② 守恒核账',
-    desc: '核验加工过程数据不丢失：贴源输入总数 = 240 标准入库数 + 主键去重数 + 232 问题库拦截数。'
+    title: '加工守恒核账',
+    desc: '核验二次加工过程数据不丢失：贴源输入总数 = 标化入库数 + 主键去重数 + 问题数据隔离库拦截数。'
   },
   schema_deduce: {
     title: '字段结构推演',
@@ -103,10 +103,10 @@ export const INT_TERM_GLOSSARY = {
   },
   dry_run: {
     title: '试运行样本对比',
-    desc: '仅抽样源表少量数据在内存演练清洗与 232 质检，绝不写入目标库，适合上线前核验。'
+    desc: '仅抽样源表少量数据在内存演练清洗与质检分流，绝不写入目标库，适合上线前核验。'
   },
   ga201_dual_track: {
-    title: 'GA/DSJ 201 双轨归一化',
+    title: '双轨数据归一化',
     desc: '保留原始字段值不变，同时生成标准化衍生列（如 18 位身份证、规范手机号），兼顾溯源与比对。'
   },
   config_shade: {
@@ -118,8 +118,8 @@ export const INT_TERM_GLOSSARY = {
     desc: '按指定历史日期批量回跑定时任务，用于新任务回溯历史数据或补齐漏跑批次。'
   },
   p75_latency: {
-    title: '通道探活延迟',
-    desc: '周期性检测源库与引擎连通耗时；P75 表示 75% 的探活耗时低于该值，更能反映常态响应速度。'
+    title: '通道健康检测延迟',
+    desc: '周期性检测源库与引擎连通耗时；P75 表示 75% 的检测耗时低于该值，更能反映常态响应速度。'
   }
 } as const satisfies Record<string, IntTermEntry>;
 
@@ -140,21 +140,21 @@ export const JOB_MODE_LABEL: Record<string, string> = {
 export const PIPELINE_STAGE_OPTIONS = [
   { label: 'ODS 贴源接入', value: 'INGEST_ODS' },
   { label: '流式融合落标', value: 'STREAM_FUSED' },
-  { label: '240 标化加工', value: 'STD_PROCESS' }
+  { label: '标准落标加工', value: 'STD_PROCESS' }
 ];
 
 export const SUBMIT_CHANNEL_OPTIONS = [
-  { label: 'DS 3.4.3 编排 + Zeta 引擎（推荐）', value: 'DOLPHIN_ZETA_REST' },
-  { label: 'DS 3.4.3 原生 SeaTunnel 插件', value: 'DOLPHIN_NATIVE_SEATUNNEL' },
-  { label: 'SeaTunnel Zeta 常驻直连', value: 'ZETA_DIRECT' },
-  { label: '本地轻量执行器（单机兜底）', value: 'LOCAL_FALLBACK' }
+  { label: '定时编排 + 集群执行（推荐）', value: 'DOLPHIN_ZETA_REST' },
+  { label: '调度托管执行', value: 'DOLPHIN_NATIVE_SEATUNNEL' },
+  { label: '实时常驻引擎', value: 'ZETA_DIRECT' },
+  { label: '平台内置执行器（单机轻量）', value: 'LOCAL_FALLBACK' }
 ];
 
 export const SUBMIT_CHANNEL_SHORT: Record<string, string> = {
-  DOLPHIN_ZETA_REST: 'DS 3.4.3 + Zeta',
-  DOLPHIN_NATIVE_SEATUNNEL: 'DS 原生插件',
-  ZETA_DIRECT: 'Zeta 常驻直连',
-  LOCAL_FALLBACK: '本地轻量执行'
+  DOLPHIN_ZETA_REST: '集群定时',
+  DOLPHIN_NATIVE_SEATUNNEL: '调度托管',
+  ZETA_DIRECT: '常驻引擎',
+  LOCAL_FALLBACK: '内置执行'
 };
 
 export const SYNC_TYPE_OPTIONS = [
@@ -170,8 +170,8 @@ export const SCHEMA_GATE_OPTIONS = [
 ];
 
 export const DIRTY_POLICY_OPTIONS = [
-  { label: '旁路写入 232 问题库', value: 'ROUTE_TO_TABLE' },
-  { label: '静默跳过脏行', value: 'SKIP' },
+  { label: '旁路写入问题数据隔离库', value: 'ROUTE_TO_TABLE' },
+  { label: '静默跳过异常行', value: 'SKIP' },
   { label: '立即报错停作业', value: 'FAIL' }
 ];
 
@@ -205,16 +205,16 @@ export const HEALTH_STATUS_LABEL: Record<string, string> = {
   ONLINE: '在线',
   OFFLINE: '离线',
   DEGRADED: '降级',
-  UNKNOWN: '待探活'
+  UNKNOWN: '待检测'
 };
 
 export const ENGINE_TYPE_LABEL: Record<string, string> = {
-  SEATUNNEL_ZETA: 'SeaTunnel Zeta 计算引擎',
-  DOLPHINSCHEDULER: 'DolphinScheduler 调度引擎'
+  SEATUNNEL_ZETA: '同步计算集群',
+  DOLPHINSCHEDULER: '定时调度集群'
 };
 
 export const CONNECTOR_TYPE_OPTIONS = [
-  { label: 'Apache Kafka 消息流', value: 'KAFKA' },
+  { label: 'Kafka 消息流', value: 'KAFKA' },
   { label: 'FTP 文件服务', value: 'FTP' },
   { label: 'SFTP 安全传输包', value: 'SFTP' },
   { label: 'HTTP / REST 接口', value: 'HTTP' },
@@ -270,9 +270,9 @@ export const ALERT_CATEGORY_LABEL: Record<string, string> = {
   CHANNEL_DOWN: '通道断连',
   STREAM_ANOMALY: '实时流异常',
   BATCH_DELAY: '批处理异常',
-  RECONCILE_FAIL: '213 对账失败',
-  QUALITY_BREACH: '232 脏码超阈',
-  BACKLOG_HIGH: '233 积压红线'
+  RECONCILE_FAIL: '数据对账失败',
+  QUALITY_BREACH: '异常脏码超阈',
+  BACKLOG_HIGH: '数据积压超阈'
 };
 
 export interface PaletteOperator {
@@ -289,7 +289,7 @@ export interface PaletteGroup {
   items: PaletteOperator[];
 }
 
-/** Q4 全量 7 组 SeaTunnel + 政法增强算子库 */
+/** 全量 7 组数据同步与治理算子库 */
 export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
   {
     key: 'source_db',
@@ -297,16 +297,16 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
     items: [
       {
         type: 'Jdbc',
-        label: '关系库 JDBC',
+        label: '关系数据库读取',
         role: 'source',
-        desc: 'PG / MySQL / Oracle / DM8 分片并行读取',
+        desc: 'PG / MySQL / Oracle / 达梦 分片并行读取',
         defaultConfig: { splitSize: 8096, fetchSize: 1024, partitionColumn: '', partitionNum: 0 }
       },
       {
         type: 'DorisSource',
-        label: 'Apache Doris 读取',
+        label: '分析库 Doris 读取',
         role: 'source',
-        desc: 'Arrow Flight / FE 8030 原生高吞吐读取',
+        desc: '高速列式高吞吐读取',
         defaultConfig: { tableName: '', queryFilter: '', readFields: '' }
       },
       {
@@ -338,7 +338,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'SftpFile',
         label: 'SFTP 传输包',
         role: 'source',
-        desc: '自动忽略 .tmp 临时文件（212 合规）',
+        desc: '自动忽略 .tmp 临时未写完文件',
         defaultConfig: {
           fileFormat: 'csv',
           fileFilterPattern: '^(?!.*\\.tmp$).*$',
@@ -424,13 +424,13 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
   },
   {
     key: 'police',
-    title: '④ 政法落标与安全合规（GA）',
+    title: '④ 标准落标与安全合规',
     items: [
       {
         type: 'GaDictMap',
-        label: 'GA 标准码表落码',
+        label: '标准码表落码',
         role: 'police',
-        desc: '联动标准中心 306 套代码集与对照表',
+        desc: '联动数据标准中心代码集与对照表自动转码',
         defaultConfig: {
           sourceColumn: 'xb',
           targetColumn: 'xb_dm',
@@ -440,14 +440,14 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
       },
       {
         type: 'GaNorm201',
-        label: 'GA/DSJ 201 双轨归一化',
+        label: '双轨数据归一化',
         role: 'police',
-        desc: '保原值 + 身份证/手机/MAC 标准化列',
+        desc: '保留原值并生成身份证/手机/MAC 标准化列',
         defaultConfig: { sourceColumn: 'sfzh', normRule: 'ID18_TO_15', normColumn: 'sfzh_norm', deId: '' }
       },
       {
         type: 'GaPublic240',
-        label: 'GA/DSJ 240 六大公共列',
+        label: '标准管理公共列（6 列）',
         role: 'police',
         desc: '自动注入主记录ID/来源/采集地/入库时间/密级/备注',
         defaultConfig: { pkColumns: 'id', sjlyxtfldm: '01', cjd: '430000', sjmgjb: '05', bz: 'tianshu-ingest' }
@@ -456,7 +456,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'FieldEncrypt',
         label: '敏感字段加解密',
         role: 'police',
-        desc: '国密 SM4_CBC / AES_GCM 字段级加解密',
+        desc: '国密 SM4 / AES 字段级加解密',
         defaultConfig: { fields: ['sfzh'], algorithm: 'SM4_CBC', mode: 'encrypt', key: '' }
       },
       {
@@ -474,9 +474,9 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
     items: [
       {
         type: 'DataValidator',
-        label: '232 质量门禁（双端口）',
+        label: '数据质量门禁（双端口）',
         role: 'validator',
-        desc: '不达标脏数据旁路自动分流至问题库',
+        desc: '不达标异常数据旁路自动分流至问题隔离库',
         defaultConfig: {
           row_error_handle_way: 'ROUTE_TO_TABLE',
           error_table: 'dqc_problem_records',
@@ -492,9 +492,9 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
       },
       {
         type: 'Calcite',
-        label: '脱敏 SQL（Calcite）',
+        label: '字段脱敏 SQL',
         role: 'transform',
-        desc: '内置 MASK / MASK_HASH 脱敏函数',
+        desc: '内置掩码与哈希脱敏函数',
         defaultConfig: {
           query: "SELECT *, MASK(phone, 3, 7, '*') AS phone_mask FROM dual",
           mask_fields: ['phone_mask']
@@ -522,16 +522,16 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
     items: [
       {
         type: 'Doris',
-        label: 'Apache Doris',
+        label: '分析库 Doris 写入',
         role: 'sink',
-        desc: 'StreamLoad 高速导入 + 两阶段提交（2PC）精确一次',
+        desc: '高速批量写入 + 两阶段提交精确一次保障',
         defaultConfig: { schemaSaveMode: 'CREATE_SCHEMA_WHEN_NOT_EXIST', dataSaveMode: 'APPEND_DATA', enable2pc: true }
       },
       {
         type: 'JdbcSink',
-        label: '关系库批写',
+        label: '关系库批量写入',
         role: 'sink',
-        desc: 'PG / DM8 / MySQL / Oracle 存在即更新（UPSERT）',
+        desc: 'PG / 达梦 / MySQL / Oracle 存在即更新（UPSERT）',
         defaultConfig: {
           batchSize: 2000,
           writeMode: 'UPSERT',
@@ -541,9 +541,9 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
       },
       {
         type: 'ProblemSink',
-        label: '232 脏数据问题库',
+        label: '问题数据隔离库',
         role: 'sink',
-        desc: '承接 232 质量门禁红色旁路分流脏行',
+        desc: '承接质量门禁红色旁路分流的异常数据',
         defaultConfig: { tableName: 'public.dqc_problem_records' }
       }
     ]
@@ -561,14 +561,14 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
       },
       {
         type: 'OpenSearch',
-        label: 'OpenSearch 检索库',
+        label: '全文检索库写入',
         role: 'sink',
-        desc: '全文索引与公安情报高速检索写入',
+        desc: '全文索引与高速检索写入',
         defaultConfig: { hosts: 'http://localhost:9200', index: 'tianshu_idx', primaryKeys: 'id' }
       },
       {
         type: 'NebulaGraph',
-        label: 'NebulaGraph 图谱',
+        label: '知识图谱写入',
         role: 'sink',
         desc: '关系图谱顶点/边批量入图',
         defaultConfig: {
@@ -602,3 +602,28 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
     ]
   }
 ];
+
+const OPERATOR_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  SEATUNNEL_OPERATOR_GROUPS.flatMap(g => g.items.map(item => [item.type, item.label]))
+);
+
+export function getOperatorLabel(type?: string): string {
+  if (!type) return '算子';
+  return OPERATOR_LABEL_MAP[type] || type;
+}
+
+export const ORG_LAYER_SHORT_LABEL: Record<string, string> = {
+  ORIGINAL_240: '原始库',
+  RESOURCE_241: '资源库',
+  TOPIC_242: '主题库',
+  KNOWLEDGE: '知识库',
+  ELEMENT: '要素库',
+  BUSINESS: '业务库',
+  APPLICATION: '应用库',
+  PUBLIC_SHARED: '共享库'
+};
+
+export function formatOrgLayerLabel(code?: string): string {
+  if (!code) return '资源库';
+  return ORG_LAYER_SHORT_LABEL[code] || code;
+}

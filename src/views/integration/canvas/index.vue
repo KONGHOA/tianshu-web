@@ -47,7 +47,9 @@ import {
   SCHEMA_GATE_OPTIONS,
   SEATUNNEL_OPERATOR_GROUPS,
   SUBMIT_CHANNEL_OPTIONS,
-  SYNC_TYPE_OPTIONS
+  SYNC_TYPE_OPTIONS,
+  formatOrgLayerLabel,
+  getOperatorLabel
 } from '../components/int-constants';
 import IntTermHelp from '../components/int-term-help.vue';
 import StFlowNode, { type StNodeCardData } from '../components/st-flow-node.vue';
@@ -272,7 +274,7 @@ const virtualTableOptions = computed(() =>
 
 const modelOptions = computed(() =>
   logicalModels.value.map(m => ({
-    label: `${m.modelCode} · ${m.modelName} (${m.orgLayerCode || 'RESOURCE_241'})`,
+    label: `${m.modelCode} · ${m.modelName} (${formatOrgLayerLabel(m.orgLayerCode)})`,
     value: m.modelId
   }))
 );
@@ -360,7 +362,7 @@ const flowEdges = computed<Edge[]>(() =>
       sourceHandle: isErr ? 'error' : 'main',
       targetHandle: 'in',
       animated: isErr,
-      label: isErr ? '232 脏旁路' : undefined,
+      label: isErr ? '异常脏数据旁路' : undefined,
       labelStyle: isErr ? { fill: '#e11d48', fontSize: '10px', fontWeight: 700 } : undefined,
       style: isErr
         ? { stroke: '#f43f5e', strokeWidth: 2.2, strokeDasharray: '6 4' }
@@ -757,7 +759,7 @@ async function runPreviewCompile(silent = false, forceSynthesize = false) {
       }
       if (!silent) {
         if (data.validation.valid) {
-          window.$message?.success('拓扑与作业脚本（HOCON）编译校验通过');
+          window.$message?.success('拓扑与同步作业脚本编译校验通过');
         } else {
           window.$message?.warning(`发现 ${data.validation.errors.length} 项校验错误，已打开右侧诊断面板`);
           rightDrawer.value = 'schema';
@@ -1490,7 +1492,7 @@ onActivated(() => {
           v-for="tab in [
             { key: 'editor', label: '编排开发' },
             { key: 'runs', label: '运行与日志' },
-            { key: 'reconcile', label: '213 对账' },
+            { key: 'reconcile', label: '数据对账' },
             { key: 'versions', label: '增量水位与版本' }
           ]"
           :key="tab.key"
@@ -1543,7 +1545,7 @@ onActivated(() => {
                 v-for="m in [
                   { key: 'form', label: '表单向导' },
                   { key: 'canvas', label: '拓扑画布' },
-                  { key: 'code', label: '作业脚本（HOCON）' }
+                  { key: 'code', label: '作业脚本' }
                 ]"
                 :key="m.key"
                 type="button"
@@ -1586,9 +1588,9 @@ onActivated(() => {
               size="tiny"
               type="primary"
               secondary
-              @click="copyText(compileResult.hocon, '作业脚本（HOCON）')"
+              @click="copyText(compileResult.hocon, '作业脚本')"
             >
-              复制作业脚本（HOCON）
+              复制作业脚本
             </NButton>
           </NSpace>
         </div>
@@ -1603,12 +1605,11 @@ onActivated(() => {
                 <NAlert
                   v-if="isAdvancedTopology"
                   type="warning"
-                  title="当前任务已包含高级拓扑算子（如政法落标、SQL 清洗或 232 脏数据双端口分流）"
+                  title="当前任务已包含高级拓扑算子（如标准落标、SQL 清洗或异常数据双端口分流）"
                 >
                   <div class="flex flex-wrap items-center justify-between gap-8px">
                     <span>
-                      为避免表单简化覆盖您自定义的多分支或政法算子连线，请在「拓扑画布」中编辑节点；右侧栏仍可直接配置调度、通道与
-                      212/232 门禁。
+                      为避免表单简化覆盖您自定义的多分支或标准算子连线，请在「拓扑画布」中编辑节点；右侧栏仍可直接配置调度、通道与门禁策略。
                     </span>
                     <NButton size="small" type="primary" @click="handleSwitchEditorMode('canvas')">
                       切换至拓扑画布编辑 →
@@ -1806,13 +1807,11 @@ onActivated(() => {
                     <div class="flex items-center justify-between border-b border-slate-100 pb-8px dark:border-white/8">
                       <div class="flex items-center gap-8px">
                         <DatasourceTypeIcon :type="targetEngineType" :size="24" />
-                        <span class="text-14px text-slate-800 font-700 dark:text-slate-100">
-                          2. 目标去向（GA/DSJ 240）
-                        </span>
+                        <span class="text-14px text-slate-800 font-700 dark:text-slate-100">2. 目标去向</span>
                       </div>
                       <div class="flex items-center gap-6px">
                         <span class="text-11.5px text-slate-500">
-                          <IntTermHelp term="ga240_cols" label="GA/DSJ 240 六大公共列" />
+                          <IntTermHelp term="ga240_cols" label="标准管理公共列（6 列）" />
                         </span>
                         <NSwitch
                           v-model:value="form.injectGa240Cols"
@@ -1849,9 +1848,9 @@ onActivated(() => {
                     >
                       <div class="mb-8px flex items-center justify-between">
                         <span class="text-12px text-slate-700 font-600 dark:text-slate-200">
-                          联动标准中心：基于逻辑模型一键建 GA/DSJ 240 目标表
+                          联动标准中心：基于逻辑模型一键建标准目标表
                         </span>
-                        <NTag size="tiny" type="info" :bordered="false">四方言 DDL</NTag>
+                        <NTag size="tiny" type="info" :bordered="false">多方言 DDL</NTag>
                       </div>
                       <div class="grid grid-cols-1 gap-8px sm:grid-cols-3">
                         <NSelect
@@ -1867,7 +1866,7 @@ onActivated(() => {
                       </div>
                       <div class="mt-8px flex flex-wrap items-center justify-between gap-6px">
                         <span class="inline-flex items-center gap-4px">
-                          <NCheckbox v-model:checked="includeDualTrack">含 GA/DSJ 201 双轨归一化列</NCheckbox>
+                          <NCheckbox v-model:checked="includeDualTrack">含双轨数据归一化列</NCheckbox>
                           <IntTermHelp term="ga201_dual_track" />
                         </span>
                         <NSpace size="small">
@@ -1903,7 +1902,7 @@ onActivated(() => {
                         3. 字段映射与行内变换（共 {{ fieldMappings.length }} 列）
                       </span>
                       <span class="text-11.5px text-slate-400">
-                        如需追加 GA 码表落码、201 归一化或 232 脏数据分流，点击顶栏「拓扑画布」无缝精调
+                        如需追加标准码表落码、双轨归一化或异常数据分流，点击顶栏「拓扑画布」无缝精调
                       </span>
                     </div>
                     <NSpace size="small">
@@ -1930,7 +1929,7 @@ onActivated(() => {
                     v-if="!fieldMappings.length"
                     class="rd-8px border border-dashed border-slate-200 py-20px text-center text-12px text-slate-400 dark:border-white/12"
                   >
-                    未配置显式列映射，SeaTunnel 将按源表全列无损透传（SELECT *），并自动追加 240 公共列（若开启）
+                    未配置显式列映射，同步引擎将按源表全列无损透传（SELECT *），并自动追加标准管理公共列（若开启）
                   </div>
                   <div v-else class="flex flex-col gap-6px">
                     <div class="grid grid-cols-12 gap-8px px-6px text-11px text-slate-400 font-600">
@@ -1994,7 +1993,7 @@ onActivated(() => {
                 >
                   <div class="border-b border-slate-100 p-10px dark:border-white/8">
                     <div class="mb-6px flex items-center justify-between">
-                      <span class="text-12px text-slate-800 font-700 dark:text-slate-100">SeaTunnel + 政法算子库</span>
+                      <span class="text-12px text-slate-800 font-700 dark:text-slate-100">数据同步与治理算子库</span>
                       <NTag size="tiny" type="info" :bordered="false">7 组</NTag>
                     </div>
                     <NInput
@@ -2002,7 +2001,7 @@ onActivated(() => {
                       size="tiny"
                       round
                       clearable
-                      placeholder="搜索 Doris / SM4 / 240 / 门禁..."
+                      placeholder="搜索 Doris / SM4 / 公共列 / 门禁..."
                     />
                   </div>
                   <div class="flex-1 overflow-auto p-8px">
@@ -2056,12 +2055,12 @@ onActivated(() => {
                   <div
                     class="pointer-events-none absolute right-10px top-10px max-w-[calc(100%-64px)] truncate rd-8px border border-slate-200/80 bg-white/92 px-10px py-4px text-11px text-slate-500 shadow-xs dark:border-white/10 dark:bg-[#181b22]/92 dark:text-slate-300"
                   >
-                    点击或拖拽左侧算子入布 · 点击节点展开属性 · 点击连线确认删除 · 红色虚线为 232 脏旁路
+                    点击或拖拽左侧算子入布 · 点击节点展开属性 · 点击连线确认删除 · 红色虚线为异常数据旁路
                   </div>
                 </div>
               </div>
 
-              <!-- ===== 视图 ③：HOCON / DS 3.4.3 双栏高亮脚本视图 ===== -->
+              <!-- ===== 视图 ③：作业脚本 / 调度编排 双栏高亮脚本视图 ===== -->
               <div v-else class="grid h-full grid-cols-1 gap-12px overflow-hidden xl:grid-cols-2">
                 <div
                   class="flex flex-col overflow-hidden rd-12px border border-slate-200/90 bg-white shadow-sm dark:border-white/10 dark:bg-[#181b22]"
@@ -2072,12 +2071,12 @@ onActivated(() => {
                     <span
                       class="inline-flex items-center gap-6px text-13px text-slate-800 font-700 dark:text-slate-100"
                     >
-                      <IntTermHelp term="hocon" label="作业脚本（HOCON）" />
+                      <IntTermHelp term="hocon" label="同步作业脚本" />
                       <span class="text-11.5px text-slate-400 font-500">
                         <IntTermHelp term="config_shade" label="国密 SM4 脱敏" />
                       </span>
                     </span>
-                    <NButton size="tiny" secondary @click="copyText(compileResult?.hocon || '', '作业脚本（HOCON）')">
+                    <NButton size="tiny" secondary @click="copyText(compileResult?.hocon || '', '同步作业脚本')">
                       复制脚本
                     </NButton>
                   </div>
@@ -2092,16 +2091,14 @@ onActivated(() => {
                   <div
                     class="flex items-center justify-between border-b border-slate-100 px-12px py-8px dark:border-white/8"
                   >
-                    <span class="text-13px text-slate-800 font-700 dark:text-slate-100">
-                      DolphinScheduler 3.4.3 编排报文
-                    </span>
+                    <span class="text-13px text-slate-800 font-700 dark:text-slate-100">调度编排配置</span>
                     <NButton
                       size="tiny"
                       secondary
                       @click="
                         copyText(
                           compileResult?.dsPayload ? JSON.stringify(compileResult.dsPayload, null, 2) : '',
-                          'DS DAG JSON'
+                          '调度编排配置'
                         )
                       "
                     >
@@ -2125,7 +2122,7 @@ onActivated(() => {
               <span class="inline-flex items-center gap-4px text-13px text-slate-800 font-700 dark:text-slate-100">
                 <template v-if="rightDrawer === 'node'">算子节点配置</template>
                 <template v-else-if="rightDrawer === 'schedule'">调度周期与执行通道</template>
-                <template v-else-if="rightDrawer === 'governance'">并发限流与 212/232/213 策略</template>
+                <template v-else-if="rightDrawer === 'governance'">并发限流与治理门禁策略</template>
                 <IntTermHelp v-else term="schema_deduce" label="字段结构推演与诊断" />
               </span>
               <NButton size="tiny" quaternary @click="rightDrawer = null">收起 ✕</NButton>
@@ -2137,7 +2134,7 @@ onActivated(() => {
                 <div v-if="selectedNode" class="flex flex-col gap-10px">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-6px">
-                      <NTag size="tiny" type="info">{{ selectedNode.type }}</NTag>
+                      <NTag size="tiny" type="info">{{ getOperatorLabel(selectedNode.type) }}</NTag>
                       <span class="font-mono text-11px text-slate-400">{{ selectedNode.id }}</span>
                     </div>
                     <NButton size="tiny" type="error" quaternary @click="removeSelectedNode">删除节点</NButton>
@@ -2590,7 +2587,7 @@ onActivated(() => {
                       <NFormItem label="源字段"><NInput v-model:value="selectedNode.config.sourceColumn" /></NFormItem>
                       <NFormItem>
                         <template #label>
-                          <IntTermHelp term="ga201_dual_track" label="GA/DSJ 201 归一化规则" />
+                          <IntTermHelp term="ga201_dual_track" label="双轨数据归一化规则" />
                         </template>
                         <NSelect
                           v-model:value="selectedNode.config.normRule"
@@ -2617,7 +2614,7 @@ onActivated(() => {
 
                     <template v-if="selectedNode.type === 'GaPublic240'">
                       <div class="mb-6px text-12px text-slate-600 font-600 dark:text-slate-300">
-                        <IntTermHelp term="ga240_cols" label="GA/DSJ 240 六大公共列参数" />
+                        <IntTermHelp term="ga240_cols" label="标准管理公共列（6 列）参数" />
                       </div>
                       <NFormItem label="主键生成列(ZJLID)">
                         <NInput v-model:value="selectedNode.config.pkColumns" />
@@ -2834,13 +2831,13 @@ onActivated(() => {
                     刷新字段推演与脚本编译
                   </NButton>
 
-                  <!-- 单节点 HOCON 片段实时预览 -->
+                  <!-- 单节点脚本片段实时预览 -->
                   <div v-if="selectedNodeSnippet" class="mt-4px">
                     <div class="mb-4px flex items-center justify-between">
                       <span class="text-11.5px text-slate-600 font-600 dark:text-slate-300">
-                        <IntTermHelp term="hocon" label="当前节点作业脚本片段（HOCON）" />
+                        <IntTermHelp term="hocon" label="当前节点作业脚本片段" />
                       </span>
-                      <NButton size="tiny" quaternary @click="copyText(selectedNodeSnippet, '节点作业脚本（HOCON）')">
+                      <NButton size="tiny" quaternary @click="copyText(selectedNodeSnippet, '节点作业脚本')">
                         复制
                       </NButton>
                     </div>
@@ -2856,7 +2853,7 @@ onActivated(() => {
               <!-- Drawer 2: 调度与通道 -->
               <template v-else-if="rightDrawer === 'schedule'">
                 <NAlert v-if="hasStreamCronConflict" type="error" size="small" class="mb-10px">
-                  防呆提醒：实时流/整库多表模式不可同时配置定时表达式（Cron），请改用 Zeta 常驻直连或清空定时表达式。
+                  防呆提醒：实时流/整库多表模式不可同时配置定时表达式（Cron），请改用实时常驻引擎或清空定时表达式。
                 </NAlert>
                 <NForm label-placement="top" size="small">
                   <NFormItem label="作业运行模式">
@@ -2868,20 +2865,20 @@ onActivated(() => {
                   <NFormItem label="底层执行与编排通道">
                     <NSelect v-model:value="form.submitChannel" :options="SUBMIT_CHANNEL_OPTIONS" />
                   </NFormItem>
-                  <NFormItem label="SeaTunnel Zeta 计算集群">
+                  <NFormItem label="同步计算集群">
                     <NSelect
                       v-model:value="form.zetaClusterId"
                       :options="zetaOptions"
                       clearable
-                      placeholder="默认 Zeta 集群"
+                      placeholder="默认同步计算集群"
                     />
                   </NFormItem>
-                  <NFormItem label="DolphinScheduler 3.4.3 集群">
+                  <NFormItem label="定时调度集群">
                     <NSelect
                       v-model:value="form.dsClusterId"
                       :options="dsClusterOptions"
                       clearable
-                      placeholder="默认 DS 集群"
+                      placeholder="默认定时调度集群"
                     />
                   </NFormItem>
                   <NFormItem>
@@ -2943,22 +2940,22 @@ onActivated(() => {
                   </NGrid>
                   <NFormItem>
                     <template #label>
-                      <IntTermHelp term="schema_gate" label="Schema 门禁（GA/DSJ 212）" />
+                      <IntTermHelp term="schema_gate" label="表结构变更门禁" />
                     </template>
                     <NSelect v-model:value="form.schemaGatePolicy" :options="SCHEMA_GATE_OPTIONS" />
                   </NFormItem>
                   <NFormItem>
                     <template #label>
-                      <IntTermHelp term="dirty_policy" label="脏数据处置（GA/DSJ 232）" />
+                      <IntTermHelp term="dirty_policy" label="异常脏数据处置" />
                     </template>
                     <NSelect v-model:value="form.dirtyPolicy" :options="DIRTY_POLICY_OPTIONS" />
                   </NFormItem>
-                  <NFormItem label="213 公安资源编码">
-                    <NInput v-model:value="form.resourceCode" placeholder="选填，如 GA_RES_430000_001" />
+                  <NFormItem label="数据资源编码">
+                    <NInput v-model:value="form.resourceCode" placeholder="选填，如 RES_430000_001" />
                   </NFormItem>
                   <div class="flex flex-col gap-8px rd-8px bg-slate-50 p-10px dark:bg-white/[0.03]">
                     <div class="flex items-center justify-between text-12px">
-                      <IntTermHelp term="reconcile_213" label="接入完毕自动触发 213 对账" />
+                      <IntTermHelp term="reconcile_213" label="接入完毕自动触发数据对账" />
                       <NSwitch
                         v-model:value="form.reconcileEnabled"
                         checked-value="1"
@@ -2967,11 +2964,11 @@ onActivated(() => {
                       />
                     </div>
                     <div class="flex items-center justify-between text-12px">
-                      <span>自动回写 SEATUNNEL 血缘与 231 扫描</span>
+                      <span>自动回写数据血缘与安全传播扫描</span>
                       <NSwitch v-model:value="form.lineageEnabled" checked-value="1" unchecked-value="0" size="small" />
                     </div>
                     <div class="flex items-center justify-between text-12px">
-                      <span>文件源自动过滤 .tmp 临时包 (212)</span>
+                      <span>文件源自动过滤 .tmp 临时未写完文件</span>
                       <NSwitch v-model:value="form.ignoreTmpFile" size="small" />
                     </div>
                   </div>
@@ -3045,7 +3042,7 @@ onActivated(() => {
 
                     <template v-if="selectedNodeSchema.errorOutputColumns?.length">
                       <NDivider title-placement="left" class="!my-6px">
-                        232 脏数据旁路端口 ({{ selectedNodeSchema.errorOutputColumns.length }} 列)
+                        异常脏数据旁路端口 ({{ selectedNodeSchema.errorOutputColumns.length }} 列)
                       </NDivider>
                       <div class="flex flex-col gap-4px">
                         <div
@@ -3135,7 +3132,7 @@ onActivated(() => {
     <!-- 发布确认弹窗 -->
     <NModal v-model:show="publishModalShow" preset="card" title="发布当前同步任务上线" style="width: 460px">
       <NForm label-placement="left" :label-width="150" size="small">
-        <NFormItem label="同步到 DS 3.4.3 编排">
+        <NFormItem label="同步到定时调度引擎">
           <NSwitch v-model:value="publishOpts.syncToDolphin" :disabled="!form.submitChannel.startsWith('DOLPHIN')" />
         </NFormItem>
         <NFormItem>
@@ -3214,10 +3211,10 @@ onActivated(() => {
                 :max-height="420"
               />
             </NTabPane>
-            <NTabPane name="dirty" :tab="`232 脏旁路拦截 (${dryRunResult.dirtyRows.length} 行)`">
+            <NTabPane name="dirty" :tab="`异常脏数据拦截 (${dryRunResult.dirtyRows.length} 行)`">
               <NEmpty
                 v-if="!dryRunResult.dirtyRows.length"
-                description="本次抽样无违反 232 质量规则的脏行"
+                description="本次抽样无违反数据质量规则的异常脏行"
                 class="py-32px"
               />
               <NDataTable

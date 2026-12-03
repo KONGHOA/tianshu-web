@@ -35,7 +35,7 @@ const columns: DataTableColumns<Api.Integration.OverviewAppendixAKpi> = [
     render: r => h('span', { class: 'font-mono text-12px text-slate-500 tabular-nums dark:text-slate-400' }, r.code)
   },
   {
-    title: '表 A.1 考核指标',
+    title: '考核指标',
     key: 'name',
     width: 185,
     ellipsis: { tooltip: true }
@@ -61,7 +61,7 @@ const columns: DataTableColumns<Api.Integration.OverviewAppendixAKpi> = [
       )
   },
   {
-    title: '部标目标',
+    title: '达标目标',
     key: 'targetValue',
     width: 110,
     align: 'right',
@@ -90,7 +90,7 @@ const columns: DataTableColumns<Api.Integration.OverviewAppendixAKpi> = [
 
 <template>
   <NDrawer :show="show" :width="900" class="max-w-[94vw]" @update:show="emit('update:show', $event)">
-    <NDrawerContent title="GA/DSJ 233-2019 附录 A · 25 项官方考核指标" closable>
+    <NDrawerContent title="数据接入运行考核指标 · 25 项" closable>
       <div class="mb-12px flex flex-wrap items-center justify-between gap-10px">
         <div class="inline-flex rd-8px bg-slate-900/[0.045] p-2px dark:bg-white/[0.07]">
           <button

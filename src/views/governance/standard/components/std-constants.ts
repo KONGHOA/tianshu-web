@@ -194,10 +194,10 @@ export const TRIGGER_STAGE_OPTIONS = [
 ];
 
 export const ON_ERROR_POLICY_OPTIONS = [
-  { label: '旁路送 232 脏码隔离 (ROUTE_232_QUARANTINE)', value: 'ROUTE_232_QUARANTINE' },
-  { label: '原值暂留待查 (KEEP_RAW)', value: 'KEEP_RAW' },
-  { label: '异常置空 (SET_NULL)', value: 'SET_NULL' },
-  { label: '阻断报错 (ABORT)', value: 'ABORT' }
+  { label: '旁路送问题数据隔离库', value: 'ROUTE_232_QUARANTINE' },
+  { label: '原值暂留待查', value: 'KEEP_RAW' },
+  { label: '异常置空', value: 'SET_NULL' },
+  { label: '阻断报错', value: 'ABORT' }
 ];
 
 export const SECURITY_DERIVE_POLICY_OPTIONS = [
@@ -212,7 +212,7 @@ export const DIALECT_OPTIONS = [
   { label: '达梦 DM8', value: 'dm8' },
   { label: 'MySQL', value: 'mysql' },
   { label: 'Spark SQL', value: 'spark' },
-  { label: 'SeaTunnel', value: 'seatunnel' }
+  { label: '天枢同步引擎', value: 'seatunnel' }
 ];
 
 export const DQ_CATEGORY_OPTIONS = [
@@ -226,7 +226,7 @@ export const DQ_CATEGORY_OPTIONS = [
 ];
 
 export const QUICK_APPROVAL_OPINIONS = [
-  '符合 GA/DSJ 201-2019 与 GA/T 541 规范要求，同意流转下一节点。',
+  '符合数据元与标准变更规范要求，同意流转下一节点。',
   '前置形式审查与编码规则校验通过，同意进入技术评审。',
   '技术口径、值域代码集及安全分级规则绑定完整，同意发布为现行标准。',
   '中文名称/说明口径不够清晰或缺失值域约束，请按规范补充后重提。'
@@ -289,12 +289,12 @@ export function computeReversedNormCode(internalId?: string): string {
 
 export const ORG_LAYER_OPTIONS = [
   { label: 'ODS 贴源原始层', value: 'ODS' },
-  { label: '240 原始库 (ORIGINAL_240)', value: 'ORIGINAL_240' },
-  { label: '241 资源库 (RESOURCE_241)', value: 'RESOURCE_241' },
-  { label: '242 主题库 (TOPIC_242)', value: 'TOPIC_242' },
-  { label: '04 知识库 (KNOWLEDGE_04)', value: 'KNOWLEDGE_04' },
-  { label: '05 业务库 (BUSINESS_05)', value: 'BUSINESS_05' },
-  { label: '243 索引库 (INDEX_243)', value: 'INDEX_243' }
+  { label: '01 原始库', value: 'ORIGINAL_240' },
+  { label: '02 资源库', value: 'RESOURCE_241' },
+  { label: '03 主题库', value: 'TOPIC_242' },
+  { label: '04 知识库', value: 'KNOWLEDGE_04' },
+  { label: '05 业务库', value: 'BUSINESS_05' },
+  { label: '06 索引库', value: 'INDEX_243' }
 ];
 
 export const MODEL_STATUS_OPTIONS = [
@@ -339,7 +339,7 @@ export const CONFIRM_STATUS_MAP: Record<
 };
 
 export const MAPPING_SOURCE_LABEL_MAP: Record<string, string> = {
-  CLASSIFICATION_LINK: '210 识别反推',
+  CLASSIFICATION_LINK: '智能分类反推',
   AUTO_RECOMMEND: '智能推荐',
   MODEL_INHERIT: '模型继承',
   MANUAL: '人工落标'

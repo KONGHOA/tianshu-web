@@ -34,7 +34,7 @@ const dialectOptions: SelectOption[] = [
   { label: 'Hive / Spark SQL', value: 'hive' }
 ];
 
-const SAMPLE_SQL = `-- 支持 DolphinScheduler 参数占位符 ($[yyyyMMdd]、\${biz_date}) 与跨语句临时表穿透
+const SAMPLE_SQL = `-- 支持调度参数占位符 ($[yyyyMMdd]、\${biz_date}) 与跨语句临时表穿透
 CREATE TEMP TABLE tmp_person_clean AS
 SELECT
   t1.gmsfhm AS sfzh,
@@ -198,7 +198,7 @@ async function runParse(commitToGraph: boolean) {
   <NModal
     v-model:show="visible"
     preset="card"
-    title="SQL 血缘在线解析工作台（支持 CTE / 临时表穿透 / DolphinScheduler 变量）"
+    title="SQL 血缘在线解析工作台（支持 CTE / 临时表穿透 / 调度参数变量）"
     class="w-920px max-w-94vw"
     :bordered="false"
   >
@@ -231,7 +231,7 @@ async function runParse(commitToGraph: boolean) {
         </div>
         <div>
           <div class="mb-4px text-11.5px text-slate-500">关联作业名称（可选）</div>
-          <NInput v-model:value="form.pipelineName" size="small" placeholder="如 DS_人口汇总加工" />
+          <NInput v-model:value="form.pipelineName" size="small" placeholder="如 实有人口汇总加工任务" />
         </div>
       </div>
 
@@ -247,7 +247,7 @@ async function runParse(commitToGraph: boolean) {
           type="textarea"
           :rows="8"
           class="font-mono text-12px"
-          placeholder="粘贴 ETL SQL、视图 DDL 或 DolphinScheduler SQL 节点脚本..."
+          placeholder="粘贴加工 SQL、视图 DDL 或定时调度 SQL 节点脚本..."
         />
       </div>
 
@@ -300,7 +300,7 @@ async function runParse(commitToGraph: boolean) {
               </div>
               <div class="flex items-center gap-6px">
                 <DictTag size="tiny" :value="edge.transformType || 'DIRECT'" dict-code="gov_lineage_transform" />
-                <NTag v-if="edge.usedFallbackParser" size="tiny" :bordered="false" type="warning">Druid 兜底</NTag>
+                <NTag v-if="edge.usedFallbackParser" size="tiny" :bordered="false" type="warning">兜底解析</NTag>
                 <span class="text-11px text-slate-400">置信度 {{ edge.confidenceScore }}%</span>
               </div>
             </div>
@@ -329,7 +329,7 @@ async function runParse(commitToGraph: boolean) {
     <template #footer>
       <div class="flex items-center justify-between">
         <span class="text-11.5px text-slate-400">
-          预览不会修改数据库；确认写入后将自动更新血缘图谱并触发 GADSJ 231 合规校验
+          预览不会修改数据库；确认写入后将自动更新血缘图谱并触发安全合规校验
         </span>
         <div class="flex items-center gap-8px">
           <NButton size="small" @click="visible = false">取消</NButton>

@@ -193,7 +193,7 @@ const tableColumns = computed<DataTableColumns<Api.Governance.LineageImpactItem>
           : h('span', { class: 'text-slate-400' }, '-')
     },
     {
-      title: '231 安全 / 异常风险',
+      title: '安全 / 异常风险',
       key: 'securityRisks',
       minWidth: 160,
       render: row => {
@@ -219,7 +219,7 @@ const tableColumns = computed<DataTableColumns<Api.Governance.LineageImpactItem>
       }
     },
     {
-      title: '关联 234 应用 / 责任单位',
+      title: '关联应用系统 / 责任单位',
       key: 'appName',
       width: 150,
       ellipsis: { tooltip: true },

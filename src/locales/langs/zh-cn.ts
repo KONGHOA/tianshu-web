@@ -330,7 +330,7 @@ const local: App.I18n.Schema = {
     integration_overview: '接入总览',
     integration_jobs: '同步任务',
     integration_canvas: '同步任务工作台',
-    integration_reconcile: '213 数据对账',
+    integration_reconcile: '数据对账',
     integration_ops: '运维与引擎'
   },
   menu: {

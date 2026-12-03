@@ -284,7 +284,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
   },
   {
     key: 'stdCompliance',
-    title: '标准贯标 / 231安全 / 232红点',
+    title: '标准贯标 / 安全分级 / 异常码值',
     minWidth: 240,
     render: row => {
       const comp = complianceMap.value[String(row.columnId)];
@@ -318,7 +318,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
                       </div>
                     )}
                     {comp?.codeSetCode && <div>代码集：{comp.codeSetCode}</div>}
-                    {sjxbh && <div>SJXBH：{sjxbh}</div>}
+                    {sjxbh && <div>数据项编码：{sjxbh}</div>}
                     {comp?.matchReason && <div>来源：{comp.matchReason}</div>}
                   </div>
                 )
@@ -339,13 +339,13 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
           )}
           {sensCode && (
             <NTag size="tiny" bordered={false} type={sensCode === '01' ? 'default' : 'error'}>
-              {SENSITIVITY_LABELS[sensCode] || `231:${sensCode}`}
+              {SENSITIVITY_LABELS[sensCode] || `敏感:${sensCode}`}
             </NTag>
           )}
           {dirtyCount > 0 && (
             <span class="inline-flex cursor-pointer" onClick={() => openStandardCompliance('quarantine')}>
               <NTag size="tiny" round type="error">
-                232脏码 {dirtyCount}
+                异常码值 {dirtyCount}
               </NTag>
             </span>
           )}
@@ -374,7 +374,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
         </span>
         <span
           class="inline-flex cursor-pointer items-center rd-full bg-primary/10 px-8px py-2px text-11px text-primary font-500 tabular-nums hover:bg-primary/15"
-          title="点击前往数据标准中心执行一键贯标与231安全派生"
+          title="点击前往数据标准中心执行一键贯标与安全分级派生"
           @click="openStandardCompliance('compliance')"
         >
           标准贯标 {{ stdConfirmedCount }}/{{ allColumns.length }}
@@ -382,11 +382,11 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
         <span
           v-if="totalOpenDirtyCount > 0"
           class="inline-flex cursor-pointer items-center gap-4px rd-full bg-rose-500/12 px-8px py-2px text-11px text-rose-600 font-600 tabular-nums"
-          title="存在待处置的 GA/DSJ 232 脏码隔离或原值暂留项，点击前往处置"
+          title="存在待处置的异常码值隔离或原值暂留项，点击前往处置"
           @click="openStandardCompliance('quarantine')"
         >
           <span class="h-6px w-6px rd-full bg-rose-500" />
-          232 脏码 {{ totalOpenDirtyCount }}
+          异常码值 {{ totalOpenDirtyCount }}
         </span>
         <span
           v-if="modifiedCount > 0"

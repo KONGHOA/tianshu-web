@@ -395,7 +395,7 @@ onMounted(() => {
           <template v-else-if="canReviewSelected">
             <div class="mb-6px flex flex-wrap items-center justify-between gap-6px text-12px">
               <span class="font-semibold">
-                GA/T 541 节点审签裁决（以您已获授权的 [{{ selectedOrder.requiredRole }}] 角色执行）
+                标准变更节点审签裁决（以您已获授权的 [{{ selectedOrder.requiredRole }}] 角色执行）
               </span>
               <NTag
                 v-if="userAuth?.superAdmin && String(selectedOrder.createBy) === String(userAuth?.userId)"
@@ -495,7 +495,7 @@ onMounted(() => {
           </NTimeline>
         </div>
       </template>
-      <NEmpty v-else description="请从左侧选择一张 GA/T 541 审批单查看详情" class="py-48px" />
+      <NEmpty v-else description="请从左侧选择一张标准变更审批单查看详情" class="py-48px" />
     </NCard>
 
     <DeFormDrawer

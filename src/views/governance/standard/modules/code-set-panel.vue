@@ -103,7 +103,7 @@ const csNameError = computed(() => {
 
 const csReasonError = computed(() => {
   if (csSubmitAttempted.value && csForm.value.status === '标准' && !String(csForm.value.changeReason ?? '').trim()) {
-    return '标准态代码集变更必须填写 GA/T 541 变更理由';
+    return '标准态代码集变更必须填写变更理由';
   }
   return '';
 });
@@ -204,9 +204,9 @@ const transcodeModeOptions = [
 ];
 
 const unmatchedPolicyOptions = [
-  { label: 'DIRTY_ISOLATE (送 232 脏码隔离库)', value: 'DIRTY_ISOLATE' },
-  { label: 'KEEP_RAW (原值暂留观察池)', value: 'KEEP_RAW' },
-  { label: 'FALLBACK_CODE (转兜底标准码)', value: 'FALLBACK_CODE' }
+  { label: '送问题数据隔离库', value: 'DIRTY_ISOLATE' },
+  { label: '原值暂留观察池', value: 'KEEP_RAW' },
+  { label: '转兜底标准码', value: 'FALLBACK_CODE' }
 ];
 
 const validParentOptions = computed(() =>
@@ -386,9 +386,7 @@ async function handleSaveCodeSet(submitForApproval: boolean) {
       return;
     }
     window.$message?.success(
-      data?.mode === 'STAGING_CHANGE_ORDER'
-        ? '标准代码集已生成 GA/T 541 Staging 变更单（主表零脏写）'
-        : '标准代码集已保存'
+      data?.mode === 'STAGING_CHANGE_ORDER' ? '标准代码集已生成变更审批草稿单（不影响现行标准）' : '标准代码集已保存'
     );
     csModalShow.value = false;
     if (data?.codeSet?.codeSetId) {
@@ -403,9 +401,9 @@ async function handleSaveCodeSet(submitForApproval: boolean) {
 
 async function handleSubmitApproval() {
   if (!detail.value) return;
-  const { error } = await fetchSubmitStdCodeSet(detail.value.codeSet.codeSetId, { reason: '提交 GA/T 541 审批' });
+  const { error } = await fetchSubmitStdCodeSet(detail.value.codeSet.codeSetId, { reason: '提交变更审批' });
   if (!error) {
-    window.$message?.success('代码集已提交 GA/T 541 审批流程');
+    window.$message?.success('代码集已提交标准变更审批流程');
     await selectCodeSet(detail.value.codeSet.codeSetId);
     emit('changed');
   }
@@ -708,7 +706,7 @@ onMounted(loadList);
                   type="primary"
                   @click="handleSubmitApproval"
                 >
-                  提交 541 审批
+                  提交变更审批
                 </NButton>
                 <NButton
                   v-if="detail.activeOrderStatus === 'RETURNED' && detail.activeOrderId"
@@ -872,7 +870,7 @@ onMounted(loadList);
 
             <NTabPane name="refs" :tab="`引用数据元影响清单 (${detail.referencingElements.length})`">
               <NAlert type="info" :bordered="false" class="mb-10px text-12px">
-                GA/DSJ 201 升版级联规则：当本代码集经 GA/T 541 审批发布新版本时，下列所有引用数据元的版本号后缀
+                代码集升版级联规则：当本代码集经审批发布新版本时，下列所有引用数据元的版本号后缀
                 <b>(x)</b>
                 将自动级联更新；存在引用时本代码集严禁物理删除。
               </NAlert>
@@ -898,7 +896,7 @@ onMounted(loadList);
                               </span>
                             </template>
                             <div class="text-12px leading-relaxed">
-                              GA/DSJ 201 规范：m.n 为数据元自身版本，括号内 (x)
+                              版本规则：m.n 为数据元自身版本，括号内 (x)
                               为所引用代码集的版本号；本代码集发布新版本后，(x) 将自动级联更新。
                             </div>
                           </NTooltip>
@@ -1013,16 +1011,16 @@ onMounted(loadList);
           <NFormItem label="自适应维表阈值" :show-feedback="false">
             <NInputNumber v-model:value="csForm.lookupThreshold" :min="5" :max="1000" size="small" class="w-full" />
           </NFormItem>
-          <NFormItem label="转码编译模式（痛点2双引擎）" class="col-span-2" :show-feedback="false">
+          <NFormItem label="转码编译模式" class="col-span-2" :show-feedback="false">
             <NSelect v-model:value="csForm.transcodeMode" :options="transcodeModeOptions" size="small" />
           </NFormItem>
-          <NFormItem label="未命中默认处置（痛点4三态）" :show-feedback="false">
+          <NFormItem label="未命中默认处置" :show-feedback="false">
             <NSelect v-model:value="csForm.unmatchedDefaultPolicy" :options="unmatchedPolicyOptions" size="small" />
           </NFormItem>
           <NFormItem label="兜底标准码值（可选）" :show-feedback="false">
             <NInput v-model:value="csForm.fallbackCodeValue" placeholder="如 9 或 99" size="small" />
           </NFormItem>
-          <NFormItem label="提交机构 (A3)" :show-feedback="false">
+          <NFormItem label="提交机构" :show-feedback="false">
             <NInput v-model:value="csForm.submitOrg" size="small" />
           </NFormItem>
           <NFormItem label="归口管理单位" :show-feedback="false">
@@ -1039,7 +1037,7 @@ onMounted(loadList);
           </NFormItem>
           <NFormItem
             v-if="csForm.status === '标准'"
-            label="GA/T 541 变更理由"
+            label="变更理由"
             required
             class="col-span-2"
             :validation-status="csReasonError ? 'error' : undefined"
@@ -1170,7 +1168,7 @@ onMounted(loadList);
     </NModal>
 
     <!-- 废止确认弹窗 -->
-    <NModal v-model:show="deprecateShow" preset="card" title="发起 GA/T 541 代码集废止审批" class="w-480px">
+    <NModal v-model:show="deprecateShow" preset="card" title="发起代码集废止审批" class="w-480px">
       <div class="flex-col gap-10px">
         <NAlert type="warning" :bordered="false" class="text-12px">
           废止将走精简审批流程（跳过形式审查，直接进入技术评审 → 终审批准），批准后永久保留在历史归档库。

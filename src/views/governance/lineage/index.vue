@@ -159,7 +159,7 @@ onMounted(() => {
           @click="activeTab = 'security'"
         >
           <div class="flex items-center justify-between text-12px text-slate-500">
-            <span>231 安全传播风险</span>
+            <span>安全传播风险</span>
             <icon-carbon-security class="text-16px text-rose-500" />
           </div>
           <div class="mt-8px flex items-baseline gap-8px">
@@ -241,7 +241,7 @@ onMounted(() => {
         <NTabPane name="security">
           <template #tab>
             <div class="flex items-center gap-6px">
-              <span>231 安全传播预警</span>
+              <span>数据安全传播预警</span>
               <NTag v-if="(overview?.openSecurityAlerts ?? 0) > 0" size="tiny" :bordered="false" type="error" round>
                 {{ overview?.openSecurityAlerts }}
               </NTag>

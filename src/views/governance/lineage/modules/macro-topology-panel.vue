@@ -34,12 +34,12 @@ const edgeDetailVisible = ref(false);
 
 const lensOptions: { label: string; value: Api.Governance.LineageMacroLens; desc: string }[] = [
   {
-    label: '公安六库层级 (GA 200)',
+    label: '组织库层级',
     value: 'ORG_LAYER',
     desc: '原始库 → 资源库 → 主题库 → 知识库 → 业务库 → 专题库 → 应用服务'
   },
   { label: '数据源跨库流向', value: 'DATASOURCE', desc: '展示跨数据库实例、异构存储引擎之间的宏观数据流动与跨库风险' },
-  { label: '234 警务应用视角', value: 'APPLICATION', desc: '展示元数据表与 GADSJ 234 业务应用系统间的汇聚与消费关系' },
+  { label: '业务应用系统视角', value: 'APPLICATION', desc: '展示元数据表与业务应用系统间的汇聚与消费关系' },
   { label: '警务业务域视角', value: 'DOMAIN', desc: '按公安业务分类域聚合血缘链路，洞察跨警种数据共享态势' }
 ];
 
@@ -117,7 +117,7 @@ function layoutMacroGraph() {
       targetHandle: 'in',
       type: 'smoothstep',
       animated: e.hasSecurityRisk,
-      label: e.hasSecurityRisk ? `${label} · 231风险` : label,
+      label: e.hasSecurityRisk ? `${label} · 安全风险` : label,
       labelStyle: {
         fontSize: '11px',
         fontWeight: e.hasSecurityRisk ? 700 : 500,
@@ -247,9 +247,9 @@ defineExpose({ reload: loadMacro });
           <NDescriptions :column="2" size="small" bordered label-placement="left">
             <NDescriptionsItem label="表级血缘边数">{{ selectedEdge.tableEdgeCount }}</NDescriptionsItem>
             <NDescriptionsItem label="字段级映射数">{{ selectedEdge.columnEdgeCount }}</NDescriptionsItem>
-            <NDescriptionsItem label="231 安全状态" :span="2">
+            <NDescriptionsItem label="安全传播状态" :span="2">
               <NTag v-if="selectedEdge.hasSecurityRisk" size="small" :bordered="false" type="error">
-                存在未处置 231 安全传播风险
+                存在未处置安全传播风险
               </NTag>
               <NTag v-else size="small" :bordered="false" type="success">合规正常</NTag>
             </NDescriptionsItem>

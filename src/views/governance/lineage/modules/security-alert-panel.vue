@@ -83,7 +83,7 @@ async function handleFullScan() {
   try {
     const { data, error } = await fetchScanLineageSecurityAlerts();
     if (!error) {
-      window.$message?.success(`全域 GADSJ 231 合规扫描完成，检出风险记录 ${data?.detectedCount ?? 0} 条`);
+      window.$message?.success(`全域安全合规扫描完成，检出风险记录 ${data?.detectedCount ?? 0} 条`);
       query.pageNum = 1;
       await loadAlerts();
       emit('changed');
@@ -249,14 +249,14 @@ defineExpose({ reload: loadAlerts });
   <div class="flex flex-col gap-12px">
     <NAlert type="info" :bordered="false" size="small">
       依据
-      <strong>GADSJ 231（数据安全分类分级规范）</strong>
+      <strong>数据安全分类分级规范</strong>
       ，平台在血缘建边与扫描时自动校验三类安全传播红线： ①
       <strong>降密派生</strong>
       （上游高敏感表流入下游低敏感表）；②
       <strong>侦控手段外溢</strong>
-      （01 侦控数据流入非侦控下游表）；③
-      <strong>附表 A.2 18 条合表关联推导风险</strong>
-      （多表 JOIN 合表导致信息敏感级跃升）。
+      （侦控手段数据流入非侦控下游表）；③
+      <strong>合表关联推导风险</strong>
+      （多表关联汇总导致信息敏感级别跃升）。
     </NAlert>
 
     <div class="flex flex-wrap items-center justify-between gap-8px">
@@ -312,7 +312,7 @@ defineExpose({ reload: loadAlerts });
         <template #icon>
           <icon-carbon-security class="text-14px" />
         </template>
-        一键全域 231 合规扫描
+        一键全域安全合规扫描
       </NButton>
     </div>
 
@@ -343,7 +343,7 @@ defineExpose({ reload: loadAlerts });
     />
 
     <!-- 安全预警处置 / 审批例外弹窗 -->
-    <NModal v-model:show="handleModalShow" preset="card" title="GADSJ 231 血缘安全预警处置" class="w-540px">
+    <NModal v-model:show="handleModalShow" preset="card" title="数据安全传播预警处置" class="w-540px">
       <div v-if="currentAlert" class="flex flex-col gap-12px">
         <div class="rd-6px bg-rose-50/80 p-10px text-12px dark:bg-rose-500/10">
           <div class="font-600 text-rose-700 dark:text-rose-300">{{ currentAlert.riskTitle }}</div>

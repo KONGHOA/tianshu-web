@@ -525,7 +525,7 @@ watch(visible, val => {
         >
           <div>
             <div class="text-13px text-slate-800 font-600 dark:text-slate-100">
-              GA/DSJ 234 · 230 · 213 · 240 · 231 治理属性（本步选填，可随时补录）
+              数据治理与合规属性（本步选填，可随时补录）
             </div>
             <div class="mt-2px text-12px text-slate-500 dark:text-slate-400">
               关联应用系统后自动回填事权与管理单位；待正式目录编目或数据接入前再做强校验。
@@ -547,7 +547,7 @@ watch(visible, val => {
 
         <NForm :model="formModel" label-placement="top" size="small">
           <NGrid :cols="2" :x-gap="14">
-            <NFormItemGi label="关联来源应用系统（GADSJ 234）" :span="2">
+            <NFormItemGi label="关联来源应用系统" :span="2">
               <NSelect
                 :value="formModel.appId"
                 :options="appSelectOptions"
@@ -557,19 +557,19 @@ watch(visible, val => {
                 @update:value="handleAppSelect"
               />
             </NFormItemGi>
-            <NFormItemGi label="事权单位代码（GA/T 380 / 信用码）">
+            <NFormItemGi label="事权单位代码（单位编码 / 信用码）">
               <NInput v-model:value="formModel.ownerOrgCode" placeholder="如 430000000000" clearable />
             </NFormItemGi>
             <NFormItemGi label="事权单位名称">
               <NInput v-model:value="formModel.ownerOrgName" placeholder="如 湖南省公安厅治安总队" clearable />
             </NFormItemGi>
-            <NFormItemGi label="管理单位代码（GA/T 380 12位）">
+            <NFormItemGi label="管理单位代码（12 位）">
               <NInput v-model:value="formModel.manageOrgCode" placeholder="如 430000000000" clearable />
             </NFormItemGi>
             <NFormItemGi label="管理单位名称">
               <NInput v-model:value="formModel.manageOrgName" placeholder="如 湖南省公安厅大数据中心" clearable />
             </NFormItemGi>
-            <NFormItemGi label="数据来源分类（GADSJ 230 五位两级码）">
+            <NFormItemGi label="数据来源分类">
               <NSelect
                 v-model:value="formModel.sourceTypeCode"
                 :options="sourceTypeOptions"
@@ -578,7 +578,7 @@ watch(visible, val => {
                 placeholder="选择来源分类"
               />
             </NFormItemGi>
-            <NFormItemGi label="数据获取方式（GADSJ 230/231）">
+            <NFormItemGi label="数据获取方式">
               <NSelect
                 v-model:value="formModel.acquireModeCode"
                 :options="acquireModeOptions"
@@ -586,17 +586,17 @@ watch(visible, val => {
                 placeholder="侦控 / 管控 / 管理 / 公开"
               />
             </NFormItemGi>
-            <NFormItemGi label="采集地行政区划代码（GADSJ 240 6位）">
+            <NFormItemGi label="采集地行政区划代码（6 位）">
               <NInput v-model:value="formModel.collectRegionCode" placeholder="如 430100（长沙市）" clearable />
             </NFormItemGi>
-            <NFormItemGi label="默认记录敏感级别（GADSJ 231: 01~99）">
+            <NFormItemGi label="默认记录敏感级别（01~99）">
               <NInput
                 v-model:value="formModel.defaultSensitivityLevel"
                 placeholder="数值越小越敏感，如 01 / 30 / 50"
                 clearable
               />
             </NFormItemGi>
-            <NFormItemGi label="更新周期（GADSJ 230）">
+            <NFormItemGi label="更新周期">
               <NSelect
                 v-model:value="formModel.updateCycleCode"
                 :options="updateCycleOptions"
@@ -604,7 +604,7 @@ watch(visible, val => {
                 placeholder="选择更新周期"
               />
             </NFormItemGi>
-            <NFormItemGi label="接入提供方式（GADSJ 210）">
+            <NFormItemGi label="数据提供方式">
               <NSelect
                 v-model:value="formModel.provideMode"
                 :options="provideModeOptions"
@@ -618,7 +618,7 @@ watch(visible, val => {
             <NFormItemGi label="联系人电话">
               <NInput v-model:value="formModel.contactPhone" placeholder="联系电话或警务通号" clearable />
             </NFormItemGi>
-            <NFormItemGi label="数据提供方编号（GADSJ 213 SJTGFBH）" :span="2">
+            <NFormItemGi label="数据提供方编号" :span="2">
               <NInput
                 v-model:value="formModel.providerCode"
                 placeholder="留空且填写事权单位代码时自动生成 DP-单位代码-5位流水"

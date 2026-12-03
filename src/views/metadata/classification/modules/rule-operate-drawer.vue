@@ -210,7 +210,7 @@ watch(
   <NDrawer v-model:show="visible" :width="640" display-directive="show">
     <NDrawerContent :title="drawerTitle" closable :native-scrollbar="false">
       <NAlert v-if="isBuiltinEdit" type="info" size="small" class="mb-12px">
-        系统预置规则的编码不可更改（保证与内置字典一致），其余匹配正则、双阈值、231 映射与脱敏策略均可按业务自由调优。
+        系统预置规则的编码不可更改（保证与内置字典一致），其余匹配正则、双阈值、安全分级映射与脱敏策略均可按业务自由调优。
       </NAlert>
 
       <NForm ref="formRef" :model="model" :rules="rules" label-placement="top" size="small">
@@ -332,10 +332,10 @@ watch(
           </NGridItem>
         </NGrid>
 
-        <NDivider title-placement="left" class="!my-8px">GADSJ 231 分级推荐与动态脱敏联动</NDivider>
+        <NDivider title-placement="left" class="!my-8px">敏感分级推荐与动态脱敏联动</NDivider>
         <NGrid :cols="3" :x-gap="12">
           <NGridItem>
-            <NFormItem label="推荐 231 字段分类" path="fieldCategoryCode">
+            <NFormItem label="推荐字段安全分类" path="fieldCategoryCode">
               <NSelect
                 v-model:value="model.fieldCategoryCode"
                 :options="fieldCategoryOptions"
@@ -346,7 +346,7 @@ watch(
             </NFormItem>
           </NGridItem>
           <NGridItem>
-            <NFormItem label="推荐 231 敏感度" path="sensitivityCategoryCode">
+            <NFormItem label="推荐敏感度级别" path="sensitivityCategoryCode">
               <NSelect
                 v-model:value="model.sensitivityCategoryCode"
                 :options="sensitivityOptions"

@@ -317,10 +317,10 @@ async function handleExportAppendixA(format: 'xlsx' | 'csv') {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `tianshu_ga233_appendix_a_25kpis_${new Date().toISOString().slice(0, 10)}.${format}`;
+      a.download = `tianshu_integration_kpi_25_${new Date().toISOString().slice(0, 10)}.${format}`;
       a.click();
       URL.revokeObjectURL(url);
-      window.$message?.success(`已导出 GA/DSJ 233 附录 A（.${format}）`);
+      window.$message?.success(`已导出数据接入运行考核指标（.${format}）`);
     }
   } finally {
     exporting.value = false;
@@ -474,7 +474,7 @@ onBeforeUnmount(() => {
             class="inline-flex cursor-pointer items-center gap-8px border-0 rd-8px bg-slate-900/[0.04] px-10px py-5px text-12px text-slate-700 transition-colors hover:bg-slate-900/[0.08] dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.11]"
             @click="showAppendixDrawer = true"
           >
-            <span class="text-slate-500 dark:text-slate-400">233 附录 A</span>
+            <span class="text-slate-500 dark:text-slate-400">运行考核指标</span>
             <span class="font-600 tabular-nums">
               {{ kpi?.appendixCompliantCount ?? 0 }}/{{ kpi?.appendixTotalCount ?? 25 }} 达标
             </span>
@@ -611,7 +611,7 @@ onBeforeUnmount(() => {
                 @click="router.push('/integration/reconcile')"
               >
                 <div class="flex items-center justify-between gap-6px text-12.5px text-slate-500 dark:text-slate-400">
-                  <IntTermHelp term="reconcile_213" label="213 对账达标率" />
+                  <IntTermHelp term="reconcile_213" label="数据对账一致率" />
                   <svg
                     class="h-16px w-16px shrink-0 opacity-60"
                     viewBox="0 0 24 24"
@@ -809,7 +809,7 @@ onBeforeUnmount(() => {
               class="flex flex-1 flex-col items-start justify-center gap-10px rd-10px bg-slate-900/[0.025] p-16px dark:bg-white/[0.03]"
             >
               <div class="text-13.5px text-slate-800 font-500 dark:text-slate-100">
-                完成数据源注册并发布首个同步任务后，此处自动汇聚失败任务、213 差异单与通道断连
+                完成数据源注册并发布首个同步任务后，此处自动汇聚失败任务、对账差异单与通道断连
               </div>
               <div class="flex flex-wrap gap-8px">
                 <NButton size="small" type="primary" @click="router.push('/integration/jobs')">新建同步任务</NButton>
@@ -824,7 +824,7 @@ onBeforeUnmount(() => {
               <span class="text-14px text-[#009A29] font-600 dark:text-emerald-400">✓ 当前无待处置异常</span>
               <div class="flex gap-8px">
                 <NButton size="tiny" secondary @click="router.push('/integration/jobs')">同步任务</NButton>
-                <NButton size="tiny" secondary @click="router.push('/integration/reconcile')">213 对账</NButton>
+                <NButton size="tiny" secondary @click="router.push('/integration/reconcile')">数据对账</NButton>
               </div>
             </div>
           </section>
@@ -841,12 +841,12 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <!-- 4. GA/DSJ 233 九环节紧凑链路状态条（平时静默，仅真实异常节点高亮） -->
+        <!-- 4. 数据接入全链路状态条（平时静默，仅真实异常节点高亮） -->
         <section
           class="rd-12px border border-slate-900/[0.08] bg-white px-14px py-10px shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-white/[0.09] dark:bg-[#1c1c1c]"
         >
           <div class="mb-8px flex items-center justify-between gap-8px">
-            <span class="text-12.5px text-slate-600 font-600 dark:text-slate-300">GA/DSJ 233 九环节链路</span>
+            <span class="text-12.5px text-slate-600 font-600 dark:text-slate-300">数据接入全链路监控</span>
             <span class="inline-flex items-center gap-10px text-11.5px text-slate-400">
               <span>正常</span>
               <span class="text-[#D25F00] dark:text-amber-300">▲ 预警</span>

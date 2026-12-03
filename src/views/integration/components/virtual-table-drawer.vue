@@ -474,7 +474,7 @@ watch(show, val => {
                   class="w-full"
                 />
               </NFormItem>
-              <NFormItem label="GA/DSJ 212 文件过滤正则" :show-feedback="false">
+              <NFormItem label="临时文件过滤正则" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.fileFilterPattern" size="small" />
               </NFormItem>
             </div>

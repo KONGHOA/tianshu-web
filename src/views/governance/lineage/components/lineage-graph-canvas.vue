@@ -372,7 +372,7 @@ function rebuildFlowElements(shouldFitView = true) {
       tableLabelParts.push('悬空引用');
     }
     if (isRisk) {
-      tableLabelParts.push('231风险');
+      tableLabelParts.push('安全风险');
     }
 
     const baseStroke = isRisk ? '#f43f5e' : isOfflineEdge ? '#f59e0b' : '#0e42d2';
@@ -592,7 +592,7 @@ defineExpose({ reload: loadGraph });
           </label>
           <label class="flex cursor-pointer items-center gap-5px">
             <NSwitch v-model:value="showSecurity" size="small" />
-            <span>231 安全透视</span>
+            <span>敏感级别透视</span>
           </label>
           <label class="flex cursor-pointer items-center gap-5px">
             <NSwitch v-model:value="showHealth" size="small" />
@@ -745,7 +745,7 @@ defineExpose({ reload: loadGraph });
         </span>
         <span v-if="showSecurity" class="inline-flex items-center gap-4px">
           <i class="h-8px w-8px inline-block rd-full bg-rose-500" />
-          231风险
+          安全风险
         </span>
         <span v-if="hasOfflineNodes" class="inline-flex items-center gap-4px text-rose-600 font-600 dark:text-rose-400">
           <i class="h-8px w-8px inline-block rd-full border border-rose-500 border-dashed bg-rose-100" />

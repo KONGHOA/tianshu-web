@@ -71,7 +71,7 @@ onMounted(() => {
           class="card-wrapper cursor-pointer transition-all hover:shadow"
           @click="goTo('/standard/compliance', { tab: 'quarantine' })"
         >
-          <div class="text-12px text-slate-500">GA/DSJ 232 脏码隔离与暂留观察</div>
+          <div class="text-12px text-slate-500">异常码值隔离与暂留观察</div>
           <div class="mt-6px flex items-baseline gap-8px">
             <span class="font-bold text-24px text-rose-600">{{ qtnStats?.openDirtyCount ?? 0 }}</span>
             <span class="text-12px text-slate-400">
@@ -91,7 +91,7 @@ onMounted(() => {
           @click="goTo('/standard/approval', { tab: 'approval' })"
         >
           <div class="text-12px text-slate-500">
-            {{ hasApprovalPower ? 'GA/T 541 审批待办 / 归档' : '我的标准申报 / 归档' }}
+            {{ hasApprovalPower ? '标准变更审批待办 / 归档' : '我的标准申报 / 归档' }}
           </div>
           <div class="mt-6px flex items-baseline gap-8px">
             <span class="font-bold text-24px text-amber-600">

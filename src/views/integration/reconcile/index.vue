@@ -136,7 +136,7 @@ async function openStandardBillViewer(billNo?: string) {
 
 async function queryStandardBill() {
   if (!stdApiBillNo.value.trim()) {
-    window.$message?.warning('请输入 40 位 GA/DSJ 213 对账单号');
+    window.$message?.warning('请输入 40 位对账单号');
     return;
   }
   stdApiLoading.value = true;
@@ -189,7 +189,7 @@ async function testStandardProviderReport() {
   try {
     const { data, error } = await fetchGa213StandardProviderReport(payload);
     if (!error) {
-      window.$message?.success('已通过 213 标准接口 1 接收提供方报账单');
+      window.$message?.success('已通过对外标准报账接口接收提供方报账单');
       stdApiOutput.value = JSON.stringify(data, null, 2);
     }
   } finally {
@@ -215,7 +215,7 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
   return [
     {
       key: 'total',
-      label: '213 对账单总数',
+      label: '对账单总数',
       term: 'reconcile_213',
       value: summary.value.totalBills ?? 0,
       unit: '份',
@@ -230,9 +230,9 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
       key: 'rate',
       label: '对账一致性达标率',
       value: `${passRate.toFixed(2)}%`,
-      badgeText: passRate >= 99 ? '部标达标' : '低于 99%',
+      badgeText: passRate >= 99 ? '达标' : '低于 99%',
       badgeTone: passRate >= 99 ? 'success' : 'error',
-      subLabel: 'GA/DSJ 213 考核红线 ≥ 99%',
+      subLabel: '对账一致率考核红线 ≥ 99%',
       tone: passRate >= 99 ? 'success' : 'error',
       icon: 'check'
     },
@@ -252,7 +252,7 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
       label: '平均对账核验耗时',
       value: summary.value.avgLatencyMs ?? 0,
       unit: 'ms',
-      badgeText: 'Redis 热索引',
+      badgeText: '高速索引',
       badgeTone: 'primary',
       subLabel: '支持 40 位单号毫秒级溯源',
       tone: 'primary',
@@ -415,7 +415,7 @@ async function handleQuickResend(bill: Api.Integration.ReconcileBill) {
     const { data, error } = await fetchResendIntReconcileBill(bill.billId, reason);
     if (!error) {
       const instId = data?.instanceId ? `（补采实例 #${data.instanceId}）` : '';
-      window.$message?.success(`已触发补采重发${instId}，新批次将留存原失败账单 SCSBDH`);
+      window.$message?.success(`已触发补采重发${instId}，新批次将留存原失败对账单号`);
       await loadSummaryAndBills();
     }
   } finally {
@@ -435,7 +435,7 @@ async function confirmResend() {
     const { data, error } = await fetchResendIntReconcileBill(selectedBill.value.billId, reason);
     if (!error) {
       const instId = data?.instanceId ? `（补采实例 #${data.instanceId}）` : '';
-      window.$message?.success(`已触发补采重发${instId}，新批次将留存原失败账单 SCSBDH`);
+      window.$message?.success(`已触发补采重发${instId}，新批次将留存原失败对账单号`);
       resendModalShow.value = false;
       detailDrawerShow.value = false;
       await loadSummaryAndBills();
@@ -536,14 +536,14 @@ async function handleDeleteRule(ruleId: CommonType.IdType) {
 
 const ingestColumns: DataTableColumns<Api.Integration.ReconcileBill> = [
   {
-    title: () => h(IntTermHelp, { term: 'scsbdh', label: 'GA/DSJ 213 对账单号' }),
+    title: () => h(IntTermHelp, { term: 'scsbdh', label: '对账单号' }),
     key: 'providerBillNo',
     minWidth: 230,
     render: row =>
       h('div', { class: 'flex flex-col gap-2px font-mono text-11.5px' }, [
         h('span', { class: 'font-600 text-slate-800 dark:text-slate-100' }, row.providerBillNo),
         h('span', { class: 'text-slate-400' }, row.accepterBillNo),
-        row.prevFailBillNo ? h('span', { class: 'text-amber-600' }, `原失败单号(SCSBDH): ${row.prevFailBillNo}`) : null
+        row.prevFailBillNo ? h('span', { class: 'text-amber-600' }, `原失败单号: ${row.prevFailBillNo}`) : null
       ])
   },
   {
@@ -651,7 +651,7 @@ const standardColumns: DataTableColumns<Api.Integration.ReconcileBill> = [
   ingestColumns[1],
   {
     title: () =>
-      h(IntTermHelp, { term: 'conservation_213', label: '213-② 守恒核账明细（ODS = 240 + 去重 + 232问题）' }),
+      h(IntTermHelp, { term: 'conservation_213', label: '加工守恒核账明细（贴源 = 标化 + 去重 + 问题隔离）' }),
     key: 'conservation',
     minWidth: 270,
     render: row =>
@@ -659,7 +659,7 @@ const standardColumns: DataTableColumns<Api.Integration.ReconcileBill> = [
         h(
           'div',
           {},
-          `ODS=${row.providerCount} | 240=${row.accepterCount} | 去重=${row.dedupCount} | 问题=${row.problemCount}`
+          `贴源=${row.providerCount} | 标化=${row.accepterCount} | 去重=${row.dedupCount} | 问题=${row.problemCount}`
         ),
         h(
           'div',
@@ -688,7 +688,7 @@ const ruleColumns: DataTableColumns<Api.Integration.ReconcileRule> = [
     render: r =>
       h(NSpace, { size: 4 }, () => [
         h(NTag, { size: 'tiny', type: r.reconcileStage === 'STANDARD' ? 'warning' : 'info', bordered: false }, () =>
-          r.reconcileStage === 'STANDARD' ? '213-② 守恒' : '213-① 贴源'
+          r.reconcileStage === 'STANDARD' ? '加工守恒对账' : '贴源接入对账'
         ),
         h(NTag, { size: 'tiny', bordered: false }, () => METHOD_LABEL[r.reconcileMethod] || r.reconcileMethod)
       ])
@@ -753,8 +753,8 @@ onMounted(async () => {
         <div class="inline-flex items-center rd-9px bg-slate-100 p-3px dark:bg-white/6">
           <button
             v-for="tab in [
-              { key: 'INGEST', label: '213-① 贴源接入对账' },
-              { key: 'STANDARD', label: '213-② 二次分发守恒销账' },
+              { key: 'INGEST', label: '贴源接入对账' },
+              { key: 'STANDARD', label: '加工守恒核账' },
               { key: 'RULES', label: '对账策略规则' }
             ]"
             :key="tab.key"
@@ -772,23 +772,23 @@ onMounted(async () => {
         </div>
 
         <NSpace size="small">
-          <NButton size="small" secondary @click="openStandardBillViewer()">213 标准服务报文 (JSON/XML)</NButton>
+          <NButton size="small" secondary @click="openStandardBillViewer()">对外标准对账报文 (JSON/XML)</NButton>
           <NButton v-if="activeTab !== 'RULES'" size="small" type="primary" @click="openExecuteModal">
-            + 发起 213 数据核账
+            + 发起数据核账
           </NButton>
           <NButton v-else size="small" type="primary" @click="openCreateRule">+ 新增对账策略规则</NButton>
         </NSpace>
       </div>
 
-      <!-- 213-② 可视化守恒公式带 -->
+      <!-- 加工守恒可视化公式带 -->
       <div
         v-if="activeTab === 'STANDARD'"
         class="flex flex-wrap items-center justify-between gap-8px rd-10px border border-[#0e42d2]/20 bg-[#0e42d2]/[0.04] px-14px py-10px dark:border-blue-400/25 dark:bg-blue-500/10"
       >
         <div class="flex flex-wrap items-center gap-6px text-12.5px">
-          <span class="rd-6px bg-[#0e42d2] px-8px py-2px text-11px text-white font-700">213-② 守恒定律</span>
+          <span class="rd-6px bg-[#0e42d2] px-8px py-2px text-11px text-white font-700">加工守恒公式</span>
           <span class="font-mono text-slate-800 font-700 dark:text-slate-100">
-            ODS 贴源输入总数 = 240 标准入库数 + 主键去重数 + 232 问题库拦截数
+            贴源输入总数 = 标化入库数 + 主键去重数 + 问题数据隔离库拦截数
           </span>
           <IntTermHelp term="conservation_213" />
         </div>
@@ -806,7 +806,7 @@ onMounted(async () => {
             round
             size="small"
             clearable
-            placeholder="40位单号 / 资源名 / 原失败单号(SCSBDH)..."
+            placeholder="对账单号 / 资源名 / 原失败单号..."
             class="!w-230px"
             @keyup.enter="handleSearch"
             @clear="handleSearch"
@@ -881,15 +881,15 @@ onMounted(async () => {
     </div>
 
     <!-- 手动触发对账弹窗 -->
-    <NModal v-model:show="execModalShow" preset="card" title="手动发起 GA/DSJ 213 数据核账" style="width: 520px">
+    <NModal v-model:show="execModalShow" preset="card" title="手动发起数据核账" style="width: 520px">
       <NForm label-placement="left" :label-width="118" size="small">
         <NFormItem label="目标同步任务" required>
           <NSelect v-model:value="execForm.jobId" :options="jobOptions" filterable />
         </NFormItem>
         <NFormItem label="对账阶段">
           <NRadioGroup v-model:value="execForm.stage" size="small">
-            <NRadioButton value="INGEST">213-① 贴源对账</NRadioButton>
-            <NRadioButton value="STANDARD">213-② 守恒销账</NRadioButton>
+            <NRadioButton value="INGEST">贴源接入对账</NRadioButton>
+            <NRadioButton value="STANDARD">加工守恒核账</NRadioButton>
           </NRadioGroup>
         </NFormItem>
         <NFormItem label="对账方式">
@@ -909,7 +909,7 @@ onMounted(async () => {
           <NFormItem label="主键去重条数">
             <NInputNumber v-model:value="execForm.dedupCount" :min="0" class="w-full" />
           </NFormItem>
-          <NFormItem label="232 问题库条数">
+          <NFormItem label="问题隔离库条数">
             <NInputNumber v-model:value="execForm.problemCount" :min="0" class="w-full" />
           </NFormItem>
         </template>
@@ -939,8 +939,8 @@ onMounted(async () => {
             <NSelect
               v-model:value="ruleForm.reconcileStage"
               :options="[
-                { label: '213-① 贴源接入对账', value: 'INGEST' },
-                { label: '213-② 二次守恒销账', value: 'STANDARD' }
+                { label: '贴源接入对账', value: 'INGEST' },
+                { label: '加工守恒核账', value: 'STANDARD' }
               ]"
             />
           </NFormItemGi>
@@ -1009,10 +1009,10 @@ onMounted(async () => {
             </NSpace>
           </NFormItemGi>
           <template v-if="ruleForm.reconcileStage === 'STANDARD'">
-            <NFormItemGi label="213-② 去重表名">
+            <NFormItemGi label="守恒去重表名">
               <NInput v-model:value="ruleForm.dedupTableName" placeholder="选填，如 dwd_dedup_log" />
             </NFormItemGi>
-            <NFormItemGi label="213-② 问题表名">
+            <NFormItemGi label="问题隔离表名">
               <NInput v-model:value="ruleForm.problemTableName" placeholder="如 tianshu_dqc.dqc_problem_records" />
             </NFormItemGi>
           </template>
@@ -1036,9 +1036,9 @@ onMounted(async () => {
       </template>
     </NModal>
 
-    <!-- 213 差异诊断抽屉 -->
+    <!-- 差异诊断抽屉 -->
     <NDrawer v-model:show="detailDrawerShow" width="min(780px, 92vw)">
-      <NDrawerContent :title="`GA/DSJ 213 对账单诊断与销账 · ${selectedBill?.providerBillNo || ''}`" closable>
+      <NDrawerContent :title="`对账单诊断与销账 · ${selectedBill?.providerBillNo || ''}`" closable>
         <template v-if="selectedBill">
           <div
             class="mb-12px flex flex-wrap items-center justify-between gap-8px rd-10px bg-slate-50 p-10px dark:bg-white/[0.04]"
@@ -1051,7 +1051,7 @@ onMounted(async () => {
             </div>
             <NSpace size="small">
               <NButton size="small" secondary @click="openStandardBillViewer(selectedBill.providerBillNo)">
-                查看 213 标准报文
+                查看对外标准报文
               </NButton>
               <NButton
                 size="small"
@@ -1095,7 +1095,7 @@ onMounted(async () => {
             </NDescriptionsItem>
             <NDescriptionsItem label="供方条数">{{ selectedBill.providerCount.toLocaleString() }}</NDescriptionsItem>
             <NDescriptionsItem label="接方条数">{{ selectedBill.accepterCount.toLocaleString() }}</NDescriptionsItem>
-            <NDescriptionsItem label="去重 / 232问题">
+            <NDescriptionsItem label="去重 / 问题隔离">
               {{ selectedBill.dedupCount }} / {{ selectedBill.problemCount }}
             </NDescriptionsItem>
             <NDescriptionsItem label="差异条数">
@@ -1114,7 +1114,7 @@ onMounted(async () => {
             </NDescriptionsItem>
             <NDescriptionsItem>
               <template #label>
-                <IntTermHelp term="scsbdh" label="补采原失败单号（SCSBDH）" />
+                <IntTermHelp term="scsbdh" label="原失败对账单号" />
               </template>
               <NButton
                 v-if="selectedBill.prevFailBillNo"
@@ -1158,9 +1158,9 @@ onMounted(async () => {
       </NDrawerContent>
     </NDrawer>
 
-    <!-- GA/DSJ 213 §5.5 五大标准对外服务报文调试台 -->
+    <!-- 对外标准对账服务报文调试台 -->
     <NDrawer v-model:show="stdApiDrawerShow" width="min(760px, 92vw)">
-      <NDrawerContent title="GA/DSJ 213-2019 §5.5 五大标准对外接口调试台（JSON / XML 双协议）" closable>
+      <NDrawerContent title="对外标准对账服务接口调试台（JSON / XML 双协议）" closable>
         <div class="flex flex-col gap-12px">
           <div class="flex flex-wrap items-center gap-8px">
             <NRadioGroup v-model:value="stdApiFormat" size="small">
@@ -1179,17 +1179,14 @@ onMounted(async () => {
           </div>
           <NSpace size="small">
             <NButton size="tiny" secondary :loading="stdApiLoading" @click="queryStandardStats">
-              接口3：查 213 标准统计报文
+              接口3：查对账统计标准报文
             </NButton>
             <NButton size="tiny" secondary :loading="stdApiLoading" @click="queryStandardExceptions">
               接口4：查异常账单标准清单
             </NButton>
           </NSpace>
           <NCollapse>
-            <NCollapseItem
-              title="接口1：测试数据提供方报账接收 (POST /standard/provider-report，支持勘误双别名)"
-              name="report"
-            >
+            <NCollapseItem title="接口1：测试数据提供方报账接收 (POST /standard/provider-report)" name="report">
               <NInput v-model:value="stdReportJson" type="textarea" :rows="5" class="font-mono text-12px" />
               <div class="mt-8px flex justify-end">
                 <NButton size="tiny" type="warning" :loading="stdApiLoading" @click="testStandardProviderReport">
@@ -1198,12 +1195,10 @@ onMounted(async () => {
               </div>
             </NCollapseItem>
           </NCollapse>
-          <div class="text-12px text-slate-500 font-600">
-            接口实时响应报文（含 FSSJ/JRSJ、SCSBDH/SCSBZDH、SJMGJB/JLMGJBDM 双别名）
-          </div>
+          <div class="text-12px text-slate-500 font-600">接口实时响应报文</div>
           <pre
             class="h-360px overflow-auto rd-8px bg-[#0f172a] p-12px font-mono text-11.5px text-emerald-300 whitespace-pre-wrap"
-            >{{ stdApiOutput || '// 点击上方按钮查询或调试 GA/DSJ 213 标准服务报文' }}</pre
+            >{{ stdApiOutput || '// 点击上方按钮查询或调试对外标准对账服务报文' }}</pre
           >
         </div>
       </NDrawerContent>
@@ -1215,7 +1210,7 @@ onMounted(async () => {
         class="mb-10px rd-8px border border-amber-300/70 bg-amber-50/70 px-12px py-8px text-12px text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
       >
         <div class="inline-flex items-center gap-4px font-mono font-600">
-          <IntTermHelp term="scsbdh" label="补采原失败单号（SCSBDH）" />
+          <IntTermHelp term="scsbdh" label="原失败对账单号" />
           <span>：{{ selectedBill.providerBillNo }}</span>
         </div>
         <div class="mt-2px text-11.5px">
@@ -1228,7 +1223,7 @@ onMounted(async () => {
         v-model:value="resendReason"
         type="textarea"
         :rows="3"
-        placeholder="请填写补采重发原因（留存 GA/DSJ 213 审计日志）"
+        placeholder="请填写补采重发原因（留存对账审计日志）"
       />
       <template #footer>
         <NSpace justify="end">

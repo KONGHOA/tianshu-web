@@ -22,7 +22,7 @@ const archiveRef = ref<InstanceType<typeof ArchivePanel> | null>(null);
 
 const approvalTabTitle = computed(() => {
   if (hasApprovalPower.value) {
-    return `GA/T 541 审批工作台 (待我审 ${overview.value?.myTodoOrderCount ?? 0})`;
+    return `标准变更审批 (待我审 ${overview.value?.myTodoOrderCount ?? 0})`;
   }
   const ret = overview.value?.myReturnedOrderCount ?? 0;
   return ret > 0 ? `我的标准申报与进度 (退回待改 ${ret})` : '我的标准申报与进度';

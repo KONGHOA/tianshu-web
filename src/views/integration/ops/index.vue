@@ -259,11 +259,11 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
     },
     {
       key: 'alerts',
-      label: '待处告警 / 212 门禁',
+      label: '待处告警 / 结构门禁',
       term: 'schema_gate',
       value: openAlerts + openGates,
       unit: '项',
-      badgeText: `212 门禁 ${openGates}`,
+      badgeText: `结构门禁 ${openGates}`,
       badgeTone: openGates > 0 ? 'warning' : 'muted',
       tone: openAlerts + openGates > 0 ? 'error' : 'success',
       icon: 'alert',
@@ -272,12 +272,12 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
     },
     {
       key: 'clusters',
-      label: '双引擎计算与调度集群',
+      label: '计算与调度集群',
       value: clusters.value.length,
       unit: '套',
       badgeText: `在线 ${onlineClusters}`,
       badgeTone: onlineClusters > 0 ? 'success' : 'warning',
-      subLabel: 'SeaTunnel Zeta + DolphinScheduler 3.4.3',
+      subLabel: '同步计算集群 + 定时调度集群',
       tone: 'success',
       icon: 'stream',
       clickable: true,
@@ -510,7 +510,7 @@ watch(instDrawerShow, visible => {
 async function handleSavepointPause(inst: Api.Integration.JobInstance) {
   const { error } = await fetchIntSavepointPause(inst.instanceId);
   if (!error) {
-    window.$message?.success(`实例 ${inst.batchNo} 已断点存档暂停（Savepoint）`);
+    window.$message?.success(`实例 ${inst.batchNo} 已断点存档暂停`);
     loadInstances();
   }
 }
@@ -569,7 +569,7 @@ async function submitComplement() {
       parallelism: compForm.parallelism
     });
     if (!error) {
-      window.$message?.success(String(data?.message || '历史补数任务已提交至 DolphinScheduler 3.4.3'));
+      window.$message?.success(String(data?.message || '历史补数任务已提交至定时调度引擎'));
       compModalShow.value = false;
       loadInstances();
     }
@@ -645,7 +645,7 @@ async function handleGateAction(
   const text = opinion?.trim() || `运维台人工处置：${status}`;
   const { error } = await fetchHandleIntGateEvent(ev.eventId, status, text);
   if (!error) {
-    window.$message?.success(`212 门禁事件已处置为 ${GATE_STATUS_META[status]?.label || status}`);
+    window.$message?.success(`表结构门禁事件已处置为 ${GATE_STATUS_META[status]?.label || status}`);
     gateDetailModalShow.value = false;
     loadAlertsAndProbes();
   }
@@ -842,7 +842,7 @@ async function fetchDsResourcesForModal() {
         clusterForm.warningGroupId = String(alertGroups[0].id || '');
       }
       window.$message?.success(
-        `已拉取 DS 元资源：租户 ${tenants.length} / 分组 ${workers.length} / 项目 ${projects.length}`
+        `已拉取调度资源：租户 ${tenants.length} / 分组 ${workers.length} / 项目 ${projects.length}`
       );
     }
   } finally {
@@ -952,7 +952,11 @@ const instanceColumns: DataTableColumns<Api.Integration.JobInstance> = [
         h(
           'span',
           { class: 'font-mono text-slate-400 truncate' },
-          row.zetaJobId ? `Zeta: ${row.zetaJobId}` : row.dsWorkflowInstanceId ? `DS: ${row.dsWorkflowInstanceId}` : '-'
+          row.zetaJobId
+            ? `计算实例: ${row.zetaJobId}`
+            : row.dsWorkflowInstanceId
+              ? `调度实例: ${row.dsWorkflowInstanceId}`
+              : '-'
         )
       ])
   },
@@ -1005,7 +1009,7 @@ const instanceColumns: DataTableColumns<Api.Integration.JobInstance> = [
                 size: 'tiny',
                 type: 'warning',
                 quaternary: true,
-                title: '断点存档（Savepoint）暂停',
+                title: '断点存档暂停',
                 onClick: () => handleSavepointPause(row)
               },
               () => '断点暂停'
@@ -1143,7 +1147,7 @@ const watermarkColumns: DataTableColumns<Api.Integration.JobWatermark> = [
 const gateColumns: DataTableColumns<Api.Integration.SchemaGateEvent> = [
   { title: '源表', key: 'sourceTableName', minWidth: 165 },
   {
-    title: () => h(IntTermHelp, { term: 'schema_gate', label: '212 Schema 变更摘要' }),
+    title: () => h(IntTermHelp, { term: 'schema_gate', label: '表结构变更摘要' }),
     key: 'changeSummary',
     minWidth: 240
   },
@@ -1173,7 +1177,7 @@ const gateColumns: DataTableColumns<Api.Integration.SchemaGateEvent> = [
           ? h(
               NButton,
               { size: 'tiny', type: 'info', quaternary: true, onClick: () => handleGateAction(e, 'PROBED') },
-              () => '210重探'
+              () => '重探结构'
             )
           : null,
         e.handleStatus === 'OPEN' || e.handleStatus === 'PROBED'
@@ -1402,8 +1406,8 @@ onBeforeUnmount(() => {
             v-for="tab in [
               { key: 'instances', label: '运行实例与补数' },
               { key: 'schedules', label: '调度与增量水位' },
-              { key: 'alerts', label: '212 门禁与 233 告警' },
-              { key: 'clusters', label: '引擎集群与资源' }
+              { key: 'alerts', label: '结构门禁与运维告警' },
+              { key: 'clusters', label: '计算与调度集群' }
             ]"
             :key="tab.key"
             type="button"
@@ -1421,7 +1425,7 @@ onBeforeUnmount(() => {
 
         <NSpace size="small" align="center">
           <span v-if="activeTab === 'instances'" class="inline-flex items-center gap-4px">
-            <NButton size="small" type="warning" secondary @click="openComplementModal">+ DS 3.4.3 历史补数</NButton>
+            <NButton size="small" type="warning" secondary @click="openComplementModal">+ 历史补数</NButton>
             <IntTermHelp term="complement" />
           </span>
           <NButton
@@ -1434,7 +1438,7 @@ onBeforeUnmount(() => {
             立即全量通道探活
           </NButton>
           <NButton v-if="activeTab === 'clusters'" size="small" type="primary" @click="openClusterModal()">
-            + 注册引擎集群
+            + 注册集群
           </NButton>
         </NSpace>
       </div>
@@ -1450,7 +1454,7 @@ onBeforeUnmount(() => {
               round
               size="small"
               clearable
-              placeholder="批次号 / 作业名 / Zeta ID..."
+              placeholder="批次号 / 作业名 / 执行号..."
               class="!w-220px"
               @keyup.enter="
                 instQuery.pageNum = 1;
@@ -1516,7 +1520,7 @@ onBeforeUnmount(() => {
       <div v-else-if="activeTab === 'schedules'" class="flex flex-col gap-14px">
         <div>
           <div class="mb-8px inline-flex items-center gap-4px text-13px text-slate-800 font-700 dark:text-slate-100">
-            <span>DolphinScheduler 3.4.3 定时调度总表</span>
+            <span>定时调度总表</span>
             <IntTermHelp term="cron" />
           </div>
           <NDataTable
@@ -1544,11 +1548,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Tab 3: 212 门禁与 233 告警 -->
+      <!-- Tab 3: 结构门禁与运维告警 -->
       <div v-else-if="activeTab === 'alerts'" class="flex flex-col gap-14px">
         <div>
           <div class="mb-8px inline-flex items-center gap-4px text-13px text-slate-800 font-700 dark:text-slate-100">
-            <IntTermHelp term="schema_gate" label="GA/DSJ 212 Schema 门禁事件" />
+            <IntTermHelp term="schema_gate" label="表结构变更门禁事件" />
           </div>
           <NDataTable
             size="small"
@@ -1560,9 +1564,7 @@ onBeforeUnmount(() => {
           />
         </div>
         <div>
-          <div class="mb-8px text-13px text-slate-800 font-700 dark:text-slate-100">
-            GA/DSJ 233 通道与双引擎健康探活快照
-          </div>
+          <div class="mb-8px text-13px text-slate-800 font-700 dark:text-slate-100">数据源通道与集群健康探活快照</div>
           <NDataTable
             size="small"
             :loading="loading"
@@ -1575,7 +1577,7 @@ onBeforeUnmount(() => {
         <div class="grid grid-cols-1 gap-12px lg:grid-cols-2">
           <div class="flex flex-col gap-8px">
             <div class="flex flex-wrap items-center justify-between gap-6px">
-              <span class="text-13px text-slate-800 font-700 dark:text-slate-100">233 实时告警事件闭环</span>
+              <span class="text-13px text-slate-800 font-700 dark:text-slate-100">实时告警事件闭环</span>
               <NSpace size="small">
                 <NSelect
                   v-model:value="alertEventQuery.handleStatus"
@@ -1631,7 +1633,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="flex flex-col gap-8px">
             <div class="flex items-center justify-between">
-              <span class="text-13px text-slate-800 font-700 dark:text-slate-100">GA/DSJ 233 告警规则</span>
+              <span class="text-13px text-slate-800 font-700 dark:text-slate-100">运维告警规则</span>
               <NButton size="tiny" type="primary" secondary @click="openAddAlertRule">+ 新增规则</NButton>
             </div>
             <NDataTable
@@ -1694,13 +1696,13 @@ onBeforeUnmount(() => {
 
         <div class="grid grid-cols-1 gap-12px md:grid-cols-2">
           <div class="rd-10px border border-slate-200/80 p-12px dark:border-white/10">
-            <div class="mb-6px text-12.5px font-700">SeaTunnel Zeta REST API V2 运行时快照</div>
+            <div class="mb-6px text-12.5px font-700">同步计算集群运行时快照</div>
             <pre class="m-0 max-h-200px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11px text-slate-200">{{
               JSON.stringify(zetaRuntime, null, 2)
             }}</pre>
           </div>
           <div class="rd-10px border border-slate-200/80 p-12px dark:border-white/10">
-            <div class="mb-6px text-12.5px font-700">DolphinScheduler 3.4.3 租户、项目与 Worker 分组快照</div>
+            <div class="mb-6px text-12.5px font-700">定时调度集群租户、项目与执行分组快照</div>
             <pre class="m-0 max-h-200px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11px text-blue-300">{{
               JSON.stringify(dsResources, null, 2)
             }}</pre>
@@ -1724,7 +1726,7 @@ onBeforeUnmount(() => {
             <NDescriptionsItem label="读 / 写行">
               {{ instDetail.readRows }} / {{ instDetail.writeRows }}
             </NDescriptionsItem>
-            <NDescriptionsItem label="232 脏行">{{ instDetail.dirtyRows }}</NDescriptionsItem>
+            <NDescriptionsItem label="异常脏行">{{ instDetail.dirtyRows }}</NDescriptionsItem>
             <NDescriptionsItem label="耗时">{{ instDetail.durationMs }} ms</NDescriptionsItem>
             <NDescriptionsItem>
               <template #label>
@@ -1734,11 +1736,11 @@ onBeforeUnmount(() => {
             </NDescriptionsItem>
             <NDescriptionsItem>
               <template #label>
-                <IntTermHelp term="savepoint" label="断点存档（Savepoint）" />
+                <IntTermHelp term="savepoint" label="断点存档" />
               </template>
               {{ instDetail.savepointPath || '无' }}
             </NDescriptionsItem>
-            <NDescriptionsItem label="213 对账态">
+            <NDescriptionsItem label="数据对账态">
               {{
                 instDetail.reconcileStatus
                   ? RECONCILE_STATUS_TAG[instDetail.reconcileStatus]?.label || instDetail.reconcileStatus
@@ -1771,18 +1773,18 @@ onBeforeUnmount(() => {
               </NSpin>
             </NTabPane>
 
-            <NTabPane name="snapshot" tab="实时引擎 / 检查点快照">
+            <NTabPane name="snapshot" tab="实时运行与检查点快照">
               <div class="flex flex-col gap-10px">
                 <NAlert v-if="instDetailPayload?.zetaLiveError" type="warning" size="small">
-                  Zeta 实时采集提示：{{ instDetailPayload.zetaLiveError }}
+                  同步计算集群采集提示：{{ instDetailPayload.zetaLiveError }}
                 </NAlert>
                 <NAlert v-if="instDetailPayload?.dsLiveError" type="warning" size="small">
-                  DolphinScheduler 实时采集提示：{{ instDetailPayload.dsLiveError }}
+                  定时调度集群采集提示：{{ instDetailPayload.dsLiveError }}
                 </NAlert>
                 <div class="grid grid-cols-1 gap-10px md:grid-cols-2">
                   <div>
                     <div class="mb-4px text-12px font-600">
-                      <IntTermHelp term="checkpoint" label="检查点与引擎执行节点" />
+                      <IntTermHelp term="checkpoint" label="检查点与执行节点状态" />
                     </div>
                     <pre
                       class="m-0 max-h-220px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11px text-emerald-300"
@@ -1800,7 +1802,7 @@ onBeforeUnmount(() => {
                     >
                   </div>
                   <div>
-                    <div class="mb-4px text-12px font-600">DolphinScheduler 任务节点状态</div>
+                    <div class="mb-4px text-12px font-600">调度任务节点状态</div>
                     <pre
                       class="m-0 max-h-220px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11px text-blue-300"
                       >{{
@@ -1812,14 +1814,14 @@ onBeforeUnmount(() => {
               </div>
             </NTabPane>
 
-            <NTabPane name="hocon" tab="作业脚本（HOCON）">
+            <NTabPane name="hocon" tab="作业脚本">
               <div class="mb-6px flex items-center gap-8px text-11.5px text-slate-500 dark:text-slate-400">
-                <IntTermHelp term="hocon" label="本次执行作业脚本（HOCON）" />
+                <IntTermHelp term="hocon" label="本次执行作业脚本" />
                 <IntTermHelp term="config_shade" label="国密 SM4 脱敏" />
               </div>
               <pre
                 class="m-0 max-h-280px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11.5px text-emerald-300"
-                >{{ instDetail.renderedHoconMasked || '# 暂无作业脚本（HOCON）记录' }}</pre
+                >{{ instDetail.renderedHoconMasked || '# 暂无作业脚本记录' }}</pre
               >
             </NTabPane>
           </NTabs>
@@ -1827,8 +1829,8 @@ onBeforeUnmount(() => {
       </NDrawerContent>
     </NDrawer>
 
-    <!-- 212 结构变更门禁差异详情弹窗 -->
-    <NModal v-model:show="gateDetailModalShow" preset="card" title="GA/DSJ 212 结构变更门禁详情" style="width: 640px">
+    <!-- 表结构变更门禁差异详情弹窗 -->
+    <NModal v-model:show="gateDetailModalShow" preset="card" title="表结构变更门禁详情" style="width: 640px">
       <template v-if="gateDetailTarget">
         <NDescriptions bordered size="small" :column="2" label-placement="left" class="mb-10px">
           <NDescriptionsItem label="源表">{{ gateDetailTarget.sourceTableName || '-' }}</NDescriptionsItem>
@@ -1838,7 +1840,7 @@ onBeforeUnmount(() => {
           <NDescriptionsItem label="执行动作">{{ gateDetailTarget.actionTaken }}</NDescriptionsItem>
           <NDescriptionsItem>
             <template #label>
-              <IntTermHelp term="savepoint" label="断点存档（Savepoint）" />
+              <IntTermHelp term="savepoint" label="断点存档" />
             </template>
             {{ gateDetailTarget.savepointPath || '无' }}
           </NDescriptionsItem>
@@ -1853,7 +1855,7 @@ onBeforeUnmount(() => {
           v-model:value="gateHandleOpinion"
           type="textarea"
           :rows="2"
-          placeholder="填写处置意见（如已确认新增列无需入库 / 已触发210重探并更新目标表）"
+          placeholder="填写处置意见（如已确认新增列无需入库 / 已重探表结构并更新目标表）"
         />
       </template>
       <template #footer>
@@ -1865,7 +1867,7 @@ onBeforeUnmount(() => {
             secondary
             @click="handleGateAction(gateDetailTarget, 'PROBED', gateHandleOpinion)"
           >
-            210 重探并标记已重探
+            重新探查并标记已重探
           </NButton>
           <NButton
             v-if="
@@ -1902,7 +1904,7 @@ onBeforeUnmount(() => {
     </NModal>
 
     <!-- 补数弹窗（升级为标准日期区间选择器） -->
-    <NModal v-model:show="compModalShow" preset="card" title="DolphinScheduler 3.4.3 历史补数" style="width: 540px">
+    <NModal v-model:show="compModalShow" preset="card" title="发起历史补数" style="width: 540px">
       <NForm label-placement="left" :label-width="116" size="small">
         <NFormItem label="选择任务" required>
           <NSelect v-model:value="compForm.jobId" :options="jobOptions" filterable />
@@ -1992,11 +1994,11 @@ onBeforeUnmount(() => {
       </template>
     </NModal>
 
-    <!-- 233 告警规则新增/编辑弹窗 -->
+    <!-- 运维告警规则新增/编辑弹窗 -->
     <NModal
       v-model:show="alertRuleModalShow"
       preset="card"
-      :title="alertRuleForm.ruleId ? '编辑 GA/DSJ 233 告警规则' : '新增 GA/DSJ 233 告警规则'"
+      :title="alertRuleForm.ruleId ? '编辑运维告警规则' : '新增运维告警规则'"
       style="width: 560px"
     >
       <NForm label-placement="left" :label-width="115" size="small">
@@ -2049,11 +2051,11 @@ onBeforeUnmount(() => {
       </template>
     </NModal>
 
-    <!-- 引擎集群弹窗（支持 Zeta BasicAuth + DS 元资源一键拉取回填） -->
+    <!-- 计算与调度集群配置弹窗 -->
     <NModal
       v-model:show="clusterModalShow"
       preset="card"
-      :title="clusterForm.clusterId ? '编辑引擎集群' : '注册引擎集群'"
+      :title="clusterForm.clusterId ? '编辑计算 / 调度集群' : '注册计算 / 调度集群'"
       style="width: 600px"
     >
       <NForm label-placement="left" :label-width="118" size="small">
@@ -2065,25 +2067,25 @@ onBeforeUnmount(() => {
             <NInput v-model:value="clusterForm.clusterName" />
           </NFormItemGi>
         </NGrid>
-        <NFormItem label="引擎类型">
+        <NFormItem label="集群类型">
           <NSelect
             v-model:value="clusterForm.engineType"
             :options="[
-              { label: 'SeaTunnel Zeta Engine', value: 'SEATUNNEL_ZETA' },
-              { label: 'DolphinScheduler 3.4.3', value: 'DOLPHINSCHEDULER' }
+              { label: '同步计算集群', value: 'SEATUNNEL_ZETA' },
+              { label: '定时调度集群', value: 'DOLPHINSCHEDULER' }
             ]"
           />
         </NFormItem>
-        <NFormItem label="REST 地址" required><NInput v-model:value="clusterForm.endpointUrl" /></NFormItem>
+        <NFormItem label="服务接入地址" required><NInput v-model:value="clusterForm.endpointUrl" /></NFormItem>
 
         <template v-if="clusterForm.engineType === 'SEATUNNEL_ZETA'">
           <NGrid :cols="2" :x-gap="10">
-            <NFormItemGi label="Zeta 集群名">
-              <NInput v-model:value="clusterForm.zetaClusterName" placeholder="tianshu-zeta" />
+            <NFormItemGi label="计算集群标识">
+              <NInput v-model:value="clusterForm.zetaClusterName" placeholder="tianshu-compute" />
             </NFormItemGi>
             <NFormItemGi>
               <template #label>
-                <IntTermHelp term="config_shade" label="配置加密脱敏插件" />
+                <IntTermHelp term="config_shade" label="配置加密算法" />
               </template>
               <NSelect
                 v-model:value="clusterForm.shadeIdentifier"
@@ -2108,7 +2110,7 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else>
-          <NFormItem label="API Token(SM4)">
+          <NFormItem label="访问令牌（SM4）">
             <NInput
               v-model:value="clusterForm.token"
               type="password"
@@ -2117,13 +2119,15 @@ onBeforeUnmount(() => {
             />
           </NFormItem>
           <div class="mb-10px flex items-center justify-between rd-8px bg-slate-50 px-10px py-6px dark:bg-white/[0.03]">
-            <span class="text-11.5px text-slate-500">可从已连通 DS 3.4.3 实时拉取项目、租户、Worker 分组与告警组</span>
+            <span class="text-11.5px text-slate-500">
+              可从已连通定时调度集群实时拉取项目、租户、执行节点分组与告警组
+            </span>
             <NButton size="tiny" type="info" secondary :loading="dsResourceFetching" @click="fetchDsResourcesForModal">
-              一键拉取 DS 元资源
+              一键拉取调度资源
             </NButton>
           </div>
           <NGrid :cols="2" :x-gap="10">
-            <NFormItemGi label="DS 项目名称">
+            <NFormItemGi label="调度项目名称">
               <NSelect
                 v-if="dsProjectOptions.length"
                 v-model:value="clusterForm.projectName"
@@ -2134,10 +2138,10 @@ onBeforeUnmount(() => {
               />
               <NInput v-else v-model:value="clusterForm.projectName" />
             </NFormItemGi>
-            <NFormItemGi label="DS 项目编码">
+            <NFormItemGi label="调度项目编码">
               <NInput v-model:value="clusterForm.projectCode" placeholder="保存/发布时自动补齐" />
             </NFormItemGi>
-            <NFormItemGi label="DS 租户编码">
+            <NFormItemGi label="调度租户编码">
               <NSelect
                 v-if="dsTenantOptions.length"
                 v-model:value="clusterForm.tenantCode"
@@ -2147,7 +2151,7 @@ onBeforeUnmount(() => {
               />
               <NInput v-else v-model:value="clusterForm.tenantCode" />
             </NFormItemGi>
-            <NFormItemGi label="Worker 分组">
+            <NFormItemGi label="执行节点分组">
               <NSelect
                 v-if="dsWorkerGroupOptions.length"
                 v-model:value="clusterForm.workerGroup"
@@ -2158,7 +2162,7 @@ onBeforeUnmount(() => {
               <NInput v-else v-model:value="clusterForm.workerGroup" />
             </NFormItemGi>
             <NFormItemGi label="环境编码(选填)">
-              <NInput v-model:value="clusterForm.environmentCode" placeholder="-1 或 DS 环境码" />
+              <NInput v-model:value="clusterForm.environmentCode" placeholder="-1 或调度环境码" />
             </NFormItemGi>
             <NFormItemGi label="告警组 ID(选填)">
               <NSelect

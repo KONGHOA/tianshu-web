@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Handle, Position } from '@vue-flow/core';
+import { getOperatorLabel } from './int-constants';
 
 defineOptions({ name: 'StFlowNode' });
 
@@ -37,14 +38,14 @@ const accentStyle = computed(() => {
         topBar: 'bg-amber-500',
         border: 'border-amber-300/80 dark:border-amber-500/35',
         badgeBg: 'bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
-        roleLabel: 'GA 落标'
+        roleLabel: '标准落标'
       };
     case 'validator':
       return {
         topBar: 'bg-orange-500',
         border: 'border-orange-300/80 dark:border-orange-500/35',
         badgeBg: 'bg-orange-500/12 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300',
-        roleLabel: '232 门禁'
+        roleLabel: '质量门禁'
       };
     case 'sink':
       return props.data.type === 'ProblemSink'
@@ -52,7 +53,7 @@ const accentStyle = computed(() => {
             topBar: 'bg-rose-500',
             border: 'border-rose-300/80 dark:border-rose-500/35',
             badgeBg: 'bg-rose-500/12 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
-            roleLabel: '232 问题库'
+            roleLabel: '问题隔离库'
           }
         : {
             topBar: 'bg-emerald-500',
@@ -96,7 +97,7 @@ const accentStyle = computed(() => {
         <span class="rd-5px px-6px py-1px text-10px font-700" :class="accentStyle.badgeBg">
           {{ accentStyle.roleLabel }}
         </span>
-        <span class="font-mono text-10px text-slate-400">{{ data.type }}</span>
+        <span class="truncate text-10px text-slate-400">{{ getOperatorLabel(data.type) }}</span>
       </div>
 
       <div class="mt-6px truncate text-13px text-slate-800 font-700 dark:text-slate-100">

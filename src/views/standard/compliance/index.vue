@@ -77,13 +77,13 @@ onMounted(() => {
         <template v-if="canSniffMapping && activeTab !== 'mapping'" #suffix>
           <NButton size="small" type="info" secondary @click="quickOpenWorkbench">零扫库智能落码</NButton>
         </template>
-        <NTabPane name="compliance" tab="物理列智能贯标 (210/231)">
+        <NTabPane name="compliance" tab="物理列智能贯标">
           <ColumnCompliancePanel ref="complianceRef" :initial-table-id="initialTableId" @changed="handleChanged" />
         </NTabPane>
         <NTabPane name="mapping" tab="智能落码与双引擎转码">
           <MappingTranscodePanel ref="mappingRef" @changed="handleChanged" />
         </NTabPane>
-        <NTabPane name="quarantine" :tab="`232 脏码隔离与回流 (${openQuarantineCount})`">
+        <NTabPane name="quarantine" :tab="`异常码值隔离与回流 (${openQuarantineCount})`">
           <DirtyQuarantinePanel ref="quarantineRef" @changed="handleChanged" />
         </NTabPane>
       </NTabs>

@@ -469,7 +469,7 @@ const fieldColumns = computed<DataTableColumns<Api.GovernanceStandard.EnrichedMo
           ? h(
               NTag,
               { size: 'tiny', type: 'warning', bordered: false },
-              { default: () => `201归一:${r.normCode || ''}` }
+              { default: () => `双轨归一:${r.normCode || ''}` }
             )
           : null
       ])
@@ -571,7 +571,9 @@ defineExpose({ reload, openCreateModel });
             </div>
             <div class="mt-4px flex flex-wrap items-center gap-6px text-11px text-slate-500">
               <span class="font-mono text-primary">{{ m.modelCode }}</span>
-              <span>· {{ m.orgLayerCode || 'RESOURCE_241' }}</span>
+              <span>
+                · {{ ORG_LAYER_OPTIONS.find(o => o.value === m.orgLayerCode)?.label || m.orgLayerCode || '02 资源库' }}
+              </span>
               <span>· {{ m.fieldCount ?? 0 }} 字段</span>
             </div>
             <div class="mt-6px flex items-center justify-between">
@@ -615,13 +617,15 @@ defineExpose({ reload, openCreateModel });
               <div class="flex items-center gap-8px">
                 <span class="font-semibold text-15px">{{ detail.model.modelName }}</span>
                 <NTag size="tiny" type="primary" bordered>{{ detail.model.modelCode }}</NTag>
-                <NTag size="tiny" type="info" bordered>{{ detail.model.orgLayerCode }}</NTag>
+                <NTag size="tiny" type="info" bordered>
+                  {{
+                    ORG_LAYER_OPTIONS.find(o => o.value === detail?.model.orgLayerCode)?.label ||
+                    detail.model.orgLayerCode
+                  }}
+                </NTag>
               </div>
               <div class="mt-2px text-12px text-slate-500">
-                {{
-                  detail.model.description ||
-                  '按 GA/T 1053 组装业务标准集，自动核发 GADSJ 230 SJXBH 并校验 Link-with 相邻配对'
-                }}
+                {{ detail.model.description || '按业务模型规范组装标准集，自动核发数据项编码并校验强关联字段成对相邻' }}
               </div>
             </div>
             <NSpace size="small">
@@ -640,7 +644,7 @@ defineExpose({ reload, openCreateModel });
           <NAlert
             v-if="detail.linkWithViolations.length > 0"
             type="warning"
-            :title="`动态 Link-with 体检发现 ${detail.linkWithViolations.length} 项配对违规（GA/T 1053 要求强关联数据元成对相邻）`"
+            :title="`动态强关联体检发现 ${detail.linkWithViolations.length} 项配对违规（要求强关联数据元成对相邻）`"
             class="mt-10px"
           >
             <div class="flex flex-col gap-6px">
@@ -728,19 +732,19 @@ defineExpose({ reload, openCreateModel });
     >
       <NForm label-placement="top" size="small">
         <div class="grid grid-cols-1 gap-x-12px md:grid-cols-2">
-          <NFormItem label="关联标准数据元 (DE，切换将按230重发SJXBH)" required>
+          <NFormItem label="关联标准数据元（切换将重发数据项编码）" required>
             <NSelect v-model:value="fieldForm.deId" filterable :options="deOptions" />
           </NFormItem>
           <NFormItem label="有序限定词链 (DQ)">
             <NSelect v-model:value="fieldForm.dqIdsJson" multiple filterable clearable :options="dqOptions" />
           </NFormItem>
-          <NFormItem label="人工覆写标识符（留空自动按1053拼装并1~9防重）">
+          <NFormItem label="人工覆写标识符（留空自动拼装并防重）">
             <NInput v-model:value="fieldForm.customItemIdent" placeholder="可选，留空自动生成" />
           </NFormItem>
-          <NFormItem label="排序号 (sortNum)">
+          <NFormItem label="排序号">
             <NInputNumber v-model:value="fieldForm.sortNum" :min="0" class="w-full" placeholder="留空自动递增" />
           </NFormItem>
-          <NFormItem label="匹配方式 (PPFS)">
+          <NFormItem label="匹配方式">
             <NSelect v-model:value="fieldForm.matchModesJson" multiple :options="MATCH_MODE_OPTIONS" />
           </NFormItem>
           <NFormItem label="专属业务约束">
@@ -782,7 +786,7 @@ defineExpose({ reload, openCreateModel });
     <!-- 批量引入公共数据项弹窗 -->
     <NModal v-model:show="importModalShow" preset="card" title="从公共数据项词库批量引入" class="!w-580px">
       <div class="mb-8px text-12px text-slate-500">
-        选择需要复用的公共数据项，将自动按 GA/DSJ 230 核发全新不可变 SJXBH 并执行同表标识符防重：
+        选择需要复用的公共数据项，将自动核发全新不可变数据项编码并执行同表标识符防重：
       </div>
       <NSelect
         v-model:value="selectedPublicItemIds"
@@ -816,7 +820,7 @@ defineExpose({ reload, openCreateModel });
                 @update:value="runCompileDdl"
               />
               <NCheckbox v-model:checked="includeGa240" @update:checked="runCompileDdl">
-                GA/DSJ 240 六大公共列
+                标准管理公共列（6 列）
               </NCheckbox>
               <NCheckbox v-model:checked="includeDualTrack" @update:checked="runCompileDdl">
                 _raw / _std_flag / _norm 双轨列

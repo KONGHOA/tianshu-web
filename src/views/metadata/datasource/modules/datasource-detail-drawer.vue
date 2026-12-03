@@ -193,8 +193,8 @@ watch(visible, val => {
               <NDescriptionsItem label="来源应用系统" :span="2">
                 {{ detail.appName ? `${detail.appName} (${detail.appCode})` : '未关联' }}
               </NDescriptionsItem>
-              <NDescriptionsItem label="提供方编号(213)">{{ detail.providerCode || '-' }}</NDescriptionsItem>
-              <NDescriptionsItem label="数据来源分类(230)">
+              <NDescriptionsItem label="提供方编号">{{ detail.providerCode || '-' }}</NDescriptionsItem>
+              <NDescriptionsItem label="数据来源分类">
                 <DictTag
                   v-if="detail.sourceTypeCode"
                   size="small"
@@ -209,7 +209,7 @@ watch(visible, val => {
               <NDescriptionsItem label="管理单位">
                 {{ detail.manageOrgName || detail.manageOrgCode || '-' }}
               </NDescriptionsItem>
-              <NDescriptionsItem label="获取方式(231)">
+              <NDescriptionsItem label="数据获取方式">
                 <DictTag
                   v-if="detail.acquireModeCode"
                   size="small"
@@ -218,7 +218,7 @@ watch(visible, val => {
                 />
                 <span v-else>-</span>
               </NDescriptionsItem>
-              <NDescriptionsItem label="采集地(240)">{{ detail.collectRegionCode || '-' }}</NDescriptionsItem>
+              <NDescriptionsItem label="采集地行政区划">{{ detail.collectRegionCode || '-' }}</NDescriptionsItem>
               <NDescriptionsItem label="默认敏感级别">{{ detail.defaultSensitivityLevel || '-' }}</NDescriptionsItem>
               <NDescriptionsItem label="更新周期">
                 <DictTag

@@ -23,7 +23,7 @@ const readableStages = computed(() => {
   <div class="flex flex-wrap items-center gap-6px text-12px">
     <StdFieldLabel
       label="审签权限"
-      tip="遵循 GA/T 541 三级审签流程（形式审查 → 技术评审 → 终审批准）与审提分离原则，本人提交的工单不可自行审批"
+      tip="遵循三级审签流程（形式审查 → 技术评审 → 终审批准）与审提分离原则，本人提交的工单不可自行审批"
       class="text-slate-500 dark:text-slate-400"
     />
     <template v-if="hasApprovalPower">

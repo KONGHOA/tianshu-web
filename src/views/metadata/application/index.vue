@@ -182,7 +182,7 @@ function handleReset() {
   <div class="min-h-500px flex-col-stretch gap-16px overflow-hidden lt-sm:overflow-auto">
     <ApplicationSearch v-model:model="searchParams" @reset="handleReset" @search="getDataByPage" />
 
-    <NCard title="来源应用系统主档（GADSJ 234）" :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
+    <NCard title="来源应用系统主档" :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
       <template #header-extra>
         <TableHeaderOperation
           v-model:columns="columnChecks"

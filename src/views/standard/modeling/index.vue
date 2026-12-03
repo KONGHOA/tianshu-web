@@ -53,7 +53,7 @@ onMounted(() => {
         <NTabPane name="logicalModels" tab="业务标准集 / 逻辑模型与 DDL">
           <LogicalModelPanel ref="logicalModelRef" @changed="handleChanged" />
         </NTabPane>
-        <NTabPane name="ruleSandbox" tab="清洗规则 / 多引擎 UDF 与 201 沙盒">
+        <NTabPane name="ruleSandbox" tab="清洗规则 / 归一化与多方言沙盒">
           <RuleUdfSandboxPanel ref="ruleRef" @changed="handleChanged" />
         </NTabPane>
       </NTabs>

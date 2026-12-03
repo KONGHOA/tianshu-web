@@ -40,18 +40,18 @@ const SCENES: Array<{
     key: 'BATCH_SINGLE' as const,
     title: '单表离线批同步',
     term: 'watermark',
-    badge: 'DS 3.4.3 + Zeta',
+    badge: '集群定时',
     tone: 'border-[#0e42d2]/25 bg-[#0e42d2]/5 text-[#0e42d2]',
-    desc: '经典全量 / 增量水位定时同步，支持逻辑模型一键生成 GA/DSJ 240 目标表与 213-① 自动核账。',
+    desc: '经典全量 / 增量水位定时同步，支持基于逻辑模型一键建标准目标表并自动发起数据对账。',
     defaultView: '默认进入「表单向导」态'
   },
   {
     key: 'STREAM_CDC' as const,
     title: '变更数据捕获（CDC）实时同步',
     term: 'cdc',
-    badge: 'Zeta 常驻流',
+    badge: '实时常驻',
     tone: 'border-amber-500/30 bg-amber-500/8 text-amber-700',
-    desc: '秒级捕获 MySQL / PG / Oracle 数据库变更日志，支持断点存档（Savepoint）暂停与恢复。',
+    desc: '秒级捕获 MySQL / PG / Oracle 数据库变更日志，支持断点存档暂停与断点续跑恢复。',
     defaultView: '支持表单/画布双向无缝切换'
   },
   {
@@ -59,7 +59,7 @@ const SCENES: Array<{
     title: '整库多表一体化同步',
     badge: '防物理删留痕',
     tone: 'border-emerald-500/30 bg-emerald-500/8 text-emerald-700',
-    desc: '单作业捕获整库多张业务表并按表名动态路由，默认拦截源端物理删除操作满足政法留痕。',
+    desc: '单作业捕获整库多张业务表并按表名动态路由，默认拦截源端物理删除操作满足合规留痕。',
     defaultView: '默认进入「拓扑画布」态'
   },
   {
@@ -73,11 +73,11 @@ const SCENES: Array<{
   },
   {
     key: 'TEMPLATE' as const,
-    title: '政法标准场景模板库',
+    title: '标准场景模板库',
     term: 'ga240_cols',
     badge: '4 套开箱模板',
     tone: 'border-rose-500/30 bg-rose-500/8 text-rose-700',
-    desc: '直接复用内置政法高频链路（含 GA 码表落码、201 双轨归一化、232 脏数据旁路、240 六大公共列）。',
+    desc: '直接复用内置高频接入链路（含标准码表落码、双轨归一化、异常数据双路分流与管理公共列）。',
     defaultView: '载入模板进入「拓扑画布」'
   }
 ];
@@ -133,7 +133,7 @@ function handleConfirm() {
     <div class="flex flex-col gap-14px">
       <div class="text-12.5px text-slate-500">
         选择同步场景后将直接进入全屏「同步任务工作台」，可在工作台顶部随时在
-        <b class="text-slate-700 dark:text-slate-200">表单向导 ↔ 拓扑画布 ↔ 作业脚本（HOCON）</b>
+        <b class="text-slate-700 dark:text-slate-200">表单向导 ↔ 拓扑画布 ↔ 作业脚本</b>
         <IntTermHelp term="hocon" />
         之间无缝切换。
       </div>

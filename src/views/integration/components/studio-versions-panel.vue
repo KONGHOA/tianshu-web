@@ -132,7 +132,7 @@ async function confirmReset() {
     resetForm.reason.trim()
   );
   if (!error) {
-    window.$message?.success('增量高水位已重置并记录审计轨迹');
+    window.$message?.success('增量水位已重置并记录审计轨迹');
     resetModalShow.value = false;
     loadAll();
   }
@@ -212,7 +212,7 @@ defineExpose({ reload: loadAll });
       >
         <div class="mb-10px flex flex-wrap items-center justify-between gap-8px">
           <span class="inline-flex items-center gap-4px text-13.5px text-slate-800 font-700 dark:text-slate-100">
-            <IntTermHelp term="hocon" label="版本快照与作业脚本（HOCON）对比" />
+            <IntTermHelp term="hocon" label="版本快照与作业脚本对比" />
             <span class="text-12px text-slate-400 font-400">（共 {{ versions.length }} 个版本）</span>
           </span>
           <NButton size="tiny" type="primary" secondary :disabled="versions.length < 2" @click="openDiffModal()">
@@ -255,10 +255,10 @@ defineExpose({ reload: loadAll });
               </NSpace>
             </div>
             <NCollapse class="mt-8px">
-              <NCollapseItem title="查看该版本作业脚本（HOCON · 脱敏）" name="hocon">
+              <NCollapseItem title="查看该版本作业脚本（脱敏）" name="hocon">
                 <pre
                   class="max-h-220px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11.5px text-slate-200"
-                  >{{ ver.hoconTemplate || '# 暂无作业脚本（HOCON）内容' }}</pre
+                  >{{ ver.hoconTemplate || '# 暂无作业脚本内容' }}</pre
                 >
               </NCollapseItem>
             </NCollapse>
@@ -289,12 +289,7 @@ defineExpose({ reload: loadAll });
       </template>
     </NModal>
 
-    <NModal
-      v-model:show="diffModalShow"
-      preset="card"
-      title="双版本作业脚本（HOCON）行级对比"
-      style="width: min(860px, 94vw)"
-    >
+    <NModal v-model:show="diffModalShow" preset="card" title="双版本作业脚本行级对比" style="width: min(860px, 94vw)">
       <div class="mb-10px flex flex-wrap items-center gap-10px">
         <span class="text-12px text-slate-500">基准版本（旧）：</span>
         <NSelect v-model:value="diffLeftVer" size="small" class="!w-180px" :options="versionSelectOptions" />

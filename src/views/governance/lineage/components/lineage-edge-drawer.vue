@@ -204,12 +204,8 @@ async function handleDelete() {
           仍保留对其引用，可能导致查询或物化刷新异常，请及时核实并处理。
         </NAlert>
 
-        <!-- 231 安全预警提示 -->
-        <NAlert
-          v-if="edge.securityRisks && edge.securityRisks.length > 0"
-          type="error"
-          title="存在 GADSJ 231 安全传播风险"
-        >
+        <!-- 安全传播预警提示 -->
+        <NAlert v-if="edge.securityRisks && edge.securityRisks.length > 0" type="error" title="存在数据安全传播风险">
           <div class="flex flex-wrap gap-6px">
             <DictTag
               v-for="r in edge.securityRisks"
@@ -328,7 +324,7 @@ async function handleDelete() {
                 删除此血缘边
               </NButton>
             </template>
-            确认删除该血缘边？删除后将自动重新检测 231 安全传播状态。
+            确认删除该血缘边？删除后将自动重新检测安全传播状态。
           </NPopconfirm>
           <span v-else />
           <NButton size="small" @click="visible = false">关闭</NButton>

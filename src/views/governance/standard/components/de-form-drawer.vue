@@ -607,7 +607,7 @@ watch(show, val => {
               <span class="font-semibold text-16px">{{ deId ? '编辑数据元' : '注册数据元' }}</span>
               <StdFieldLabel
                 label=""
-                tip="遵循 GA/DSJ 201-2019 七大类 29 项标准属性规范；日常注册填完「基础属性」即可提交，其余页签按需补充"
+                tip="涵盖七大类 29 项标准数据元属性；日常注册填完「基础属性」即可提交，其余页签按需补充"
               />
               <template v-if="form.internalId">
                 <NTag size="small" type="primary" :bordered="false" class="font-mono">
@@ -912,7 +912,7 @@ watch(show, val => {
 
                       <NFormItem required :show-feedback="false">
                         <template #label>
-                          <StdFieldLabel label="数据类型" tip="第 17 项：遵循 GA/DSJ 201 八大基础数据类型规范" />
+                          <StdFieldLabel label="数据类型" tip="第 17 项：遵循八大基础数据类型规范" />
                         </template>
                         <NSelect
                           v-model:value="form.dataType"
@@ -1019,7 +1019,7 @@ watch(show, val => {
                         <div class="flex items-center justify-between gap-10px">
                           <StdFieldLabel
                             label="归一化双轨"
-                            tip="第 20 项：开启后可按 GA/DSJ 201 算子同时保留原值与归一化值，系统自动反转 DE 内部标识符作为倒序归一化编码"
+                            tip="第 20 项：开启后可按预设规则同时保留原值与归一化值，系统自动反转 DE 内部标识符作为倒序归一化编码"
                           />
                           <NSwitch
                             size="small"
@@ -1034,7 +1034,7 @@ watch(show, val => {
                         >
                           <NFormItem class="md:col-span-2" :show-feedback="false">
                             <template #label>
-                              <StdFieldLabel label="归一化算子" tip="选择 GA/DSJ 201 预置归一化转换算子" />
+                              <StdFieldLabel label="归一化算子" tip="选择平台预置的数据归一化转换算子" />
                             </template>
                             <NSelect
                               v-model:value="form.normRuleType"
@@ -1125,7 +1125,7 @@ watch(show, val => {
 
                       <NFormItem :show-feedback="false">
                         <template #label>
-                          <StdFieldLabel label="当前状态" tip="第 22 项：遵循 GA/T 541 审批生命周期自动流转" />
+                          <StdFieldLabel label="当前状态" tip="第 22 项：遵循标准变更审批生命周期自动流转" />
                         </template>
                         <NTag :type="STD_STATUS_TAG_MAP[form.status] || 'default'" :bordered="false" size="medium">
                           {{ form.status || '原始' }}

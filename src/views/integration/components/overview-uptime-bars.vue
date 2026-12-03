@@ -19,8 +19,8 @@ const emit = defineEmits<{
 const enabledClusters = computed(() => props.clusters.filter(c => c.status !== '0'));
 
 function engineShortLabel(type: string) {
-  if (type === 'SEATUNNEL_ZETA') return 'Zeta';
-  if (type === 'DOLPHINSCHEDULER') return 'DS 3.4';
+  if (type === 'SEATUNNEL_ZETA') return '计算';
+  if (type === 'DOLPHINSCHEDULER') return '调度';
   return type;
 }
 

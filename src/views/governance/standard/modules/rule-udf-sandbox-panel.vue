@@ -255,11 +255,11 @@ onMounted(async () => {
       </NSpin>
     </NCard>
 
-    <!-- 右侧：GA/DSJ 201 归一化 & 数据元规则链多方言编译沙盒 -->
-    <NCard size="small" title="GA/DSJ 201 归一化与规则链多方言实时沙盒" class="lg:col-span-5">
+    <!-- 右侧：双轨归一化 & 数据元规则链多方言编译沙盒 -->
+    <NCard size="small" title="双轨归一化与规则链多方言实时沙盒" class="lg:col-span-5">
       <div class="flex-col gap-10px">
         <div class="grid grid-cols-2 gap-8px">
-          <NFormItem label="201 归一化算子" :show-feedback="false">
+          <NFormItem label="数据归一化算子" :show-feedback="false">
             <NSelect
               v-model:value="sandboxForm.normRuleType"
               :options="NORM_RULE_OPTIONS"
@@ -295,13 +295,13 @@ onMounted(async () => {
         <template v-if="sandboxResp">
           <div class="grid grid-cols-2 gap-8px rounded bg-slate-50 p-10px text-12px dark:bg-slate-800/70">
             <div>
-              <div class="text-slate-400">201 归一化输出（原值须同步保留）</div>
+              <div class="text-slate-400">归一化输出（原值须同步保留）</div>
               <div class="mt-2px font-mono font-semibold text-emerald-600">
                 {{ sandboxResp.normalizedValue || '-' }}
               </div>
             </div>
             <div>
-              <div class="text-slate-400">201 归一化倒序编码</div>
+              <div class="text-slate-400">归一化倒序编码</div>
               <div class="mt-2px font-mono font-semibold text-amber-600">{{ sandboxResp.reversedNormCode || '-' }}</div>
             </div>
           </div>

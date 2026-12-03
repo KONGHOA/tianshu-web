@@ -176,7 +176,7 @@ function openEdit(row: Api.GovernanceStandard.StdQualifier) {
 }
 
 async function handleSubmit(row: Api.GovernanceStandard.StdQualifier) {
-  const { error } = await fetchSubmitStdQualifier(row.dqId, { reason: '提交 GA/T 541 审批' });
+  const { error } = await fetchSubmitStdQualifier(row.dqId, { reason: '提交变更审批' });
   if (!error) {
     window.$message?.success(`限定词 ${row.internalId} 已提交审批`);
     await loadList();
@@ -335,7 +335,7 @@ onMounted(() => {
             </span>
           </template>
         </div>
-        <span class="text-11px text-slate-400">遵循 GA/T 1053 拼音首字母最短不重自动消歧算法</span>
+        <span class="text-11px text-slate-400">遵循拼音首字母最短不重自动消歧算法</span>
       </div>
     </div>
 
@@ -350,7 +350,7 @@ onMounted(() => {
               <th class="w-170px">限定词中文名</th>
               <th class="w-130px">最短不重标识符</th>
               <th class="w-90px">语义分类</th>
-              <th>定义说明与 GA/T 1053 消歧轨迹</th>
+              <th>定义说明与消歧轨迹</th>
               <th class="w-80px">版本</th>
               <th class="w-148px">状态与审批</th>
               <th class="w-156px">操作</th>

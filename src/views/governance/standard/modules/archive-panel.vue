@@ -43,9 +43,9 @@ onMounted(loadArchives);
   <div class="flex-col-stretch gap-10px">
     <NAlert type="info" :bordered="false" class="text-12px">
       依据
-      <b>GA/T 541-2011 §7.3</b>
+      <b>标准归档留痕规则</b>
       ，本库为
-      <b>Append-Only 不可变永久归档库</b>
+      <b>只追加不可变永久归档库</b>
       （无物理删除入口），永久留存所有已废止标准、升版替代旧版、未批准提案及其完整属性、绑定规则链、码值明细与审批日志；已归档内部标识符永不复用。
     </NAlert>
 
@@ -151,7 +151,7 @@ onMounted(loadArchives);
             }}</pre>
           </NCard>
 
-          <NCard v-if="inspectItem.auditLogs?.length" size="small" title="关联 GA/T 541 完整审批链">
+          <NCard v-if="inspectItem.auditLogs?.length" size="small" title="关联完整变更审批链">
             <NTimeline>
               <NTimelineItem
                 v-for="(log, i) in inspectItem.auditLogs"
