@@ -102,3 +102,7 @@ export function fetchGetPostList(params?: Api.System.PostSearchParams) {
 2. **ECharts 类型报错**：`buildOption(): ECOption` 显式标明返回类型并监听 `themeStore.darkMode` 切换图表配色。
 3. **提交前格式化**：修改代码后执行 `pnpm typecheck && pnpm lint && pnpm fmt` 再提交，避免被 `pre-commit` 的 `git diff --exit-code` 拦截。
 4. **验证底线**：前端改动完成后至少验证 `pnpm typecheck` 与 `pnpm build` 退出码为 `0`；涉及页面视觉改造须在浅色与深色模式下分别目视核验。
+
+## 6. 技术方案调研【强制】
+
+- **先检索对比，再动手实现**：遇到不熟悉的功能时，**不要立即从零开始实现**；必须先检索 GitHub 上同类开源项目，比较实现思路，借鉴经过验证的设计后再结合天枢前端技术栈与规范落地。

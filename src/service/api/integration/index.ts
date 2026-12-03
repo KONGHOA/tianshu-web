@@ -2,10 +2,11 @@ import { request } from '@/service/request';
 
 // ==================== 全景与 233 运维态势 ====================
 
-export function fetchIntOverview() {
+export function fetchIntOverview(range: Api.Integration.OverviewRange = 'today') {
   return request<Api.Integration.OverviewDashboard>({
     url: '/integration/overview',
-    method: 'get'
+    method: 'get',
+    params: { range }
   });
 }
 
@@ -134,6 +135,8 @@ export function fetchIntJobPage(params?: {
   pipelineStage?: string;
   publishStatus?: string;
   submitChannel?: string;
+  lastRunStatus?: string;
+  mineOnly?: boolean;
   pageNum?: number;
   pageSize?: number;
 }) {

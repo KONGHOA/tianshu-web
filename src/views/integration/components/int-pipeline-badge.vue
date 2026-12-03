@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { NTooltip } from 'naive-ui';
 import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
 
 defineOptions({ name: 'IntPipelineBadge' });
@@ -11,95 +12,61 @@ interface Props {
   targetName?: string;
   syncType?: string;
   jobMode?: string;
-  compact?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   sourceType: 'postgresql',
-  sourceName: '-',
+  sourceName: '—',
   targetType: 'doris',
-  targetName: '-',
+  targetName: '—',
   syncType: 'INCREMENT',
-  jobMode: 'BATCH',
-  compact: false
+  jobMode: 'BATCH'
 });
 
 const modeLabel = computed(() => {
   if (props.jobMode === 'MULTI_TABLE') return '整库多表';
   if (props.jobMode === 'STREAMING' || props.syncType === 'CDC') return '实时 CDC';
-  if (props.syncType === 'FULL') return '全量';
-  return '增量';
+  if (props.syncType === 'FULL') return '全量同步';
+  return '增量同步';
 });
 
-const isStream = computed(() => props.jobMode === 'STREAMING' || props.syncType === 'CDC');
+/** 列表内隐藏 schema. 前缀释放表名可视空间，完整路径在 Tooltip 与速览抽屉展示 */
+function shortTableName(raw?: string): string {
+  const s = (raw || '').trim();
+  if (!s) return '未绑定';
+  const dotIdx = s.lastIndexOf('.');
+  return dotIdx > 0 && dotIdx < s.length - 1 ? s.slice(dotIdx + 1) : s;
+}
+
+const displaySource = computed(() => shortTableName(props.sourceName));
+const displayTarget = computed(() => shortTableName(props.targetName));
 </script>
 
 <template>
-  <!-- 紧凑模式（用于表格列与顶部面包屑） -->
-  <div v-if="compact" class="min-w-0 flex items-center gap-6px">
-    <DatasourceTypeIcon :type="sourceType" :size="20" :framed="false" class="shrink-0" />
-    <span class="max-w-150px truncate font-mono text-12px text-slate-700 dark:text-slate-200" :title="sourceName">
-      {{ sourceName || '-' }}
-    </span>
-    <span
-      class="shrink-0 rd-full px-6px py-1px text-10px font-600"
-      :class="
-        isStream
-          ? 'bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
-          : 'bg-[#0e42d2]/10 text-[#0e42d2] dark:bg-blue-500/20 dark:text-blue-300'
-      "
-    >
-      {{ modeLabel }} →
-    </span>
-    <DatasourceTypeIcon :type="targetType" :size="20" :framed="false" class="shrink-0" />
-    <span
-      class="max-w-150px truncate font-mono text-12px text-[#0e42d2] font-500 dark:text-blue-300"
-      :title="targetName"
-    >
-      {{ targetName || '-' }}
-    </span>
-  </div>
+  <NTooltip placement="top" :delay="160">
+    <template #trigger>
+      <div class="w-full grid grid-cols-[minmax(0,1fr)_18px_minmax(0,1fr)] items-center gap-6px">
+        <span class="min-w-0 flex items-center gap-6px">
+          <DatasourceTypeIcon :type="sourceType" :size="16" :framed="false" class="shrink-0" />
+          <span class="truncate font-mono text-12.5px text-[#17171A] dark:text-slate-100">
+            {{ displaySource }}
+          </span>
+        </span>
 
-  <!-- 管道流视觉条（用于卡片与工作台顶部） -->
-  <div
-    v-else
-    class="flex items-center gap-8px rd-10px border border-slate-200/80 bg-slate-50/80 px-10px py-8px dark:border-white/8 dark:bg-white/[0.03]"
-  >
-    <div class="min-w-0 flex flex-1 items-center gap-8px">
-      <DatasourceTypeIcon :type="sourceType" :size="28" class="shrink-0" />
-      <div class="min-w-0 flex-1">
-        <div class="text-10px text-slate-400">源端资产</div>
-        <div class="truncate font-mono text-12px text-slate-800 font-600 dark:text-slate-100" :title="sourceName">
-          {{ sourceName || '未绑定源表' }}
-        </div>
-      </div>
-    </div>
+        <span aria-hidden="true" class="text-center text-12px text-[#94A3B8] select-none dark:text-slate-500">→</span>
 
-    <div class="flex shrink-0 flex-col items-center gap-2px px-4px">
-      <span
-        class="rd-full px-7px py-1px text-10px font-600 leading-tight"
-        :class="
-          isStream
-            ? 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/22 dark:text-amber-300'
-            : 'bg-[#0e42d2]/10 text-[#0e42d2] dark:bg-blue-500/20 dark:text-blue-300'
-        "
-      >
-        {{ modeLabel }}
-      </span>
-      <div class="flex items-center">
-        <span class="h-1.5px w-22px bg-slate-300 dark:bg-slate-600" />
-        <span class="text-10px text-slate-400 leading-none">▸</span>
+        <span class="min-w-0 flex items-center gap-6px">
+          <DatasourceTypeIcon :type="targetType" :size="16" :framed="false" class="shrink-0" />
+          <span class="truncate font-mono text-12.5px text-[#475569] dark:text-slate-300">
+            {{ displayTarget }}
+          </span>
+        </span>
       </div>
+    </template>
+    <div class="max-w-440px font-mono text-12px leading-relaxed">
+      <div>源端（{{ sourceType }}）：{{ sourceName || '未绑定' }}</div>
+      <div>目标（{{ targetType }}）：{{ targetName || '未绑定' }}</div>
+      <div class="mt-2px opacity-80">同步模式：{{ modeLabel }}</div>
     </div>
-
-    <div class="min-w-0 flex flex-1 items-center gap-8px">
-      <DatasourceTypeIcon :type="targetType" :size="28" class="shrink-0" />
-      <div class="min-w-0 flex-1">
-        <div class="text-10px text-slate-400">目标落库</div>
-        <div class="truncate font-mono text-12px text-[#0e42d2] font-600 dark:text-blue-300" :title="targetName">
-          {{ targetName || '未绑定目标表' }}
-        </div>
-      </div>
-    </div>
-  </div>
+  </NTooltip>
 </template>

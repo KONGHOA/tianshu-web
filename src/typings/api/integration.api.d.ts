@@ -90,6 +90,13 @@ declare namespace Api {
       todayRows: number;
       todayDirtyRows: number;
       ownerName?: string;
+      createBy?: CommonType.IdType | null;
+      createByName?: string;
+      createDept?: CommonType.IdType | null;
+      createDeptName?: string;
+      createTime?: string;
+      updateBy?: CommonType.IdType | null;
+      updateByName?: string;
       remark?: string;
       updateTime?: string;
     }
@@ -99,6 +106,10 @@ declare namespace Api {
     interface JobSummary {
       totalJobs: number;
       publishedJobs: number;
+      draftJobs?: number;
+      offlineJobs?: number;
+      failedJobs?: number;
+      runningJobs?: number;
       dsManagedJobs: number;
       zetaStreamJobs: number;
       todayRows: number;
@@ -383,6 +394,7 @@ declare namespace Api {
       matchedCount: number;
       failedCount: number;
       supersededCount: number;
+      unreconciledCount?: number;
       passRate: number;
       avgLatencyMs: number;
       totalProviderRows: number;
@@ -454,22 +466,127 @@ declare namespace Api {
       probeTime: string;
     }
 
+    type OverviewRange = '1h' | '6h' | 'today';
+
     interface OverviewKpi {
       totalJobs: number;
       publishedJobs: number;
       runningInstances: number;
       todayExecutions: number;
+      finishedInstances: number;
+      successInstances: number;
+      failedInstances: number;
       todaySuccessRate: number;
       todayReadRows: number;
       todayWriteRows: number;
+      yesterdaySameTimeWriteRows: number;
+      yesterdaySameTimeReadRows: number;
       todayDirtyRows: number;
       backlogRows: number;
       backlogRatio: number;
       reconcilePassRate: number;
+      reconciledBills: number;
+      unreconciledBills: number;
+      failedBills: number;
       avgReconcileLatencyMs: number;
       openAlertCount: number;
       openGateCount: number;
       activeDatasourceCount: number;
+      totalChannels: number;
+      onlineChannels: number;
+      avgProbeLatencyMs?: number | null;
+      p75ProbeLatencyMs?: number | null;
+      appendixCompliantCount: number;
+      appendixTotalCount: number;
+      attentionTotalCount: number;
+      attentionP0Count: number;
+      attentionP1Count: number;
+      attentionP2Count: number;
+    }
+
+    interface OverviewAttentionItem {
+      id: string;
+      severity: 'P0' | 'P1' | 'P2' | string;
+      category:
+        | 'ENGINE_OFFLINE'
+        | 'CHANNEL_DOWN'
+        | 'CHANNEL_SLOW'
+        | 'SCHEMA_GATE'
+        | 'JOB_FAILED'
+        | 'RECONCILE_FAILED'
+        | 'ALERT_OPEN'
+        | string;
+      badge: string;
+      targetName: string;
+      targetCode?: string;
+      metricFact: string;
+      detail?: string;
+      actionType:
+        | 'TEST_CLUSTER'
+        | 'PROBE_NOW'
+        | 'OPEN_GATE'
+        | 'RERUN_INSTANCE'
+        | 'OPEN_JOB'
+        | 'RESEND_BILL'
+        | 'RESOLVE_ALERT'
+        | string;
+      refId?: CommonType.IdType | null;
+      jobId?: CommonType.IdType | null;
+      occurredAt?: string;
+    }
+
+    interface OverviewUptimeSlot {
+      state: 'up' | 'degraded' | 'down' | 'none';
+      time: string;
+      latencyMs?: number | null;
+      detail?: string;
+    }
+
+    interface OverviewChannelUptime {
+      key: string;
+      refId: CommonType.IdType;
+      name: string;
+      subType: string;
+      currentStatus: 'UP' | 'DEGRADED' | 'DOWN' | 'UNKNOWN' | string;
+      latestLatencyMs?: number | null;
+      uptimePct?: number | null;
+      probeCount: number;
+      consecutiveFailCount: number;
+      lastCheckTime?: string;
+      lastCheckMsg?: string;
+      slots: OverviewUptimeSlot[];
+    }
+
+    interface OverviewPipelineNode {
+      seq: number;
+      name: string;
+      qps: number;
+      metricValue?: number;
+      metricLabel?: string;
+      backlog: number;
+      loadLevel: 'GREEN' | 'ORANGE' | 'RED';
+    }
+
+    interface OverviewTrendPoint {
+      time: string;
+      deltaRows: number;
+      prevDeltaRows: number;
+      backlogRows: number;
+      latencyMs?: number | null;
+      isPartial?: boolean;
+    }
+
+    interface OverviewTopJob {
+      jobId: CommonType.IdType;
+      jobCode: string;
+      jobName: string;
+      jobMode: string;
+      publishStatus: string;
+      lastRunStatus?: string;
+      lastInstanceId?: CommonType.IdType | null;
+      todayRows: number;
+      todayDirtyRows: number;
+      sharePct: number;
     }
 
     interface OverviewAppendixAKpi {
@@ -482,20 +599,15 @@ declare namespace Api {
     }
 
     interface OverviewDashboard {
+      generatedAt?: string;
+      generatedEpochMs?: number;
+      range?: OverviewRange;
       kpi: OverviewKpi;
-      pipelineNodes: Array<{
-        seq: number;
-        name: string;
-        qps: number;
-        backlog: number;
-        loadLevel: 'GREEN' | 'ORANGE' | 'RED';
-      }>;
-      heartbeatSeries: Array<{
-        time: string;
-        deltaRows: number;
-        backlogRows: number;
-        latencyMs: number;
-      }>;
+      attentionItems: OverviewAttentionItem[];
+      channelUptime: OverviewChannelUptime[];
+      pipelineNodes: OverviewPipelineNode[];
+      heartbeatSeries: OverviewTrendPoint[];
+      topJobs: OverviewTopJob[];
       clusters: EngineCluster[];
       reconcileSummary: ReconcileSummary;
       appendixAKpis: OverviewAppendixAKpi[];
