@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
-import { fetchTestClassificationRule } from '@/service/api/metadata';
+import { fetchTestClassificationRule } from '@/service/api/governance';
 
 defineOptions({ name: 'RuleTesterModal' });
 

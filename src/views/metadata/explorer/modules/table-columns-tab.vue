@@ -1,16 +1,22 @@
 <script setup lang="tsx">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { NTag, NTooltip } from 'naive-ui';
+import { NButton, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
-import { fetchStdTableColumnCompliance } from '@/service/api/governance';
+import {
+  fetchGetTableClassificationResults,
+  fetchStdTableColumnCompliance,
+  fetchTriggerClassificationScan
+} from '@/service/api/governance';
 import {
   fetchAckColumnSourceComment,
   fetchResetColumnComment,
   fetchUpdateColumnBusinessMeaning,
-  fetchUpdateColumnComment
+  fetchUpdateColumnComment,
+  fetchUpdateColumnGovernance
 } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
+import { useDict } from '@/hooks/business/dict';
 import { formatColumnType } from '../utils';
 import BusinessMeaningCell from './business-meaning-cell.vue';
 import ColumnCommentImportModal from './column-comment-import-modal.vue';
@@ -30,6 +36,11 @@ const emit = defineEmits<{
 
 const router = useRouter();
 const { hasAuth } = useAuth();
+const { options: fieldCategoryOptions, record: fieldCategoryRecord } = useDict('meta_ga_field_category', true);
+const { options: sensitivityCategoryOptions, record: sensitivityCategoryRecord } = useDict(
+  'meta_ga_sensitivity_category',
+  true
+);
 
 type ColumnFilterMode = 'ALL' | 'MODIFIED' | 'EMPTY' | 'DRIFT';
 
@@ -37,37 +48,59 @@ const keyword = ref('');
 const filterMode = ref<ColumnFilterMode>('ALL');
 const savingColId = ref<string | null>(null);
 const savingMeaningColId = ref<string | null>(null);
+const scanningTable = ref(false);
 const importModalVisible = ref(false);
 const complianceMap = ref<Record<string, Api.GovernanceStandard.StdColumnComplianceVo>>({});
+const recognitionMap = ref<Record<string, Api.Metadata.ClassificationResult>>({});
 
-const SENSITIVITY_LABELS: Record<string, string> = {
-  '01': '01 非敏感',
-  '02': '02 身份敏感',
-  '03': '03 地址敏感',
-  '04': '04 群组内容',
-  '05': '05 行为轨迹',
-  '06': '06 精准轨迹',
-  '07': '07 生物识别',
-  '08': '08 极高隐私'
-};
+const govModalVisible = ref(false);
+const govSaving = ref(false);
+const govForm = reactive<{
+  columnId: CommonType.IdType | null;
+  columnName: string;
+  fieldCategoryCode: string | null;
+  sensitivityCategoryCode: string | null;
+}>({
+  columnId: null,
+  columnName: '',
+  fieldCategoryCode: null,
+  sensitivityCategoryCode: null
+});
 
 async function loadStdCompliance() {
   const tableId = props.tableDetail?.tableId;
   if (!tableId) {
     complianceMap.value = {};
+    recognitionMap.value = {};
     return;
   }
-  try {
-    const res = await fetchStdTableColumnCompliance(tableId);
-    if (!res.error && res.data) {
-      const next: Record<string, Api.GovernanceStandard.StdColumnComplianceVo> = {};
-      for (const item of res.data) {
-        next[String(item.columnId)] = item;
-      }
-      complianceMap.value = next;
+  const [compRes, recRes] = await Promise.allSettled([
+    fetchStdTableColumnCompliance(tableId),
+    fetchGetTableClassificationResults(tableId)
+  ]);
+
+  if (compRes.status === 'fulfilled' && !compRes.value.error && compRes.value.data) {
+    const next: Record<string, Api.GovernanceStandard.StdColumnComplianceVo> = {};
+    for (const item of compRes.value.data) {
+      next[String(item.columnId)] = item;
     }
-  } catch {
+    complianceMap.value = next;
+  } else {
     complianceMap.value = {};
+  }
+
+  if (recRes.status === 'fulfilled' && !recRes.value.error && recRes.value.data) {
+    const nextRec: Record<string, Api.Metadata.ClassificationResult> = {};
+    for (const item of recRes.value.data) {
+      const key = String(item.columnId);
+      // 优先展示待审核项，其次最新识别项
+      if (!nextRec[key] || (nextRec[key].reviewStatus !== 'PENDING' && item.reviewStatus === 'PENDING')) {
+        nextRec[key] = item;
+      }
+    }
+    recognitionMap.value = nextRec;
+  } else {
+    recognitionMap.value = {};
   }
 }
 
@@ -88,6 +121,62 @@ function openStandardCompliance(tab: 'compliance' | 'quarantine' = 'compliance')
       tableId: String(props.tableDetail.tableId)
     }
   });
+}
+
+function openClassificationCenter(tab: 'ledger' | 'review' = 'review') {
+  router.push({
+    path: '/governance/classification',
+    query: { tab }
+  });
+}
+
+function openGovModal(col: Api.Metadata.MetaColumn) {
+  const comp = complianceMap.value[String(col.columnId)];
+  govForm.columnId = col.columnId;
+  govForm.columnName = col.columnName;
+  govForm.fieldCategoryCode = col.fieldCategoryCode || null;
+  govForm.sensitivityCategoryCode = comp?.sensitivityCategoryCode || col.sensitivityCategoryCode || null;
+  govModalVisible.value = true;
+}
+
+async function handleSaveColumnGov() {
+  if (!govForm.columnId) return;
+  govSaving.value = true;
+  try {
+    const { error } = await fetchUpdateColumnGovernance(govForm.columnId, {
+      fieldCategoryCode: govForm.fieldCategoryCode || '',
+      sensitivityCategoryCode: govForm.sensitivityCategoryCode || ''
+    });
+    if (!error) {
+      window.$message?.success(`字段「${govForm.columnName}」分类分级已更新`);
+      govModalVisible.value = false;
+      emit('updated');
+      loadStdCompliance();
+    }
+  } finally {
+    govSaving.value = false;
+  }
+}
+
+async function handleScanCurrentTable() {
+  if (!props.tableDetail.tableId || !props.tableDetail.dsId) return;
+  scanningTable.value = true;
+  try {
+    const { error } = await fetchTriggerClassificationScan({
+      scopeType: 'TABLE',
+      dsId: props.tableDetail.dsId,
+      tableId: props.tableDetail.tableId,
+      scanMode: 'SAMPLE',
+      sampleRowsLimit: 2000,
+      async: false
+    });
+    if (!error) {
+      window.$message?.success('已完成该表敏感字段识别，可点击待审标签前往审核');
+      await loadStdCompliance();
+    }
+  } finally {
+    scanningTable.value = false;
+  }
 }
 
 const allColumns = computed(() => props.tableDetail.columns || []);
@@ -284,13 +373,15 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
   },
   {
     key: 'stdCompliance',
-    title: '标准贯标 / 安全分级 / 异常码值',
-    minWidth: 240,
+    title: '标准贯标 / 分类分级 / 异常码值',
+    minWidth: 270,
     render: row => {
       const comp = complianceMap.value[String(row.columnId)];
+      const rec = recognitionMap.value[String(row.columnId)];
       const deCode = comp?.deInternalId || row.stdDeCode || '';
       const dqCode = comp?.dqInternalId || row.stdDqCode || '';
       const sjxbh = comp?.sjxbh || row.sjxbh || '';
+      const fieldCatCode = row.fieldCategoryCode || '';
       const sensCode = comp?.sensitivityCategoryCode || row.sensitivityCategoryCode || '';
       const dirtyCount = comp?.openDirtyCount || 0;
       const isSuggested = comp?.confirmStatus === 'SUGGESTED';
@@ -337,10 +428,22 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
               {comp.codeSetCode}
             </NTag>
           )}
+          {fieldCatCode && (
+            <NTag size="tiny" bordered={false} type="info">
+              {fieldCategoryRecord.value[fieldCatCode] || `分类:${fieldCatCode}`}
+            </NTag>
+          )}
           {sensCode && (
             <NTag size="tiny" bordered={false} type={sensCode === '01' ? 'default' : 'error'}>
-              {SENSITIVITY_LABELS[sensCode] || `敏感:${sensCode}`}
+              {sensitivityCategoryRecord.value[sensCode] || `敏感:${sensCode}`}
             </NTag>
+          )}
+          {rec?.reviewStatus === 'PENDING' && (
+            <span class="inline-flex cursor-pointer" onClick={() => openClassificationCenter('review')}>
+              <NTag size="tiny" bordered={false} type="warning">
+                待审识别:{rec.ruleName || rec.ruleCode}
+              </NTag>
+            </span>
           )}
           {dirtyCount > 0 && (
             <span class="inline-flex cursor-pointer" onClick={() => openStandardCompliance('quarantine')}>
@@ -348,6 +451,11 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
                 异常码值 {dirtyCount}
               </NTag>
             </span>
+          )}
+          {canEdit.value && (
+            <NButton text size="tiny" type="primary" onClick={() => openGovModal(row)}>
+              标注
+            </NButton>
           )}
         </div>
       );
@@ -417,6 +525,16 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
             <icon-carbon-search class="text-13px text-slate-400" />
           </template>
         </NInput>
+        <NButton
+          size="small"
+          type="warning"
+          ghost
+          class="shrink-0"
+          :loading="scanningTable"
+          @click="handleScanCurrentTable"
+        >
+          敏感字段识别
+        </NButton>
         <NButton size="small" type="info" ghost class="shrink-0" @click="openStandardCompliance('compliance')">
           智能贯标
         </NButton>
@@ -438,7 +556,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
         :columns="columns"
         :data="filteredColumns"
         :row-key="r => r.columnId"
-        :scroll-x="1400"
+        :scroll-x="1460"
         :max-height="560"
       />
     </div>
@@ -450,5 +568,39 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
       :target-name="tableDetail.tableName"
       @imported="emit('updated')"
     />
+
+    <NModal
+      v-model:show="govModalVisible"
+      preset="card"
+      :title="`标注字段分类分级 · ${govForm.columnName}`"
+      class="w-480px"
+    >
+      <NForm label-placement="left" :label-width="104" size="small">
+        <NFormItem label="字段类别">
+          <NSelect
+            v-model:value="govForm.fieldCategoryCode"
+            clearable
+            filterable
+            :options="fieldCategoryOptions"
+            placeholder="请选择字段类别"
+          />
+        </NFormItem>
+        <NFormItem label="敏感分类">
+          <NSelect
+            v-model:value="govForm.sensitivityCategoryCode"
+            clearable
+            filterable
+            :options="sensitivityCategoryOptions"
+            placeholder="请选择敏感分类"
+          />
+        </NFormItem>
+      </NForm>
+      <template #footer>
+        <div class="flex justify-end gap-8px">
+          <NButton size="small" @click="govModalVisible = false">取消</NButton>
+          <NButton size="small" type="primary" :loading="govSaving" @click="handleSaveColumnGov">保存标注</NButton>
+        </div>
+      </template>
+    </NModal>
   </NCard>
 </template>

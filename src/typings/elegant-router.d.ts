@@ -29,6 +29,7 @@ declare module "@elegant-router/types" {
     "demo_demo": "/demo/demo";
     "demo_tree": "/demo/tree";
     "governance": "/governance";
+    "governance_classification": "/governance/classification";
     "governance_lineage": "/governance/lineage";
     "governance_standard": "/governance/standard";
     "home": "/home";
@@ -42,7 +43,6 @@ declare module "@elegant-router/types" {
     "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?";
     "metadata": "/metadata";
     "metadata_application": "/metadata/application";
-    "metadata_classification": "/metadata/classification";
     "metadata_datasource": "/metadata/datasource";
     "metadata_explorer": "/metadata/explorer";
     "monitor": "/monitor";
@@ -167,6 +167,7 @@ declare module "@elegant-router/types" {
     | "about"
     | "demo_demo"
     | "demo_tree"
+    | "governance_classification"
     | "governance_lineage"
     | "governance_standard"
     | "home"
@@ -176,7 +177,6 @@ declare module "@elegant-router/types" {
     | "integration_overview"
     | "integration_reconcile"
     | "metadata_application"
-    | "metadata_classification"
     | "metadata_datasource"
     | "metadata_explorer"
     | "monitor_cache"

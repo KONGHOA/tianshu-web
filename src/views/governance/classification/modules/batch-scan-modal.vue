@@ -3,9 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
   fetchCancelClassificationExecution,
   fetchGetClassificationExecution,
-  fetchSearchCatalogTables,
   fetchTriggerClassificationScan
-} from '@/service/api/metadata';
+} from '@/service/api/governance';
+import { fetchSearchCatalogTables, fetchTreeDatabases, fetchTreeSchemas } from '@/service/api/metadata';
 
 defineOptions({ name: 'BatchScanModal' });
 
@@ -21,10 +21,14 @@ const emit = defineEmits<{
 
 const visible = defineModel<boolean>('visible', { default: false });
 
-const scopeType = ref<'DATASOURCE' | 'TABLE'>('DATASOURCE');
+const scopeType = ref<'DATASOURCE' | 'DATABASE' | 'SCHEMA' | 'TABLE'>('DATASOURCE');
 const selectedDsId = ref<string | null>(null);
+const selectedDbId = ref<string | null>(null);
+const selectedSchemaId = ref<string | null>(null);
 const selectedTableId = ref<string | null>(null);
-const tableSearchKeyword = ref('');
+
+const dbOptions = ref<Array<{ label: string; value: string }>>([]);
+const schemaOptions = ref<Array<{ label: string; value: string }>>([]);
 const tableSearching = ref(false);
 const tableOptions = ref<Array<{ label: string; value: string }>>([]);
 
@@ -55,8 +59,29 @@ function stopPolling() {
   }
 }
 
+watch(selectedDsId, async dsId => {
+  selectedDbId.value = null;
+  selectedSchemaId.value = null;
+  dbOptions.value = [];
+  schemaOptions.value = [];
+  if (!dsId) return;
+  const { data, error } = await fetchTreeDatabases(dsId);
+  if (!error && data) {
+    dbOptions.value = data.map(item => ({ label: item.label, value: String(item.id) }));
+  }
+});
+
+watch(selectedDbId, async dbId => {
+  selectedSchemaId.value = null;
+  schemaOptions.value = [];
+  if (!dbId) return;
+  const { data, error } = await fetchTreeSchemas(dbId);
+  if (!error && data) {
+    schemaOptions.value = data.map(item => ({ label: item.label, value: String(item.id) }));
+  }
+});
+
 async function handleSearchTables(query: string) {
-  tableSearchKeyword.value = query;
   if (!query.trim()) {
     tableOptions.value = [];
     return;
@@ -80,6 +105,14 @@ async function handleTrigger() {
     window.$message?.warning('请选择需要扫描的数据源');
     return;
   }
+  if (scopeType.value === 'DATABASE' && !selectedDbId.value) {
+    window.$message?.warning('请选择需要扫描的数据库');
+    return;
+  }
+  if (scopeType.value === 'SCHEMA' && !selectedSchemaId.value) {
+    window.$message?.warning('请选择需要扫描的模式');
+    return;
+  }
   if (scopeType.value === 'TABLE' && !selectedTableId.value) {
     window.$message?.warning('请搜索并选择需要扫描的目标表');
     return;
@@ -90,6 +123,9 @@ async function handleTrigger() {
     const { data, error } = await fetchTriggerClassificationScan({
       scopeType: scopeType.value,
       dsId: selectedDsId.value || undefined,
+      dbId:
+        scopeType.value === 'DATABASE' || scopeType.value === 'SCHEMA' ? selectedDbId.value || undefined : undefined,
+      schemaId: scopeType.value === 'SCHEMA' ? selectedSchemaId.value || undefined : undefined,
       tableId: scopeType.value === 'TABLE' ? selectedTableId.value || undefined : undefined,
       scanMode: scanMode.value,
       sampleRowsLimit: scanMode.value === 'SAMPLE' ? sampleRowsLimit.value : 2000,
@@ -97,7 +133,7 @@ async function handleTrigger() {
     });
     if (!error && data) {
       activeExec.value = data;
-      window.$message?.info('实体识别扫描任务已提交后台独立线程池执行');
+      window.$message?.info('敏感字段识别扫描已提交后台独立执行');
       startPolling(data.execId);
     }
   } finally {
@@ -124,7 +160,7 @@ function startPolling(execId: CommonType.IdType) {
       } else if (data.status === 'PARTIAL_SUCCESS') {
         window.$message?.warning(`扫描部分完成（失败 ${data.failedTables} 张表）`);
       } else if (data.status === 'CANCELLED') {
-        window.$message?.warning('实体识别扫描任务已中止');
+        window.$message?.warning('敏感字段识别扫描已中止');
       } else {
         window.$message?.error(data.errorMessage || '扫描执行失败');
       }
@@ -158,18 +194,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <NModal v-model:show="visible" preset="card" title="发起独立公安实体识别扫描" class="w-580px">
+  <NModal v-model:show="visible" preset="card" title="发起敏感字段识别扫描" class="w-620px">
     <div class="flex-col-stretch gap-14px">
       <NAlert type="info" size="small">
-        实体探测与数据探查完全解耦，不走全表扫描：支持「智能抽样（列裁剪 +
-        数据库侧截断）」或「仅列名/注释（零扫表）」，安全可控不压垮业务库。
+        支持按数据源 / 数据库 / 模式 / 单表 4 级范围触发：可选择「智能抽样（内容校验 +
+        语义）」或「仅列名/注释（零扫表）」，完成后自动联动漂移检测与表级定级初判。
       </NAlert>
 
       <NForm label-placement="left" :label-width="96" size="small">
         <NFormItem label="扫描范围">
           <NRadioGroup v-model:value="scopeType">
-            <NRadioButton value="DATASOURCE">按数据源批量扫描</NRadioButton>
-            <NRadioButton value="TABLE">指定单表扫描</NRadioButton>
+            <NRadioButton value="DATASOURCE">数据源</NRadioButton>
+            <NRadioButton value="DATABASE">数据库</NRadioButton>
+            <NRadioButton value="SCHEMA">模式</NRadioButton>
+            <NRadioButton value="TABLE">指定单表</NRadioButton>
           </NRadioGroup>
         </NFormItem>
 
@@ -180,6 +218,20 @@ onBeforeUnmount(() => {
             filterable
             clearable
             placeholder="请选择已纳管数据源"
+          />
+        </NFormItem>
+
+        <NFormItem v-if="scopeType === 'DATABASE' || scopeType === 'SCHEMA'" label="目标数据库">
+          <NSelect v-model:value="selectedDbId" :options="dbOptions" filterable clearable placeholder="请选择数据库" />
+        </NFormItem>
+
+        <NFormItem v-if="scopeType === 'SCHEMA'" label="目标模式">
+          <NSelect
+            v-model:value="selectedSchemaId"
+            :options="schemaOptions"
+            filterable
+            clearable
+            placeholder="请选择模式"
           />
         </NFormItem>
 
@@ -211,7 +263,6 @@ onBeforeUnmount(() => {
         </NFormItem>
       </NForm>
 
-      <!-- 实时进度面板 -->
       <div
         v-if="activeExec"
         class="flex-col-stretch gap-8px rd-8px border border-slate-200/80 bg-slate-50/70 p-12px dark:border-white/10 dark:bg-white/4"

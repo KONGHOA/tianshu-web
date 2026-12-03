@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import type { FormInst, FormRules } from 'naive-ui';
-import { fetchCreateClassificationRule, fetchUpdateClassificationRule } from '@/service/api/metadata';
+import { fetchCreateClassificationRule, fetchUpdateClassificationRule } from '@/service/api/governance';
 import { useDict } from '@/hooks/business/dict';
 
 defineOptions({ name: 'RuleOperateDrawer' });

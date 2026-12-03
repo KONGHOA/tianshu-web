@@ -89,6 +89,15 @@ export const generatedRoutes: GeneratedRoute[] = [
     },
     children: [
       {
+        name: 'governance_classification',
+        path: '/governance/classification',
+        component: 'view.governance_classification',
+        meta: {
+          title: 'governance_classification',
+          i18nKey: 'route.governance_classification'
+        }
+      },
+      {
         name: 'governance_lineage',
         path: '/governance/lineage',
         component: 'view.governance_lineage',
@@ -216,15 +225,6 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'metadata_application',
           i18nKey: 'route.metadata_application'
-        }
-      },
-      {
-        name: 'metadata_classification',
-        path: '/metadata/classification',
-        component: 'view.metadata_classification',
-        meta: {
-          title: 'metadata_classification',
-          i18nKey: 'route.metadata_classification'
         }
       },
       {

@@ -439,6 +439,12 @@ declare namespace Api {
       orgLayerCode?: string;
       orgLayerManual?: string;
       schemaOrgLayerCode?: string;
+      categoryId?: CommonType.IdType | null;
+      securityLevelId?: CommonType.IdType | null;
+      nationalTier?: string;
+      gradingStatus?: string;
+      gradingSource?: string;
+      gradingBasis?: string;
       commentUpdatedBy?: CommonType.IdType;
       commentUpdatedByName?: string;
       commentUpdatedTime?: string;
@@ -467,6 +473,12 @@ declare namespace Api {
       catalogResourceCode?: string;
       orgLayerCode?: string;
       orgLayerManual?: string;
+      categoryId?: CommonType.IdType | null;
+      securityLevelId?: CommonType.IdType | null;
+      nationalTier?: string;
+      gradingStatus?: string;
+      gradingSource?: string;
+      gradingBasis?: string;
     }
 
     interface ColumnGovernanceOperateParams {
@@ -1141,6 +1153,19 @@ declare namespace Api {
       hitRate: number;
       maskedSamples?: string[] | null;
       breakdown?: Record<string, any> | null;
+      hitDetails?: Array<{
+        ruleId?: CommonType.IdType;
+        ruleCode?: string;
+        ruleName?: string;
+        matchLevel?: string;
+        matchSource?: string;
+        hitCount?: number;
+        hitRate?: number;
+        suggestedFieldCategoryCode?: string;
+        suggestedSensitivityCategoryCode?: string;
+        suggestedMaskStrategy?: string;
+      }> | null;
+      sourceType?: string;
       suggestedFieldCategoryCode?: string;
       suggestedSensitivityCategoryCode?: string;
       suggestedMaskStrategy?: string;
@@ -1168,6 +1193,7 @@ declare namespace Api {
       action: 'ACCEPT' | 'IGNORE' | 'RESET';
       overwriteExisting?: boolean;
       reviewRemark?: string;
+      addToException?: boolean;
     }
   }
 }

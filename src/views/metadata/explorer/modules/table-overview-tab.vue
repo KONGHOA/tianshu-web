@@ -1,14 +1,25 @@
 <script setup lang="tsx">
-import { computed, nextTick, ref, watch } from 'vue';
-import type { DataTableColumns } from 'naive-ui';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import type { DataTableColumns, SelectOption, TreeSelectOption } from 'naive-ui';
+import {
+  fetchBindEntityTags,
+  fetchConfirmTableGrading,
+  fetchGetAssetTagList,
+  fetchGetDataCategoryTree,
+  fetchGetSecurityLevelList,
+  fetchTriggerClassificationScan
+} from '@/service/api/governance';
 import {
   fetchAckTableSourceComment,
   fetchGetTableVolume,
   fetchResetTableComment,
   fetchUpdateTableBusinessMeaning,
-  fetchUpdateTableComment
+  fetchUpdateTableComment,
+  fetchUpdateTableGovernance
 } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
+import { useDict } from '@/hooks/business/dict';
 import { type ECOption, useEcharts } from '@/hooks/common/echarts';
 import { useThemeStore } from '@/store/modules/theme';
 import DictTag from '@/components/custom/dict-tag.vue';
@@ -28,8 +39,13 @@ const emit = defineEmits<{
   (e: 'updated'): void;
 }>();
 
+const router = useRouter();
 const { hasAuth } = useAuth();
 const themeStore = useThemeStore();
+const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode', true);
+useDict('meta_ga_sensitivity_level', true);
+useDict('gov_national_tier', true);
+useDict('gov_grading_status', true);
 
 const savingComment = ref(false);
 const savingMeaning = ref(false);
@@ -37,6 +53,192 @@ const volLoading = ref(false);
 const days = ref(30);
 const volumeViewMode = ref<'chart' | 'table'>('chart');
 const tableVolume = ref<Api.Metadata.TableVolumeTrend | null>(null);
+
+const levelList = ref<Api.GovernanceClassification.SecurityLevel[]>([]);
+const categoryTree = ref<Api.GovernanceClassification.DataCategoryTreeNode[]>([]);
+const tagList = ref<Api.GovernanceClassification.AssetTag[]>([]);
+const scanningTable = ref(false);
+const gradingModalVisible = ref(false);
+const gradingSaving = ref(false);
+
+const gradingForm = reactive<{
+  categoryId: CommonType.IdType | null;
+  securityLevelId: CommonType.IdType | null;
+  acquireModeCode: string | null;
+  gradingBasis: string;
+  lock: boolean;
+  tagIds: CommonType.IdType[];
+}>({
+  categoryId: null,
+  securityLevelId: null,
+  acquireModeCode: null,
+  gradingBasis: '',
+  lock: false,
+  tagIds: []
+});
+
+const canEditGovernance = computed(
+  () => hasAuth('governance:classification:edit') || hasAuth('metadata:catalog:edit')
+);
+
+const levelMap = computed(() => {
+  const map: Record<string, Api.GovernanceClassification.SecurityLevel> = {};
+  for (const item of levelList.value) {
+    if (item.levelId !== null && item.levelId !== undefined) {
+      map[String(item.levelId)] = item;
+    }
+  }
+  return map;
+});
+
+const categoryNameMap = computed(() => {
+  const map: Record<string, string> = {};
+  const walk = (nodes: Api.GovernanceClassification.DataCategoryTreeNode[]) => {
+    for (const node of nodes) {
+      map[String(node.categoryId)] = node.categoryName;
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(categoryTree.value);
+  return map;
+});
+
+const currentSecurityLevel = computed(() => {
+  const id = props.tableDetail.securityLevelId;
+  return id !== null && id !== undefined ? levelMap.value[String(id)] || null : null;
+});
+
+const currentCategoryName = computed(() => {
+  const id = props.tableDetail.categoryId;
+  return id !== null && id !== undefined ? categoryNameMap.value[String(id)] || `#${id}` : '';
+});
+
+const levelSelectOptions = computed<SelectOption[]>(() =>
+  levelList.value.map(item => ({
+    label: `${item.levelCode} ${item.levelName}`,
+    value: item.levelId as string | number
+  }))
+);
+
+const tagSelectOptions = computed<SelectOption[]>(() =>
+  tagList.value.map(item => ({
+    label: item.tagName,
+    value: item.tagId as string | number
+  }))
+);
+
+function mapCategoryTreeOptions(nodes: Api.GovernanceClassification.DataCategoryTreeNode[]): TreeSelectOption[] {
+  return nodes.map(node => ({
+    key: node.categoryId as string | number,
+    label: node.categoryName,
+    children: node.children?.length ? mapCategoryTreeOptions(node.children) : undefined
+  }));
+}
+
+const categoryTreeOptions = computed<TreeSelectOption[]>(() => mapCategoryTreeOptions(categoryTree.value));
+
+async function loadGovernanceRefs() {
+  const [lvRes, catRes, tagRes] = await Promise.allSettled([
+    fetchGetSecurityLevelList('1'),
+    fetchGetDataCategoryTree(),
+    fetchGetAssetTagList()
+  ]);
+  if (lvRes.status === 'fulfilled' && !lvRes.value.error && lvRes.value.data) {
+    levelList.value = lvRes.value.data;
+  }
+  if (catRes.status === 'fulfilled' && !catRes.value.error && catRes.value.data) {
+    categoryTree.value = catRes.value.data;
+  }
+  if (tagRes.status === 'fulfilled' && !tagRes.value.error && tagRes.value.data) {
+    tagList.value = tagRes.value.data;
+  }
+}
+
+function openGradingModal() {
+  gradingForm.categoryId = props.tableDetail.categoryId ?? null;
+  gradingForm.securityLevelId = props.tableDetail.securityLevelId ?? null;
+  gradingForm.acquireModeCode = props.tableDetail.acquireModeCode || null;
+  gradingForm.gradingBasis = props.tableDetail.gradingBasis || '';
+  gradingForm.lock = props.tableDetail.gradingStatus === 'LOCKED';
+  gradingForm.tagIds = (props.tableDetail.tags || []).map(t => t.tagId);
+  gradingModalVisible.value = true;
+}
+
+async function handleSaveTableGrading() {
+  gradingSaving.value = true;
+  try {
+    const selectedLevel =
+      gradingForm.securityLevelId !== null && gradingForm.securityLevelId !== undefined
+        ? levelMap.value[String(gradingForm.securityLevelId)]
+        : null;
+
+    if (hasAuth('governance:classification:edit')) {
+      const { error } = await fetchConfirmTableGrading({
+        tableIds: [props.tableDetail.tableId],
+        categoryId: gradingForm.categoryId,
+        securityLevelId: gradingForm.securityLevelId,
+        acquireModeCode: gradingForm.acquireModeCode || undefined,
+        lock: gradingForm.lock,
+        gradingBasis: gradingForm.gradingBasis.trim() || undefined,
+        tagIds: gradingForm.tagIds
+      });
+      if (error) return;
+    } else {
+      const { error } = await fetchUpdateTableGovernance(props.tableDetail.tableId, {
+        categoryId: gradingForm.categoryId,
+        securityLevelId: gradingForm.securityLevelId,
+        nationalTier: selectedLevel?.nationalTier,
+        recordSensitivityLevel: selectedLevel?.gaLevelCode,
+        acquireModeCode: gradingForm.acquireModeCode || undefined,
+        gradingStatus: gradingForm.lock ? 'LOCKED' : 'CONFIRMED',
+        gradingSource: 'MANUAL',
+        gradingBasis: gradingForm.gradingBasis.trim() || undefined
+      });
+      if (error) return;
+      await fetchBindEntityTags({
+        entityType: 'TABLE',
+        entityId: props.tableDetail.tableId,
+        tagIds: gradingForm.tagIds
+      }).catch(() => undefined);
+    }
+
+    window.$message?.success('表级分类分级与治理标签已更新');
+    gradingModalVisible.value = false;
+    emit('updated');
+  } finally {
+    gradingSaving.value = false;
+  }
+}
+
+async function handleTriggerTableScan() {
+  if (!props.tableDetail.tableId || !props.tableDetail.dsId) return;
+  scanningTable.value = true;
+  try {
+    const { error } = await fetchTriggerClassificationScan({
+      scopeType: 'TABLE',
+      dsId: props.tableDetail.dsId,
+      tableId: props.tableDetail.tableId,
+      scanMode: 'SAMPLE',
+      sampleRowsLimit: 2000,
+      async: false
+    });
+    if (!error) {
+      window.$message?.success('敏感字段识别已完成，可前往数据分类分级审核确认');
+      emit('updated');
+    }
+  } finally {
+    scanningTable.value = false;
+  }
+}
+
+function goClassificationWorkbench() {
+  router.push({
+    path: '/governance/classification',
+    query: { tab: 'ledger' }
+  });
+}
+
+onMounted(loadGovernanceRefs);
 
 const effectiveTableComment = computed(() => props.tableDetail.displayComment || props.tableDetail.displayName || '');
 
@@ -598,6 +800,175 @@ watch(
         </NCard>
       </NGridItem>
     </NGrid>
+
+    <!-- 第 2.5 层：安全分类分级与治理属性闭环 -->
+    <NCard size="small" :bordered="false" class="card-wrapper" content-class="!p-14px">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-8px">
+          <div class="flex flex-wrap items-center gap-8px">
+            <span class="text-14px font-600">安全分类分级与治理属性</span>
+            <DictTag
+              v-if="tableDetail.gradingStatus"
+              size="tiny"
+              :bordered="false"
+              :value="tableDetail.gradingStatus"
+              dict-code="gov_grading_status"
+            />
+          </div>
+          <div class="flex flex-wrap items-center gap-8px">
+            <NButton size="tiny" type="warning" ghost :loading="scanningTable" @click="handleTriggerTableScan">
+              立即识别敏感字段
+            </NButton>
+            <NButton v-if="canEditGovernance" size="tiny" type="primary" ghost @click="openGradingModal">
+              编辑分类分级
+            </NButton>
+            <NButton size="tiny" quaternary type="info" @click="goClassificationWorkbench">前往数据分类分级</NButton>
+          </div>
+        </div>
+      </template>
+
+      <div class="grid grid-cols-1 gap-12px text-12.5px md:grid-cols-2 xl:grid-cols-4">
+        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
+          <span class="text-11px text-slate-400">安全级别</span>
+          <div class="flex flex-wrap items-center gap-6px">
+            <span
+              v-if="currentSecurityLevel"
+              class="inline-flex items-center gap-5px text-13px font-600"
+              :style="{ color: currentSecurityLevel.colorHex || undefined }"
+            >
+              <span
+                class="h-7px w-7px rd-full"
+                :style="{ backgroundColor: currentSecurityLevel.colorHex || '#3b82f6' }"
+              />
+              {{ currentSecurityLevel.levelCode }} {{ currentSecurityLevel.levelName }}
+            </span>
+            <DictTag
+              v-else-if="tableDetail.recordSensitivityLevel"
+              size="tiny"
+              :bordered="false"
+              :value="tableDetail.recordSensitivityLevel"
+              dict-code="meta_ga_sensitivity_level"
+            />
+            <span v-else class="text-slate-400">未定级</span>
+            <DictTag
+              v-if="tableDetail.nationalTier"
+              size="tiny"
+              :bordered="false"
+              :value="tableDetail.nationalTier"
+              dict-code="gov_national_tier"
+            />
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
+          <span class="text-11px text-slate-400">业务分类目录</span>
+          <span class="truncate text-13px text-slate-800 font-500 dark:text-slate-100">
+            {{ currentCategoryName || '未归类' }}
+          </span>
+        </div>
+
+        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
+          <span class="text-11px text-slate-400">采集手段</span>
+          <div class="flex items-center">
+            <DictTag
+              v-if="tableDetail.acquireModeCode"
+              size="tiny"
+              :bordered="false"
+              :value="tableDetail.acquireModeCode"
+              dict-code="meta_ga_acquire_mode"
+            />
+            <span v-else class="text-slate-400">未标注</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
+          <span class="text-11px text-slate-400">资产治理标签</span>
+          <div v-if="tableDetail.tags?.length" class="flex flex-wrap items-center gap-4px">
+            <NTag
+              v-for="tag in tableDetail.tags"
+              :key="tag.tagId"
+              size="tiny"
+              :bordered="false"
+              :color="tag.color ? { color: `${tag.color}1A`, textColor: tag.color } : undefined"
+            >
+              {{ tag.tagName }}
+            </NTag>
+          </div>
+          <span v-else class="text-slate-400">暂无标签</span>
+        </div>
+      </div>
+
+      <div
+        v-if="tableDetail.gradingBasis"
+        class="mt-10px rd-6px bg-slate-50 px-10px py-6px text-12px text-slate-600 dark:bg-white/4 dark:text-slate-300"
+      >
+        <span class="text-slate-400">定级依据：</span>
+        {{ tableDetail.gradingBasis }}
+      </div>
+    </NCard>
+
+    <NModal v-model:show="gradingModalVisible" preset="card" title="编辑表级分类分级与标签" class="w-540px">
+      <NForm label-placement="left" :label-width="96" size="small">
+        <NFormItem label="业务分类">
+          <NTreeSelect
+            v-model:value="gradingForm.categoryId"
+            clearable
+            filterable
+            default-expand-all
+            :options="categoryTreeOptions"
+            placeholder="请选择业务分类目录"
+          />
+        </NFormItem>
+        <NFormItem label="安全级别">
+          <NSelect
+            v-model:value="gradingForm.securityLevelId"
+            clearable
+            filterable
+            :options="levelSelectOptions"
+            placeholder="请选择安全级别（L1~L5）"
+          />
+        </NFormItem>
+        <NFormItem label="采集手段">
+          <NSelect
+            v-model:value="gradingForm.acquireModeCode"
+            clearable
+            filterable
+            :options="acquireModeOptions"
+            placeholder="请选择采集手段"
+          />
+        </NFormItem>
+        <NFormItem label="资产标签">
+          <NSelect
+            v-model:value="gradingForm.tagIds"
+            multiple
+            clearable
+            filterable
+            :options="tagSelectOptions"
+            placeholder="请选择资产治理标签"
+          />
+        </NFormItem>
+        <NFormItem label="定级依据">
+          <NInput
+            v-model:value="gradingForm.gradingBasis"
+            type="textarea"
+            :rows="2"
+            placeholder="可选填写人工定级理由或业务依据"
+          />
+        </NFormItem>
+        <NFormItem label="锁定防覆盖">
+          <NSwitch v-model:value="gradingForm.lock" />
+          <span class="ml-8px text-12px text-slate-400">锁定后自动定级任务不会覆盖当前级别</span>
+        </NFormItem>
+      </NForm>
+      <template #footer>
+        <div class="flex justify-end gap-8px">
+          <NButton size="small" @click="gradingModalVisible = false">取消</NButton>
+          <NButton size="small" type="primary" :loading="gradingSaving" @click="handleSaveTableGrading">
+            确认保存
+          </NButton>
+        </div>
+      </template>
+    </NModal>
 
     <!-- 第 3 层：每日数据量变化趋势（图 / 表同卡切换，不重复拉长页面） -->
     <NCard size="small" :bordered="false" class="card-wrapper" content-class="!p-14px">
