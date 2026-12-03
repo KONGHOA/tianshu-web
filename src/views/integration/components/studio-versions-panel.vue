@@ -7,6 +7,7 @@ import {
   fetchResetIntWatermark,
   fetchRollbackIntJob
 } from '@/service/api/integration';
+import IntTermHelp from './int-term-help.vue';
 
 defineOptions({ name: 'StudioVersionsPanel' });
 
@@ -32,7 +33,10 @@ const diffLeftVer = ref<number | null>(null);
 const diffRightVer = ref<number | null>(null);
 
 const versionSelectOptions = computed(() =>
-  versions.value.map(v => ({ label: `V${v.versionNo} (${v.versionStatus})`, value: v.versionNo }))
+  versions.value.map(v => ({
+    label: `V${v.versionNo} (${v.versionStatus === 'PUBLISHED' ? '已上线' : '草稿'})`,
+    value: v.versionNo
+  }))
 );
 
 interface DiffLine {
@@ -147,18 +151,18 @@ async function handleRollback(verNo: number) {
 const wmColumns: DataTableColumns<Api.Integration.JobWatermark> = [
   { title: '源表标识', key: 'tableKey', minWidth: 160 },
   {
-    title: '水位字段',
+    title: '增量水位列',
     key: 'cursorColumn',
     width: 160,
-    render: r => `${r.cursorColumn} (${r.cursorType})`
+    render: r => `${r.cursorColumn} (${r.cursorType === 'NUMERIC_ID' ? '自增数字' : '时间戳'})`
   },
   {
-    title: '当前高水位',
+    title: () => h(IntTermHelp, { term: 'watermark', label: '当前增量水位' }),
     key: 'cursorValue',
     minWidth: 170,
     render: r => h('span', { class: 'font-mono font-600 text-[#0e42d2] dark:text-blue-300' }, r.cursorValue)
   },
-  { title: '上次水位', key: 'prevCursorValue', width: 160 },
+  { title: '上次增量水位', key: 'prevCursorValue', width: 160 },
   { title: '上次同步行数', key: 'lastSyncRows', width: 110 },
   { title: '重置审计原因', key: 'resetReason', minWidth: 150 },
   {
@@ -188,8 +192,9 @@ defineExpose({ reload: loadAll });
     <template v-else>
       <div class="rd-12px border border-slate-200/90 bg-white p-14px shadow-sm dark:border-white/10 dark:bg-[#181b22]">
         <div class="mb-10px flex items-center justify-between">
-          <span class="text-13.5px text-slate-800 font-700 dark:text-slate-100">
-            本任务增量高水位游标（乐观锁防并发错位）
+          <span class="inline-flex items-center gap-4px text-13.5px text-slate-800 font-700 dark:text-slate-100">
+            <IntTermHelp term="watermark" label="本任务增量水位" />
+            <span class="text-11.5px text-slate-400 font-400">（乐观锁防并发错位）</span>
           </span>
           <NButton size="tiny" secondary :loading="loading" @click="loadAll">刷新</NButton>
         </div>
@@ -206,11 +211,12 @@ defineExpose({ reload: loadAll });
         class="flex-1 rd-12px border border-slate-200/90 bg-white p-14px shadow-sm dark:border-white/10 dark:bg-[#181b22]"
       >
         <div class="mb-10px flex flex-wrap items-center justify-between gap-8px">
-          <span class="text-13.5px text-slate-800 font-700 dark:text-slate-100">
-            版本变更快照、双版本 Diff 对比与一键回滚（共 {{ versions.length }} 个版本）
+          <span class="inline-flex items-center gap-4px text-13.5px text-slate-800 font-700 dark:text-slate-100">
+            <IntTermHelp term="hocon" label="版本快照与作业脚本（HOCON）对比" />
+            <span class="text-12px text-slate-400 font-400">（共 {{ versions.length }} 个版本）</span>
           </span>
           <NButton size="tiny" type="primary" secondary :disabled="versions.length < 2" @click="openDiffModal()">
-            双版本 HOCON 差异对比 (Diff)
+            双版本作业脚本对比
           </NButton>
         </div>
         <NEmpty v-if="!versions.length" size="small" description="暂无历史版本快照" />
@@ -223,7 +229,7 @@ defineExpose({ reload: loadAll });
             <div class="flex flex-wrap items-center justify-between gap-8px">
               <div class="flex items-center gap-8px">
                 <NTag :type="ver.versionStatus === 'PUBLISHED' ? 'success' : 'default'" size="small">
-                  V{{ ver.versionNo }} · {{ ver.versionStatus }}
+                  V{{ ver.versionNo }} · {{ ver.versionStatus === 'PUBLISHED' ? '已上线' : '草稿' }}
                 </NTag>
                 <span class="text-12px text-slate-600 dark:text-slate-300">
                   {{ ver.changeRemark || '常规配置保存' }}
@@ -238,7 +244,7 @@ defineExpose({ reload: loadAll });
                   type="primary"
                   @click="openDiffModal(ver.versionNo)"
                 >
-                  与最新版 Diff
+                  与最新版对比
                 </NButton>
                 <NPopconfirm @positive-click="handleRollback(ver.versionNo)">
                   <template #trigger>
@@ -249,10 +255,10 @@ defineExpose({ reload: loadAll });
               </NSpace>
             </div>
             <NCollapse class="mt-8px">
-              <NCollapseItem title="查看该版本 SeaTunnel HOCON 快照（脱敏）" name="hocon">
+              <NCollapseItem title="查看该版本作业脚本（HOCON · 脱敏）" name="hocon">
                 <pre
                   class="max-h-220px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11.5px text-slate-200"
-                  >{{ ver.hoconTemplate || '# 无 HOCON 内容' }}</pre
+                  >{{ ver.hoconTemplate || '# 暂无作业脚本（HOCON）内容' }}</pre
                 >
               </NCollapseItem>
             </NCollapse>
@@ -264,7 +270,7 @@ defineExpose({ reload: loadAll });
     <NModal
       v-model:show="resetModalShow"
       preset="card"
-      title="重置增量高水位线（强制审计留痕）"
+      title="重置增量水位（强制审计留痕）"
       style="width: min(460px, 92vw)"
     >
       <NForm label-placement="left" :label-width="96" size="small">
@@ -286,7 +292,7 @@ defineExpose({ reload: loadAll });
     <NModal
       v-model:show="diffModalShow"
       preset="card"
-      title="双版本 SeaTunnel HOCON 行级差异对比"
+      title="双版本作业脚本（HOCON）行级对比"
       style="width: min(860px, 94vw)"
     >
       <div class="mb-10px flex flex-wrap items-center gap-10px">

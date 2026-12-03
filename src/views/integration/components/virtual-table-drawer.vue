@@ -7,6 +7,7 @@ import {
   fetchSaveIntVirtualTable
 } from '@/service/api/integration';
 import { CONNECTOR_TYPE_OPTIONS, FORMAT_TYPE_OPTIONS } from './int-constants';
+import IntTermHelp from './int-term-help.vue';
 
 defineOptions({ name: 'IntVirtualTableDrawer' });
 
@@ -268,7 +269,13 @@ watch(show, val => {
 
 <template>
   <NDrawer v-model:show="show" width="min(780px, 92vw)">
-    <NDrawerContent title="无 Schema 数据源虚拟表管理（Kafka / FTP / SFTP / HTTP / S3）" closable>
+    <NDrawerContent closable>
+      <template #header>
+        <div class="inline-flex items-center gap-6px">
+          <span>非关系型数据源虚拟表管理（Kafka / FTP / SFTP / HTTP / S3）</span>
+          <IntTermHelp term="virtual_table" />
+        </div>
+      </template>
       <div class="flex flex-col gap-12px">
         <div class="flex flex-wrap items-center justify-between gap-8px">
           <div class="flex flex-wrap items-center gap-8px">
@@ -398,17 +405,17 @@ watch(show, val => {
             </div>
 
             <div v-if="form.connectorType === 'KAFKA'" class="grid grid-cols-2 gap-8px">
-              <NFormItem label="Bootstrap Servers" :show-feedback="false">
+              <NFormItem label="Kafka 服务地址" :show-feedback="false">
                 <NInput
                   v-model:value="form.structuredProps.bootstrapServers"
                   size="small"
                   placeholder="127.0.0.1:9092"
                 />
               </NFormItem>
-              <NFormItem label="Topic" :show-feedback="false">
+              <NFormItem label="消息主题（Topic）" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.topic" size="small" placeholder="tianshu_ga_topic" />
               </NFormItem>
-              <NFormItem label="Consumer Group" :show-feedback="false">
+              <NFormItem label="消费组（Consumer Group）" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.consumerGroup" size="small" />
               </NFormItem>
               <NFormItem label="起始消费位点" :show-feedback="false">
@@ -416,14 +423,14 @@ watch(show, val => {
                   v-model:value="form.structuredProps.startMode"
                   size="small"
                   :options="[
-                    { label: 'group_offsets（续消费）', value: 'group_offsets' },
-                    { label: 'earliest（最早）', value: 'earliest' },
-                    { label: 'latest（最新）', value: 'latest' },
-                    { label: 'timestamp（指定时间戳）', value: 'timestamp' }
+                    { label: '接续已消费位点（group_offsets）', value: 'group_offsets' },
+                    { label: '从最早消息开始（earliest）', value: 'earliest' },
+                    { label: '仅消费最新消息（latest）', value: 'latest' },
+                    { label: '按指定时间戳（timestamp）', value: 'timestamp' }
                   ]"
                 />
               </NFormItem>
-              <NFormItem label="kafka.config（SASL/SSL 扩展 JSON）" class="col-span-2" :show-feedback="false">
+              <NFormItem label="SASL / SSL 扩展参数（JSON）" class="col-span-2" :show-feedback="false">
                 <NInput v-model:value="form.extraJsonText" type="textarea" :rows="2" class="font-mono text-11.5px" />
               </NFormItem>
             </div>
@@ -432,7 +439,7 @@ watch(show, val => {
               v-else-if="form.connectorType === 'FTP' || form.connectorType === 'SFTP'"
               class="grid grid-cols-2 gap-8px"
             >
-              <NFormItem label="服务器 Host" :show-feedback="false">
+              <NFormItem label="服务器地址" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.host" size="small" />
               </NFormItem>
               <NFormItem label="端口" :show-feedback="false">
@@ -450,7 +457,7 @@ watch(show, val => {
                   placeholder="留空或 ****** 保持原值"
                 />
               </NFormItem>
-              <NFormItem label="远端目录 Path" :show-feedback="false">
+              <NFormItem label="远端目录路径" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.path" size="small" />
               </NFormItem>
               <NFormItem label="字段分隔符 / 字符集" :show-feedback="false">
@@ -473,10 +480,10 @@ watch(show, val => {
             </div>
 
             <div v-else-if="form.connectorType === 'HTTP'" class="grid grid-cols-2 gap-8px">
-              <NFormItem label="接口 URL" class="col-span-2" :show-feedback="false">
+              <NFormItem label="接口地址（URL）" class="col-span-2" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.url" size="small" />
               </NFormItem>
-              <NFormItem label="HTTP Method" :show-feedback="false">
+              <NFormItem label="请求方法" :show-feedback="false">
                 <NSelect
                   v-model:value="form.structuredProps.method"
                   size="small"
@@ -486,10 +493,10 @@ watch(show, val => {
                   ]"
                 />
               </NFormItem>
-              <NFormItem label="JSON 数据路径 (content_field)" :show-feedback="false">
+              <NFormItem label="JSON 数据根路径" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.contentField" size="small" placeholder="$.data.rows" />
               </NFormItem>
-              <NFormItem label="轮询间隔 (ms)" :show-feedback="false">
+              <NFormItem label="轮询间隔（ms）" :show-feedback="false">
                 <NInputNumber
                   v-model:value="form.structuredProps.pollIntervalMs"
                   size="small"
@@ -506,7 +513,7 @@ watch(show, val => {
                   class="w-full"
                 />
               </NFormItem>
-              <NFormItem label="Headers JSON（敏感头自动 SM4 加密）" :show-feedback="false">
+              <NFormItem label="请求头 JSON（敏感头自动 SM4 加密）" :show-feedback="false">
                 <NInput
                   v-model:value="form.structuredProps.headersText"
                   type="textarea"
@@ -514,7 +521,7 @@ watch(show, val => {
                   class="font-mono text-11.5px"
                 />
               </NFormItem>
-              <NFormItem label="Query Params JSON" :show-feedback="false">
+              <NFormItem label="查询参数 JSON" :show-feedback="false">
                 <NInput
                   v-model:value="form.structuredProps.paramsText"
                   type="textarea"
@@ -525,10 +532,10 @@ watch(show, val => {
             </div>
 
             <div v-else class="grid grid-cols-2 gap-8px">
-              <NFormItem label="Bucket" :show-feedback="false">
+              <NFormItem label="存储桶（Bucket）" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.bucket" size="small" />
               </NFormItem>
-              <NFormItem label="Path" :show-feedback="false">
+              <NFormItem label="目录路径（Path）" :show-feedback="false">
                 <NInput v-model:value="form.structuredProps.path" size="small" />
               </NFormItem>
             </div>
@@ -536,7 +543,7 @@ watch(show, val => {
 
           <div class="rounded-6px border border-slate-200 p-10px dark:border-slate-700">
             <div class="mb-8px flex items-center justify-between">
-              <span class="text-12px font-semibold">虚拟表字段 Schema（用于后续字段映射与推演）</span>
+              <span class="text-12px font-semibold">虚拟表字段定义（用于后续字段映射与结构推演）</span>
               <NButton size="tiny" type="primary" secondary @click="addField">+ 添加字段</NButton>
             </div>
             <div class="flex flex-col gap-6px">

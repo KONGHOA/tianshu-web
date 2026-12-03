@@ -39,7 +39,9 @@ import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon
 import {
   DIRTY_POLICY_OPTIONS,
   FORMAT_TYPE_OPTIONS,
+  JOB_MODE_LABEL,
   JOB_MODE_OPTIONS,
+  MISSED_FIRE_OPTIONS,
   PIPELINE_STAGE_OPTIONS,
   type PaletteOperator,
   SCHEMA_GATE_OPTIONS,
@@ -47,6 +49,7 @@ import {
   SUBMIT_CHANNEL_OPTIONS,
   SYNC_TYPE_OPTIONS
 } from '../components/int-constants';
+import IntTermHelp from '../components/int-term-help.vue';
 import StFlowNode, { type StNodeCardData } from '../components/st-flow-node.vue';
 import StudioReconcilePanel from '../components/studio-reconcile-panel.vue';
 import StudioRunsPanel from '../components/studio-runs-panel.vue';
@@ -754,7 +757,7 @@ async function runPreviewCompile(silent = false, forceSynthesize = false) {
       }
       if (!silent) {
         if (data.validation.valid) {
-          window.$message?.success('DAG 拓扑与 SeaTunnel HOCON 编译校验通过');
+          window.$message?.success('拓扑与作业脚本（HOCON）编译校验通过');
         } else {
           window.$message?.warning(`发现 ${data.validation.errors.length} 项校验错误，已打开右侧诊断面板`);
           rightDrawer.value = 'schema';
@@ -1186,7 +1189,7 @@ function validateFormEndpoints(strictForPublish = false): boolean {
     return false;
   }
   if (hasStreamCronConflict.value) {
-    window.$message?.error('防呆拦截：实时流/整库多表模式不能同时启用 DolphinScheduler 周期 Cron');
+    window.$message?.error('防呆拦截：实时流/整库多表模式不能同时启用定时表达式（Cron）');
     rightDrawer.value = 'schedule';
     return false;
   }
@@ -1200,7 +1203,7 @@ function validateFormEndpoints(strictForPublish = false): boolean {
       return false;
     }
     if (!form.targetDsId && strictForPublish) {
-      window.$message?.warning('请先在右侧「2. 目标去向」中选择目标数据源，否则无法生成 Sink 连接凭据');
+      window.$message?.warning('请先在右侧「2. 目标去向」中选择目标数据源，否则无法生成输出连接凭据');
       return false;
     }
     if (!form.targetDsId && !strictForPublish) {
@@ -1488,7 +1491,7 @@ onActivated(() => {
             { key: 'editor', label: '编排开发' },
             { key: 'runs', label: '运行与日志' },
             { key: 'reconcile', label: '213 对账' },
-            { key: 'versions', label: '水位与版本' }
+            { key: 'versions', label: '增量水位与版本' }
           ]"
           :key="tab.key"
           type="button"
@@ -1539,8 +1542,8 @@ onActivated(() => {
               <button
                 v-for="m in [
                   { key: 'form', label: '表单向导' },
-                  { key: 'canvas', label: '拓扑画布 (VueFlow)' },
-                  { key: 'code', label: 'HOCON / DS 脚本' }
+                  { key: 'canvas', label: '拓扑画布' },
+                  { key: 'code', label: '作业脚本（HOCON）' }
                 ]"
                 :key="m.key"
                 type="button"
@@ -1555,6 +1558,7 @@ onActivated(() => {
                 {{ m.label }}
               </button>
             </div>
+            <IntTermHelp term="hocon" />
             <NTag v-if="isAdvancedTopology" size="tiny" type="warning" :bordered="false">
               高级拓扑态（含政法算子/双端口）
             </NTag>
@@ -1568,20 +1572,23 @@ onActivated(() => {
             </NTag>
           </div>
 
-          <NSpace size="small">
-            <NButton size="tiny" type="info" secondary :loading="dryRunning" @click="handleDryRunSample">
-              试运行样本对比
-            </NButton>
+          <NSpace size="small" align="center">
+            <span class="inline-flex items-center gap-4px">
+              <NButton size="tiny" type="info" secondary :loading="dryRunning" @click="handleDryRunSample">
+                试运行样本对比
+              </NButton>
+              <IntTermHelp term="dry_run" />
+            </span>
             <NButton size="tiny" secondary @click="tplModalShow = true">套用政法模板</NButton>
-            <NButton v-if="editorMode === 'canvas'" size="tiny" secondary @click="autoLayout">Dagre 自动排版</NButton>
+            <NButton v-if="editorMode === 'canvas'" size="tiny" secondary @click="autoLayout">自动排版</NButton>
             <NButton
               v-if="editorMode === 'code' && compileResult?.hocon"
               size="tiny"
               type="primary"
               secondary
-              @click="copyText(compileResult.hocon, 'SeaTunnel HOCON')"
+              @click="copyText(compileResult.hocon, '作业脚本（HOCON）')"
             >
-              复制脱敏 HOCON
+              复制作业脚本（HOCON）
             </NButton>
           </NSpace>
         </div>
@@ -1618,12 +1625,15 @@ onActivated(() => {
                     <div class="flex items-center justify-between border-b border-slate-100 pb-8px dark:border-white/8">
                       <div class="flex items-center gap-8px">
                         <DatasourceTypeIcon :type="sourceEngineType" :size="24" />
-                        <span class="text-14px text-slate-800 font-700 dark:text-slate-100">1. 数据来源（Source）</span>
+                        <span class="text-14px text-slate-800 font-700 dark:text-slate-100">1. 数据来源</span>
                       </div>
-                      <NRadioGroup v-model:value="sourceMode" size="small">
-                        <NRadioButton value="TABLE">关系库表</NRadioButton>
-                        <NRadioButton value="VTABLE">虚拟表 (Kafka/SFTP)</NRadioButton>
-                      </NRadioGroup>
+                      <div class="flex items-center gap-6px">
+                        <NRadioGroup v-model:value="sourceMode" size="small">
+                          <NRadioButton value="TABLE">关系库表</NRadioButton>
+                          <NRadioButton value="VTABLE">虚拟表（Kafka/SFTP）</NRadioButton>
+                        </NRadioGroup>
+                        <IntTermHelp term="virtual_table" />
+                      </div>
                     </div>
 
                     <NForm label-placement="left" :label-width="108" size="small" :disabled="isAdvancedTopology">
@@ -1685,31 +1695,51 @@ onActivated(() => {
                         <NInput v-model:value="form.sourceTableName" placeholder="如 public.t_hotel_checkin" />
                       </NFormItem>
                       <NGrid :cols="2" :x-gap="10">
-                        <NFormItemGi label="同步方式">
+                        <NFormItemGi>
+                          <template #label>
+                            <IntTermHelp
+                              :term="
+                                form.syncType === 'FULL' ? 'full_sync' : form.syncType === 'CDC' ? 'cdc' : 'sync_mode'
+                              "
+                              label="同步方式"
+                            />
+                          </template>
                           <NSelect v-model:value="form.syncType" :options="SYNC_TYPE_OPTIONS" />
                         </NFormItemGi>
                         <NFormItemGi v-if="form.syncType === 'INCREMENT'" label="水位类型">
                           <NSelect
                             v-model:value="form.incrementType"
                             :options="[
-                              { label: '时间戳 (TIMESTAMP)', value: 'TIMESTAMP' },
-                              { label: '自增数字 (NUMERIC_ID)', value: 'NUMERIC_ID' }
+                              { label: '时间戳', value: 'TIMESTAMP' },
+                              { label: '自增数字', value: 'NUMERIC_ID' }
                             ]"
                           />
                         </NFormItemGi>
-                        <NFormItemGi v-if="form.syncType === 'INCREMENT'" label="增量水位列">
+                        <NFormItemGi v-if="form.syncType === 'INCREMENT'">
+                          <template #label>
+                            <IntTermHelp term="watermark" label="增量水位列" />
+                          </template>
                           <NInput v-model:value="form.incrementColumn" placeholder="update_time" />
                         </NFormItemGi>
-                        <NFormItemGi v-if="form.syncType !== 'CDC'" label="分片列(选填)">
+                        <NFormItemGi v-if="form.syncType !== 'CDC'">
+                          <template #label>
+                            <IntTermHelp term="partition_parallel" label="分片列(选填)" />
+                          </template>
                           <NInput v-model:value="form.partitionColumn" placeholder="数值主键列如 id" />
                         </NFormItemGi>
-                        <NFormItemGi v-if="form.syncType !== 'CDC'" label="分片并行数">
+                        <NFormItemGi v-if="form.syncType !== 'CDC'">
+                          <template #label>
+                            <IntTermHelp term="partition_parallel" label="分片并行数" />
+                          </template>
                           <NInputNumber v-model:value="form.partitionNum" :min="0" :max="64" class="w-full" />
                         </NFormItemGi>
                         <NFormItemGi label="分片行数">
                           <NInputNumber v-model:value="form.splitSize" :min="500" :step="1000" class="w-full" />
                         </NFormItemGi>
-                        <NFormItemGi label="拉取批大小">
+                        <NFormItemGi>
+                          <template #label>
+                            <IntTermHelp term="fetch_size" label="拉取批大小" />
+                          </template>
                           <NInputNumber v-model:value="form.fetchSize" :min="100" :step="256" class="w-full" />
                         </NFormItemGi>
                       </NGrid>
@@ -1719,8 +1749,11 @@ onActivated(() => {
                         v-if="form.syncType === 'CDC'"
                         class="mb-8px rd-8px border border-amber-300/60 bg-amber-50/50 p-10px dark:border-amber-500/30 dark:bg-amber-500/5"
                       >
-                        <div class="mb-6px text-11.5px text-amber-700 font-600 dark:text-amber-300">
-                          CDC 实时日志捕获参数（PG / MySQL / Oracle）
+                        <div
+                          class="mb-6px flex items-center gap-4px text-11.5px text-amber-700 font-600 dark:text-amber-300"
+                        >
+                          <IntTermHelp term="cdc" label="变更数据捕获（CDC）参数" />
+                          <span>（PG / MySQL / Oracle）</span>
                         </div>
                         <NGrid :cols="2" :x-gap="10">
                           <NFormItemGi label="启动模式">
@@ -1774,11 +1807,13 @@ onActivated(() => {
                       <div class="flex items-center gap-8px">
                         <DatasourceTypeIcon :type="targetEngineType" :size="24" />
                         <span class="text-14px text-slate-800 font-700 dark:text-slate-100">
-                          2. 目标去向（Sink · GA/DSJ 240）
+                          2. 目标去向（GA/DSJ 240）
                         </span>
                       </div>
                       <div class="flex items-center gap-6px">
-                        <span class="text-11.5px text-slate-500">注入 240 六列</span>
+                        <span class="text-11.5px text-slate-500">
+                          <IntTermHelp term="ga240_cols" label="GA/DSJ 240 六大公共列" />
+                        </span>
                         <NSwitch
                           v-model:value="form.injectGa240Cols"
                           checked-value="1"
@@ -1831,7 +1866,10 @@ onActivated(() => {
                         <NInput v-model:value="targetSchemaInput" size="small" placeholder="目标 Schema" />
                       </div>
                       <div class="mt-8px flex flex-wrap items-center justify-between gap-6px">
-                        <NCheckbox v-model:checked="includeDualTrack">含 201 归一化双轨列</NCheckbox>
+                        <span class="inline-flex items-center gap-4px">
+                          <NCheckbox v-model:checked="includeDualTrack">含 GA/DSJ 201 双轨归一化列</NCheckbox>
+                          <IntTermHelp term="ga201_dual_track" />
+                        </span>
                         <NSpace size="small">
                           <NButton size="tiny" :loading="ddlLoading" @click="handleModelDdl(false, true)">
                             预览 DDL 并填列
@@ -2031,11 +2069,16 @@ onActivated(() => {
                   <div
                     class="flex items-center justify-between border-b border-slate-100 px-12px py-8px dark:border-white/8"
                   >
-                    <span class="text-13px text-slate-800 font-700 dark:text-slate-100">
-                      SeaTunnel HOCON（国密 SM4 ConfigShade 脱敏）
+                    <span
+                      class="inline-flex items-center gap-6px text-13px text-slate-800 font-700 dark:text-slate-100"
+                    >
+                      <IntTermHelp term="hocon" label="作业脚本（HOCON）" />
+                      <span class="text-11.5px text-slate-400 font-500">
+                        <IntTermHelp term="config_shade" label="国密 SM4 脱敏" />
+                      </span>
                     </span>
-                    <NButton size="tiny" secondary @click="copyText(compileResult?.hocon || '', 'HOCON')">
-                      复制代码
+                    <NButton size="tiny" secondary @click="copyText(compileResult?.hocon || '', '作业脚本（HOCON）')">
+                      复制脚本
                     </NButton>
                   </div>
                   <pre
@@ -2050,7 +2093,7 @@ onActivated(() => {
                     class="flex items-center justify-between border-b border-slate-100 px-12px py-8px dark:border-white/8"
                   >
                     <span class="text-13px text-slate-800 font-700 dark:text-slate-100">
-                      DolphinScheduler 3.4.3 4 节点闭环 DAG 报文
+                      DolphinScheduler 3.4.3 编排报文
                     </span>
                     <NButton
                       size="tiny"
@@ -2079,16 +2122,11 @@ onActivated(() => {
             class="w-360px flex shrink-0 flex-col overflow-hidden rd-12px border border-slate-200/90 bg-white shadow-sm dark:border-white/10 dark:bg-[#181b22]"
           >
             <div class="flex items-center justify-between border-b border-slate-100 px-12px py-9px dark:border-white/8">
-              <span class="text-13px text-slate-800 font-700 dark:text-slate-100">
-                {{
-                  rightDrawer === 'node'
-                    ? '算子节点配置'
-                    : rightDrawer === 'schedule'
-                      ? '调度周期与执行通道'
-                      : rightDrawer === 'governance'
-                        ? '并发限流与 212/232/213 策略'
-                        : 'Schema 推演与 DAG 诊断'
-                }}
+              <span class="inline-flex items-center gap-4px text-13px text-slate-800 font-700 dark:text-slate-100">
+                <template v-if="rightDrawer === 'node'">算子节点配置</template>
+                <template v-else-if="rightDrawer === 'schedule'">调度周期与执行通道</template>
+                <template v-else-if="rightDrawer === 'governance'">并发限流与 212/232/213 策略</template>
+                <IntTermHelp v-else term="schema_deduce" label="字段结构推演与诊断" />
               </span>
               <NButton size="tiny" quaternary @click="rightDrawer = null">收起 ✕</NButton>
             </div>
@@ -2136,16 +2174,25 @@ onActivated(() => {
 
                       <template v-if="selectedNode.type === 'Jdbc'">
                         <NGrid :cols="2" :x-gap="8">
-                          <NFormItemGi label="分片列">
+                          <NFormItemGi>
+                            <template #label>
+                              <IntTermHelp term="partition_parallel" label="分片列" />
+                            </template>
                             <NInput v-model:value="selectedNode.config.partitionColumn" placeholder="选填" />
                           </NFormItemGi>
-                          <NFormItemGi label="分片数">
+                          <NFormItemGi>
+                            <template #label>
+                              <IntTermHelp term="partition_parallel" label="分片并行数" />
+                            </template>
                             <NInputNumber v-model:value="selectedNode.config.partitionNum" :min="0" class="w-full" />
                           </NFormItemGi>
                           <NFormItemGi label="分片行数">
                             <NInputNumber v-model:value="selectedNode.config.splitSize" :min="500" class="w-full" />
                           </NFormItemGi>
-                          <NFormItemGi label="FetchSize">
+                          <NFormItemGi>
+                            <template #label>
+                              <IntTermHelp term="fetch_size" label="拉取批大小" />
+                            </template>
                             <NInputNumber v-model:value="selectedNode.config.fetchSize" :min="100" class="w-full" />
                           </NFormItemGi>
                         </NGrid>
@@ -2165,17 +2212,20 @@ onActivated(() => {
 
                       <template v-if="selectedNode.type === 'CDC'">
                         <NGrid :cols="2" :x-gap="8">
-                          <NFormItemGi label="启动模式">
+                          <NFormItemGi>
+                            <template #label>
+                              <IntTermHelp term="cdc" label="启动模式" />
+                            </template>
                             <NSelect
                               v-model:value="selectedNode.config.startupMode"
                               :options="[
-                                { label: 'initial', value: 'initial' },
-                                { label: 'latest', value: 'latest' },
-                                { label: 'earliest', value: 'earliest' }
+                                { label: '全量+增量 (initial)', value: 'initial' },
+                                { label: '仅最新增量 (latest)', value: 'latest' },
+                                { label: '最早位点 (earliest)', value: 'earliest' }
                               ]"
                             />
                           </NFormItemGi>
-                          <NFormItemGi label="ServerId">
+                          <NFormItemGi label="MySQL ServerId">
                             <NInputNumber v-model:value="selectedNode.config.serverId" :min="1" class="w-full" />
                           </NFormItemGi>
                           <NFormItemGi label="PG 复制槽">
@@ -2195,24 +2245,30 @@ onActivated(() => {
 
                       <template v-if="selectedNode.type === 'JdbcSink'">
                         <NGrid :cols="2" :x-gap="8">
-                          <NFormItemGi label="写入模式">
+                          <NFormItemGi>
+                            <template #label>
+                              <IntTermHelp term="upsert" label="写入模式" />
+                            </template>
                             <NSelect
                               v-model:value="selectedNode.config.writeMode"
                               :options="[
-                                { label: 'Upsert 合并', value: 'UPSERT' },
-                                { label: '仅追加 Insert', value: 'INSERT' },
-                                { label: '清空重写', value: 'TRUNCATE_INSERT' }
+                                { label: '存在即更新（UPSERT）', value: 'UPSERT' },
+                                { label: '仅追加写入（INSERT）', value: 'INSERT' },
+                                { label: '清空后重写', value: 'TRUNCATE_INSERT' }
                               ]"
                             />
                           </NFormItemGi>
-                          <NFormItemGi label="批次大小">
+                          <NFormItemGi label="写入批大小">
                             <NInputNumber v-model:value="selectedNode.config.batchSize" :min="100" class="w-full" />
                           </NFormItemGi>
                         </NGrid>
                       </template>
 
                       <template v-if="selectedNode.type === 'Doris'">
-                        <NFormItem label="开启 2PC 精确一次提交">
+                        <NFormItem>
+                          <template #label>
+                            <IntTermHelp term="two_pc" label="开启两阶段提交（2PC 精确一次）" />
+                          </template>
                           <NSwitch v-model:value="selectedNode.config.enable2pc" />
                         </NFormItem>
                       </template>
@@ -2233,7 +2289,10 @@ onActivated(() => {
                         ].includes(selectedNode.type)
                       "
                     >
-                      <NFormItem label="关联虚拟表 Schema（自动带出连接属性）">
+                      <NFormItem>
+                        <template #label>
+                          <IntTermHelp term="virtual_table" label="关联虚拟表（自动带出连接属性）" />
+                        </template>
                         <NSelect
                           v-model:value="selectedNode.config.vtableId"
                           :options="virtualTableOptions"
@@ -2255,8 +2314,8 @@ onActivated(() => {
                             <NSelect
                               v-model:value="selectedNode.config.semantics"
                               :options="[
-                                { label: 'EXACTLY_ONCE', value: 'EXACTLY_ONCE' },
-                                { label: 'AT_LEAST_ONCE', value: 'AT_LEAST_ONCE' }
+                                { label: '精确一次 (EXACTLY_ONCE)', value: 'EXACTLY_ONCE' },
+                                { label: '至少一次 (AT_LEAST_ONCE)', value: 'AT_LEAST_ONCE' }
                               ]"
                             />
                           </NFormItemGi>
@@ -2529,7 +2588,10 @@ onActivated(() => {
 
                     <template v-if="selectedNode.type === 'GaNorm201'">
                       <NFormItem label="源字段"><NInput v-model:value="selectedNode.config.sourceColumn" /></NFormItem>
-                      <NFormItem label="201 归一化规则">
+                      <NFormItem>
+                        <template #label>
+                          <IntTermHelp term="ga201_dual_track" label="GA/DSJ 201 归一化规则" />
+                        </template>
                         <NSelect
                           v-model:value="selectedNode.config.normRule"
                           :options="[
@@ -2554,6 +2616,9 @@ onActivated(() => {
                     </template>
 
                     <template v-if="selectedNode.type === 'GaPublic240'">
+                      <div class="mb-6px text-12px text-slate-600 font-600 dark:text-slate-300">
+                        <IntTermHelp term="ga240_cols" label="GA/DSJ 240 六大公共列参数" />
+                      </div>
                       <NFormItem label="主键生成列(ZJLID)">
                         <NInput v-model:value="selectedNode.config.pkColumns" />
                       </NFormItem>
@@ -2591,7 +2656,10 @@ onActivated(() => {
                           />
                         </NFormItemGi>
                       </NGrid>
-                      <NFormItem label="密钥 (编译期自动 SM4 ConfigShade)">
+                      <NFormItem>
+                        <template #label>
+                          <IntTermHelp term="config_shade" label="密钥（编译期自动 SM4 脱敏）" />
+                        </template>
                         <NInput
                           v-model:value="selectedNode.config.key"
                           type="password"
@@ -2617,7 +2685,7 @@ onActivated(() => {
                     </template>
 
                     <template v-if="['Sql', 'Calcite'].includes(selectedNode.type)">
-                      <NFormItem label="Transform SQL">
+                      <NFormItem label="清洗转换 SQL">
                         <NInput v-model:value="selectedNode.config.query" type="textarea" :rows="5" />
                       </NFormItem>
                       <NFormItem v-if="selectedNode.type === 'Calcite'" label="脱敏输出列标记 (mask_fields)">
@@ -2627,7 +2695,10 @@ onActivated(() => {
 
                     <!-- DataValidator 完整质量规则参数 -->
                     <template v-if="selectedNode.type === 'DataValidator'">
-                      <NFormItem label="脏数据处置方式">
+                      <NFormItem>
+                        <template #label>
+                          <IntTermHelp term="dirty_policy" label="脏数据处置" />
+                        </template>
                         <NSelect
                           v-model:value="selectedNode.config.row_error_handle_way"
                           :options="DIRTY_POLICY_OPTIONS"
@@ -2760,14 +2831,16 @@ onActivated(() => {
                   </div>
 
                   <NButton size="small" type="primary" secondary block @click="runPreviewCompile(false)">
-                    刷新 Schema 与 HOCON 编译
+                    刷新字段推演与脚本编译
                   </NButton>
 
                   <!-- 单节点 HOCON 片段实时预览 -->
                   <div v-if="selectedNodeSnippet" class="mt-4px">
                     <div class="mb-4px flex items-center justify-between">
-                      <span class="text-11.5px text-slate-600 font-600 dark:text-slate-300">当前节点 HOCON 片段</span>
-                      <NButton size="tiny" quaternary @click="copyText(selectedNodeSnippet, '节点 HOCON')">
+                      <span class="text-11.5px text-slate-600 font-600 dark:text-slate-300">
+                        <IntTermHelp term="hocon" label="当前节点作业脚本片段（HOCON）" />
+                      </span>
+                      <NButton size="tiny" quaternary @click="copyText(selectedNodeSnippet, '节点作业脚本（HOCON）')">
                         复制
                       </NButton>
                     </div>
@@ -2783,7 +2856,7 @@ onActivated(() => {
               <!-- Drawer 2: 调度与通道 -->
               <template v-else-if="rightDrawer === 'schedule'">
                 <NAlert v-if="hasStreamCronConflict" type="error" size="small" class="mb-10px">
-                  防呆提醒：实时流/整库多表模式不可同时配置 DS 周期 Cron，请改用 Zeta 常驻直连或清空 Cron。
+                  防呆提醒：实时流/整库多表模式不可同时配置定时表达式（Cron），请改用 Zeta 常驻直连或清空定时表达式。
                 </NAlert>
                 <NForm label-placement="top" size="small">
                   <NFormItem label="作业运行模式">
@@ -2811,7 +2884,10 @@ onActivated(() => {
                       placeholder="默认 DS 集群"
                     />
                   </NFormItem>
-                  <NFormItem label="周期 Cron 表达式">
+                  <NFormItem>
+                    <template #label>
+                      <IntTermHelp term="cron" label="定时表达式（Cron）" />
+                    </template>
                     <NInputGroup>
                       <NInput
                         v-model:value="form.cronExpr"
@@ -2830,14 +2906,11 @@ onActivated(() => {
                   <div v-if="cronPreviewTimes.length" class="mb-10px flex flex-wrap gap-4px">
                     <NTag v-for="t in cronPreviewTimes" :key="t" size="tiny" type="info">{{ t }}</NTag>
                   </div>
-                  <NFormItem label="失火补偿策略">
-                    <NSelect
-                      v-model:value="form.missedFirePolicy"
-                      :options="[
-                        { label: '跳过过期批次 (SKIP_MISSED)', value: 'SKIP_MISSED' },
-                        { label: '立即补跑一次 (FIRE_MISSED)', value: 'FIRE_MISSED' }
-                      ]"
-                    />
+                  <NFormItem>
+                    <template #label>
+                      <IntTermHelp term="missed_fire" label="失火补偿" />
+                    </template>
+                    <NSelect v-model:value="form.missedFirePolicy" :options="MISSED_FIRE_OPTIONS" />
                   </NFormItem>
                 </NForm>
               </template>
@@ -2846,23 +2919,38 @@ onActivated(() => {
               <template v-else-if="rightDrawer === 'governance'">
                 <NForm label-placement="top" size="small">
                   <NGrid :cols="2" :x-gap="10">
-                    <NFormItemGi label="Zeta 并行度">
+                    <NFormItemGi>
+                      <template #label>
+                        <IntTermHelp term="parallelism" label="并发并行度" />
+                      </template>
                       <NInputNumber v-model:value="form.parallelism" :min="1" :max="64" class="w-full" />
                     </NFormItemGi>
-                    <NFormItemGi label="Checkpoint(ms)">
+                    <NFormItemGi>
+                      <template #label>
+                        <IntTermHelp term="checkpoint" label="检查点间隔（ms）" />
+                      </template>
                       <NInputNumber v-model:value="form.checkpointIntervalMs" :min="5000" :step="5000" class="w-full" />
                     </NFormItemGi>
-                    <NFormItemGi label="读取限流(RPS)">
+                    <NFormItemGi>
+                      <template #label>
+                        <IntTermHelp term="read_limit_rps" label="读取限流（行/秒）" />
+                      </template>
                       <NInputNumber v-model:value="form.readLimitRps" :min="0" :step="1000" class="w-full" />
                     </NFormItemGi>
                     <NFormItemGi label="最大脏行阈值">
                       <NInputNumber v-model:value="form.dirtyMaxRows" :min="0" :step="100" class="w-full" />
                     </NFormItemGi>
                   </NGrid>
-                  <NFormItem label="GA/DSJ 212 结构变更门禁">
+                  <NFormItem>
+                    <template #label>
+                      <IntTermHelp term="schema_gate" label="Schema 门禁（GA/DSJ 212）" />
+                    </template>
                     <NSelect v-model:value="form.schemaGatePolicy" :options="SCHEMA_GATE_OPTIONS" />
                   </NFormItem>
-                  <NFormItem label="GA/DSJ 232 脏数据处理策略">
+                  <NFormItem>
+                    <template #label>
+                      <IntTermHelp term="dirty_policy" label="脏数据处置（GA/DSJ 232）" />
+                    </template>
                     <NSelect v-model:value="form.dirtyPolicy" :options="DIRTY_POLICY_OPTIONS" />
                   </NFormItem>
                   <NFormItem label="213 公安资源编码">
@@ -2870,7 +2958,7 @@ onActivated(() => {
                   </NFormItem>
                   <div class="flex flex-col gap-8px rd-8px bg-slate-50 p-10px dark:bg-white/[0.03]">
                     <div class="flex items-center justify-between text-12px">
-                      <span>接入完毕自动触发 213 对账</span>
+                      <IntTermHelp term="reconcile_213" label="接入完毕自动触发 213 对账" />
                       <NSwitch
                         v-model:value="form.reconcileEnabled"
                         checked-value="1"
@@ -3033,7 +3121,7 @@ onActivated(() => {
           <div>
             <div class="flex items-center justify-between gap-6px">
               <span class="text-13px font-700">{{ tpl.name }}</span>
-              <NTag size="tiny" type="info">{{ tpl.jobMode }}</NTag>
+              <NTag size="tiny" type="info">{{ JOB_MODE_LABEL[tpl.jobMode] || tpl.jobMode }}</NTag>
             </div>
             <p class="mt-4px text-12px text-slate-500">{{ tpl.desc }}</p>
           </div>
@@ -3050,7 +3138,10 @@ onActivated(() => {
         <NFormItem label="同步到 DS 3.4.3 编排">
           <NSwitch v-model:value="publishOpts.syncToDolphin" :disabled="!form.submitChannel.startsWith('DOLPHIN')" />
         </NFormItem>
-        <NFormItem label="立即上线 Cron 定时">
+        <NFormItem>
+          <template #label>
+            <IntTermHelp term="cron" label="立即上线定时调度" />
+          </template>
           <NSwitch
             v-model:value="publishOpts.onlineSchedule"
             :disabled="!publishOpts.syncToDolphin || !form.cronExpr"

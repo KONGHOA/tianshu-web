@@ -19,6 +19,7 @@ import {
   fetchWriteOffIntReconcileBill
 } from '@/service/api/integration';
 import IntKpiStrip, { type IntKpiCardItem } from '../components/int-kpi-strip.vue';
+import IntTermHelp from '../components/int-term-help.vue';
 import { DIFF_CATEGORY_LABEL, RECONCILE_STATUS_TAG } from '../components/int-constants';
 
 defineOptions({ name: 'IntegrationReconcile' });
@@ -215,6 +216,7 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
     {
       key: 'total',
       label: '213 对账单总数',
+      term: 'reconcile_213',
       value: summary.value.totalBills ?? 0,
       unit: '份',
       badgeText: `已销账 ${writtenOff}`,
@@ -239,7 +241,7 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
       label: '待处置异常失败账单',
       value: failed,
       unit: '份',
-      subLabel: '点击快速筛选 FAILED 账单排查补采',
+      subLabel: '点击快速筛选对账失败账单排查补采',
       tone: failed > 0 ? 'error' : 'warning',
       icon: 'alert',
       clickable: true,
@@ -534,14 +536,14 @@ async function handleDeleteRule(ruleId: CommonType.IdType) {
 
 const ingestColumns: DataTableColumns<Api.Integration.ReconcileBill> = [
   {
-    title: 'GA/DSJ 213 40 位对账单号',
+    title: () => h(IntTermHelp, { term: 'scsbdh', label: 'GA/DSJ 213 对账单号' }),
     key: 'providerBillNo',
     minWidth: 230,
     render: row =>
       h('div', { class: 'flex flex-col gap-2px font-mono text-11.5px' }, [
         h('span', { class: 'font-600 text-slate-800 dark:text-slate-100' }, row.providerBillNo),
         h('span', { class: 'text-slate-400' }, row.accepterBillNo),
-        row.prevFailBillNo ? h('span', { class: 'text-amber-600' }, `SCSBDH: ${row.prevFailBillNo}`) : null
+        row.prevFailBillNo ? h('span', { class: 'text-amber-600' }, `原失败单号(SCSBDH): ${row.prevFailBillNo}`) : null
       ])
   },
   {
@@ -648,7 +650,8 @@ const standardColumns: DataTableColumns<Api.Integration.ReconcileBill> = [
   ingestColumns[0],
   ingestColumns[1],
   {
-    title: '213-② 守恒核账明细（ODS = 240 + 去重 + 232问题）',
+    title: () =>
+      h(IntTermHelp, { term: 'conservation_213', label: '213-② 守恒核账明细（ODS = 240 + 去重 + 232问题）' }),
     key: 'conservation',
     minWidth: 270,
     render: row =>
@@ -787,6 +790,7 @@ onMounted(async () => {
           <span class="font-mono text-slate-800 font-700 dark:text-slate-100">
             ODS 贴源输入总数 = 240 标准入库数 + 主键去重数 + 232 问题库拦截数
           </span>
+          <IntTermHelp term="conservation_213" />
         </div>
         <span class="text-11.5px text-slate-500">差值 Δ ≠ 0 时自动阻断销账并支持一键差异下钻与补采</span>
       </div>
@@ -802,7 +806,7 @@ onMounted(async () => {
             round
             size="small"
             clearable
-            placeholder="40位单号 / 资源名 / SCSBDH..."
+            placeholder="40位单号 / 资源名 / 原失败单号(SCSBDH)..."
             class="!w-230px"
             @keyup.enter="handleSearch"
             @clear="handleSearch"
@@ -892,9 +896,9 @@ onMounted(async () => {
           <NSelect
             v-model:value="execForm.method"
             :options="[
-              { label: '即时对账 (IMMEDIATE)', value: 'IMMEDIATE' },
-              { label: '定时对账 (SCHEDULED)', value: 'SCHEDULED' },
-              { label: '盘点对账 (INVENTORY)', value: 'INVENTORY' }
+              { label: '即时对账', value: 'IMMEDIATE' },
+              { label: '定时对账', value: 'SCHEDULED' },
+              { label: '盘点对账', value: 'INVENTORY' }
             ]"
           />
         </NFormItem>
@@ -991,7 +995,10 @@ onMounted(async () => {
           <NFormItemGi label="容差比率 (0~1)">
             <NInputNumber v-model:value="ruleForm.toleranceRatio" :min="0" :max="1" :step="0.001" class="w-full" />
           </NFormItemGi>
-          <NFormItemGi label="定时盘点 Cron">
+          <NFormItemGi>
+            <template #label>
+              <IntTermHelp term="cron" label="定时盘点表达式（Cron）" />
+            </template>
             <NInput v-model:value="ruleForm.inventoryCron" placeholder="如 0 30 2 * * ?（选填）" />
           </NFormItemGi>
           <NFormItemGi label="自动补采重发">
@@ -1105,7 +1112,10 @@ onMounted(async () => {
             <NDescriptionsItem label="起止记录 ID">
               {{ selectedBill.startRecordId || '-' }} ~ {{ selectedBill.endRecordId || '-' }}
             </NDescriptionsItem>
-            <NDescriptionsItem label="上次失败单号(SCSBDH)">
+            <NDescriptionsItem>
+              <template #label>
+                <IntTermHelp term="scsbdh" label="补采原失败单号（SCSBDH）" />
+              </template>
               <NButton
                 v-if="selectedBill.prevFailBillNo"
                 size="tiny"
@@ -1204,7 +1214,10 @@ onMounted(async () => {
         v-if="selectedBill"
         class="mb-10px rd-8px border border-amber-300/70 bg-amber-50/70 px-12px py-8px text-12px text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
       >
-        <div class="font-mono font-600">原失败单号 (SCSBDH)：{{ selectedBill.providerBillNo }}</div>
+        <div class="inline-flex items-center gap-4px font-mono font-600">
+          <IntTermHelp term="scsbdh" label="补采原失败单号（SCSBDH）" />
+          <span>：{{ selectedBill.providerBillNo }}</span>
+        </div>
         <div class="mt-2px text-11.5px">
           供方 {{ selectedBill.providerCount }} 条 / 接方 {{ selectedBill.accepterCount }} 条（差异 Δ={{
             selectedBill.diffCount

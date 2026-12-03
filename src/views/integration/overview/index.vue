@@ -14,6 +14,7 @@ import {
 import OverviewAppendixDrawer from '../components/overview-appendix-drawer.vue';
 import OverviewTrendChart from '../components/overview-trend-chart.vue';
 import OverviewUptimeBars from '../components/overview-uptime-bars.vue';
+import IntTermHelp from '../components/int-term-help.vue';
 
 defineOptions({ name: 'IntegrationOverview' });
 
@@ -610,7 +611,7 @@ onBeforeUnmount(() => {
                 @click="router.push('/integration/reconcile')"
               >
                 <div class="flex items-center justify-between gap-6px text-12.5px text-slate-500 dark:text-slate-400">
-                  <span>213 对账达标率</span>
+                  <IntTermHelp term="reconcile_213" label="213 对账达标率" />
                   <svg
                     class="h-16px w-16px shrink-0 opacity-60"
                     viewBox="0 0 24 24"
@@ -666,7 +667,7 @@ onBeforeUnmount(() => {
                 @click="router.push({ path: '/integration/ops', query: { tab: 'clusters' } })"
               >
                 <div class="flex items-center justify-between gap-6px text-12.5px text-slate-500 dark:text-slate-400">
-                  <span>引擎与通道在线</span>
+                  <IntTermHelp term="p75_latency" label="引擎与通道在线" />
                   <svg
                     class="h-16px w-16px shrink-0 opacity-60"
                     viewBox="0 0 24 24"

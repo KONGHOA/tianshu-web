@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import type { IntTermKey } from './int-constants';
+import IntTermHelp from './int-term-help.vue';
+
 defineOptions({ name: 'IntKpiStrip' });
 
 export interface IntKpiCardItem {
   key: string;
   label: string;
+  term?: IntTermKey;
   value: string | number;
   unit?: string;
   subLabel?: string;
@@ -136,7 +140,10 @@ function badgeToneClass(tone?: string) {
         </div>
 
         <div class="min-w-0 flex-1">
-          <div class="truncate text-12px text-slate-500 font-500 dark:text-slate-400">{{ item.label }}</div>
+          <div class="flex items-center gap-3px text-12px text-slate-500 font-500 dark:text-slate-400">
+            <span class="truncate">{{ item.label }}</span>
+            <IntTermHelp v-if="item.term" :term="item.term" />
+          </div>
           <div class="mt-4px flex flex-wrap items-baseline gap-6px">
             <span class="text-23px text-slate-800 font-700 leading-none tracking-tight tabular-nums dark:text-slate-50">
               {{ item.value }}

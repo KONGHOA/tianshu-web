@@ -1,8 +1,141 @@
+export interface IntTermEntry {
+  title: string;
+  desc: string;
+}
+
+/** 数据接入中心统一专业术语词典（通俗风格：是什么 / 解决什么问题 / 什么时候用，≤ 3 行） */
+export const INT_TERM_GLOSSARY = {
+  full_sync: {
+    title: '全量同步',
+    desc: '每次执行都把源表全部数据搬到目标表，适合小表或首次初始化装载。'
+  },
+  watermark: {
+    title: '增量水位',
+    desc: '记录「已同步到哪」的时间戳或序号标记，下次只搬新数据，实现断点续传。'
+  },
+  cdc: {
+    title: '变更数据捕获（CDC）',
+    desc: '订阅数据库变更日志，增删改一发生就秒级捕获，比定时增量更实时。'
+  },
+  sync_mode: {
+    title: '同步方式',
+    desc: '全量适合小表初始化；增量水位只搬新数据支持断点续传；变更数据捕获（CDC）监听日志实现秒级同步。'
+  },
+  missed_fire: {
+    title: '失火补偿',
+    desc: '定时任务错过的批次如何处理：「跳过过期批次」不补跑、直接跑下一周期；「立即补跑一次」会先补执行一次。'
+  },
+  partition_parallel: {
+    title: '分片并行',
+    desc: '把大表按分片列切成多块多线程同时读，提速用；分片列建议选分布均匀的数值主键。'
+  },
+  fetch_size: {
+    title: '拉取批大小',
+    desc: '一次网络传输从源库拉取的行数，批量搬运远快于逐行读取；设得过大则会增加内存占用。'
+  },
+  savepoint: {
+    title: '断点存档（Savepoint）',
+    desc: '流作业暂停时保存当前处理进度，恢复后从存档点继续运行，不丢不重。'
+  },
+  checkpoint: {
+    title: '检查点（Checkpoint）',
+    desc: '流作业每 30 秒等固定间隔自动存档，故障后自动回到最近存档点续跑。'
+  },
+  backpressure: {
+    title: '背压',
+    desc: '下游处理不过来时压力向上游传导的现象，持续偏高说明需要扩资源或调高并行度。'
+  },
+  schema_gate: {
+    title: 'Schema 门禁（GA/DSJ 212）',
+    desc: '源表结构变了（加删列、改类型）时作业的处理策略：严格阻断、自动加列演化或忽略继续。'
+  },
+  ga240_cols: {
+    title: 'GA/DSJ 240 六大公共列',
+    desc: '每张接入表自动附加的 6 个管理列：主记录 ID、来源系统、采集地、入库时间、敏感级别、备注。'
+  },
+  dirty_policy: {
+    title: '脏数据处置（GA/DSJ 232）',
+    desc: '不达标数据的去向：旁路写入 232 问题库人工处置、静默跳过，或遇到脏行立即报错停作业。'
+  },
+  upsert: {
+    title: '存在即更新（UPSERT）',
+    desc: '按主键判断有则更新、无则插入，重复执行不会报主键冲突（具备幂等性）。'
+  },
+  scsbdh: {
+    title: '补采原失败单号（SCSBDH）',
+    desc: '失败单补采重发时新账单携带的原失败单号，用于串联补采溯源血缘链。'
+  },
+  hocon: {
+    title: '作业脚本（HOCON）',
+    desc: 'SeaTunnel 作业描述文件，表单向导与可视化画布最终都会编译成它下发执行。'
+  },
+  cron: {
+    title: '定时表达式（Cron）',
+    desc: '用 6~7 段字符定义周期运行时间的规则（如 0 0 2 * * ? 为每天凌晨 2 点），点击「预览」可查看未来 5 次执行时刻。'
+  },
+  parallelism: {
+    title: '并发并行度',
+    desc: '作业同时启动的处理线程数；调高可加快同步，但会同步增加源库与目标库的读写压力。'
+  },
+  read_limit_rps: {
+    title: '读取限流（行/秒）',
+    desc: '限制每秒从源库最多读取的行数（0 表示不限速），用于防止同步作业打满线上业务库。'
+  },
+  two_pc: {
+    title: '两阶段提交（2PC）',
+    desc: '先预写数据再统一确认提交的事务机制，可确保异常重跑时数据不丢不重（精确一次）。'
+  },
+  virtual_table: {
+    title: '虚拟表',
+    desc: 'Kafka、SFTP/FTP、HTTP 接口等无固定表结构，通过虚拟表登记字段与类型后即可像库表一样配置同步。'
+  },
+  reconcile_213: {
+    title: 'GA/DSJ 213 数据对账',
+    desc: '核对供方发出与接方入库的条数、大小及指纹是否一致；一致自动或人工销账，有差异可一键补采。'
+  },
+  conservation_213: {
+    title: '213-② 守恒核账',
+    desc: '核验加工过程数据不丢失：贴源输入总数 = 240 标准入库数 + 主键去重数 + 232 问题库拦截数。'
+  },
+  schema_deduce: {
+    title: '字段结构推演',
+    desc: '运行前沿链路自动推算每个节点的输出列，提前发现断链、环路或缺失必填配置。'
+  },
+  dry_run: {
+    title: '试运行样本对比',
+    desc: '仅抽样源表少量数据在内存演练清洗与 232 质检，绝不写入目标库，适合上线前核验。'
+  },
+  ga201_dual_track: {
+    title: 'GA/DSJ 201 双轨归一化',
+    desc: '保留原始字段值不变，同时生成标准化衍生列（如 18 位身份证、规范手机号），兼顾溯源与比对。'
+  },
+  config_shade: {
+    title: '国密 SM4 配置脱敏',
+    desc: '编译作业脚本时自动使用国密 SM4 加密密码与密钥，页面预览与日志均不暴露明文。'
+  },
+  complement: {
+    title: '历史补数',
+    desc: '按指定历史日期批量回跑定时任务，用于新任务回溯历史数据或补齐漏跑批次。'
+  },
+  p75_latency: {
+    title: '通道探活延迟',
+    desc: '周期性检测源库与引擎连通耗时；P75 表示 75% 的探活耗时低于该值，更能反映常态响应速度。'
+  }
+} as const satisfies Record<string, IntTermEntry>;
+
+export type IntTermKey = keyof typeof INT_TERM_GLOSSARY;
+
 export const JOB_MODE_OPTIONS = [
-  { label: '离线批同步 (BATCH)', value: 'BATCH' },
-  { label: '实时流同步 (STREAMING)', value: 'STREAMING' },
-  { label: '整库多表 (MULTI_TABLE)', value: 'MULTI_TABLE' }
+  { label: '离线批同步', value: 'BATCH' },
+  { label: '实时流同步（变更数据捕获 CDC）', value: 'STREAMING' },
+  { label: '整库多表同步', value: 'MULTI_TABLE' }
 ];
+
+export const JOB_MODE_LABEL: Record<string, string> = {
+  BATCH: '离线批同步',
+  STREAMING: '实时流（CDC）',
+  MULTI_TABLE: '整库多表'
+};
 
 export const PIPELINE_STAGE_OPTIONS = [
   { label: 'ODS 贴源接入', value: 'INGEST_ODS' },
@@ -11,32 +144,77 @@ export const PIPELINE_STAGE_OPTIONS = [
 ];
 
 export const SUBMIT_CHANNEL_OPTIONS = [
-  { label: 'DS 3.4.3 编排 + Zeta REST（推荐）', value: 'DOLPHIN_ZETA_REST' },
+  { label: 'DS 3.4.3 编排 + Zeta 引擎（推荐）', value: 'DOLPHIN_ZETA_REST' },
   { label: 'DS 3.4.3 原生 SeaTunnel 插件', value: 'DOLPHIN_NATIVE_SEATUNNEL' },
   { label: 'SeaTunnel Zeta 常驻直连', value: 'ZETA_DIRECT' },
   { label: '本地轻量执行器（单机兜底）', value: 'LOCAL_FALLBACK' }
 ];
 
+export const SUBMIT_CHANNEL_SHORT: Record<string, string> = {
+  DOLPHIN_ZETA_REST: 'DS 3.4.3 + Zeta',
+  DOLPHIN_NATIVE_SEATUNNEL: 'DS 原生插件',
+  ZETA_DIRECT: 'Zeta 常驻直连',
+  LOCAL_FALLBACK: '本地轻量执行'
+};
+
 export const SYNC_TYPE_OPTIONS = [
-  { label: '全量同步 (FULL)', value: 'FULL' },
-  { label: '增量水位同步 (INCREMENT)', value: 'INCREMENT' },
-  { label: '实时日志捕获 (CDC)', value: 'CDC' }
+  { label: '全量同步', value: 'FULL' },
+  { label: '增量水位同步', value: 'INCREMENT' },
+  { label: '变更数据捕获（CDC）', value: 'CDC' }
 ];
 
 export const SCHEMA_GATE_OPTIONS = [
-  { label: '严格门禁阻断 (GATE_STOP)', value: 'GATE_STOP' },
-  { label: '自动加列演化 (EVOLVE)', value: 'EVOLVE' },
-  { label: '忽略结构变更 (IGNORE)', value: 'IGNORE' }
+  { label: '严格阻断并告警', value: 'GATE_STOP' },
+  { label: '自动加列演化', value: 'EVOLVE' },
+  { label: '忽略结构变更', value: 'IGNORE' }
 ];
 
 export const DIRTY_POLICY_OPTIONS = [
-  { label: '旁路写入 232 问题库 (ROUTE_TO_TABLE)', value: 'ROUTE_TO_TABLE' },
-  { label: '静默跳过脏行 (SKIP)', value: 'SKIP' },
-  { label: '遇到脏行立即熔断 (FAIL)', value: 'FAIL' }
+  { label: '旁路写入 232 问题库', value: 'ROUTE_TO_TABLE' },
+  { label: '静默跳过脏行', value: 'SKIP' },
+  { label: '立即报错停作业', value: 'FAIL' }
 ];
 
+export const MISSED_FIRE_OPTIONS = [
+  { label: '跳过过期批次', value: 'SKIP_MISSED' },
+  { label: '立即补跑一次', value: 'FIRE_MISSED' }
+];
+
+export const MISSED_FIRE_LABEL: Record<string, string> = {
+  SKIP_MISSED: '跳过过期批次',
+  FIRE_MISSED: '立即补跑一次'
+};
+
+export const SCHEDULE_STATUS_LABEL: Record<string, string> = {
+  ONLINE: '已上线',
+  OFFLINE: '已下线',
+  NONE: '未启用'
+};
+
+export const TRIGGER_TYPE_LABEL: Record<string, string> = {
+  MANUAL: '手动触发',
+  SCHEDULE: '定时触发',
+  CRON: '定时触发',
+  COMPLEMENT: '历史补数',
+  RESEND: '对账补采',
+  RERUN: '手动重跑',
+  API: '接口触发'
+};
+
+export const HEALTH_STATUS_LABEL: Record<string, string> = {
+  ONLINE: '在线',
+  OFFLINE: '离线',
+  DEGRADED: '降级',
+  UNKNOWN: '待探活'
+};
+
+export const ENGINE_TYPE_LABEL: Record<string, string> = {
+  SEATUNNEL_ZETA: 'SeaTunnel Zeta 计算引擎',
+  DOLPHINSCHEDULER: 'DolphinScheduler 调度引擎'
+};
+
 export const CONNECTOR_TYPE_OPTIONS = [
-  { label: 'Apache Kafka', value: 'KAFKA' },
+  { label: 'Apache Kafka 消息流', value: 'KAFKA' },
   { label: 'FTP 文件服务', value: 'FTP' },
   { label: 'SFTP 安全传输包', value: 'SFTP' },
   { label: 'HTTP / REST 接口', value: 'HTTP' },
@@ -57,7 +235,7 @@ export const RUN_STATUS_TAG: Record<
 > = {
   PENDING: { label: '等待调度', type: 'default' },
   RUNNING: { label: '运行中', type: 'info' },
-  PAUSED_SAVEPOINT: { label: '保态暂停', type: 'warning' },
+  PAUSED_SAVEPOINT: { label: '断点存档暂停', type: 'warning' },
   SUCCESS: { label: '执行成功', type: 'success' },
   FAILED: { label: '执行失败', type: 'error' },
   STOPPED: { label: '已停止', type: 'default' }
@@ -115,27 +293,27 @@ export interface PaletteGroup {
 export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
   {
     key: 'source_db',
-    title: '① 关系库与 CDC 输入源',
+    title: '① 关系库与变更捕获（CDC）源',
     items: [
       {
         type: 'Jdbc',
         label: '关系库 JDBC',
         role: 'source',
-        desc: 'PG / MySQL / Oracle / DM8 分片并发读',
+        desc: 'PG / MySQL / Oracle / DM8 分片并行读取',
         defaultConfig: { splitSize: 8096, fetchSize: 1024, partitionColumn: '', partitionNum: 0 }
       },
       {
         type: 'DorisSource',
         label: 'Apache Doris 读取',
         role: 'source',
-        desc: 'Arrow Flight / FE 8030 原生高吞吐读',
+        desc: 'Arrow Flight / FE 8030 原生高吞吐读取',
         defaultConfig: { tableName: '', queryFilter: '', readFields: '' }
       },
       {
         type: 'CDC',
-        label: '实时日志 CDC',
+        label: '变更数据捕获（CDC）',
         role: 'source',
-        desc: 'PG / MySQL / Oracle 全增量实时捕获',
+        desc: 'PG / MySQL / Oracle 全增量实时日志捕获',
         defaultConfig: {
           startupMode: 'initial',
           slotName: 'tianshu_cdc_slot',
@@ -153,7 +331,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'Kafka',
         label: 'Kafka 消息流',
         role: 'source',
-        desc: '关联虚拟表消费 Topic 流 (JSON/CSV)',
+        desc: '关联虚拟表消费消息主题（JSON/CSV）',
         defaultConfig: { startMode: 'group_offsets', format: 'json', consumerGroup: 'tianshu_cg' }
       },
       {
@@ -184,7 +362,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'Http',
         label: 'HTTP / REST 接口',
         role: 'source',
-        desc: 'REST API 分页与轮询拉取',
+        desc: 'REST 接口分页与定时轮询拉取',
         defaultConfig: { method: 'GET', format: 'json', pollIntervalMs: 0, contentField: '' }
       }
     ]
@@ -204,28 +382,28 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'Filter',
         label: '字段保留 / 排除',
         role: 'transform',
-        desc: 'include_fields / exclude_fields',
+        desc: '按白名单保留或黑名单排除指定字段',
         defaultConfig: { include_fields: [], exclude_fields: [] }
       },
       {
         type: 'Replace',
         label: '正则替换清洗',
         role: 'transform',
-        desc: '字符串/正则内容替换',
+        desc: '字符串或正则表达式内容替换',
         defaultConfig: { replace_field: '', pattern: '', replacement: '', is_regex: true }
       },
       {
         type: 'Copy',
-        label: '字段复制 (Copy)',
+        label: '字段复制',
         role: 'transform',
-        desc: '复制原列生成冗余/备份字段',
+        desc: '复制原列生成冗余或备份字段',
         defaultConfig: { fields: {} }
       },
       {
         type: 'Split',
-        label: '字段拆分 (Split)',
+        label: '字段拆分',
         role: 'transform',
-        desc: '按分隔符拆分为多列',
+        desc: '按分隔符将单列拆分为多列',
         defaultConfig: { separator: ',', split_field: '', output_fields: [] }
       },
       {
@@ -237,7 +415,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
       },
       {
         type: 'JsonPath',
-        label: 'JSONPath 展平',
+        label: 'JSON 路径展平',
         role: 'transform',
         desc: '从 JSON 报文抽取嵌套属性列',
         defaultConfig: { columns: [] }
@@ -246,7 +424,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
   },
   {
     key: 'police',
-    title: '④ 政法落标与安全合规 (GA)',
+    title: '④ 政法落标与安全合规（GA）',
     items: [
       {
         type: 'GaDictMap',
@@ -262,16 +440,16 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
       },
       {
         type: 'GaNorm201',
-        label: '201 双轨归一化',
+        label: 'GA/DSJ 201 双轨归一化',
         role: 'police',
-        desc: '保原值 + 身份证/手机/MAC 归一化列',
+        desc: '保原值 + 身份证/手机/MAC 标准化列',
         defaultConfig: { sourceColumn: 'sfzh', normRule: 'ID18_TO_15', normColumn: 'sfzh_norm', deId: '' }
       },
       {
         type: 'GaPublic240',
-        label: '240 六大公共列',
+        label: 'GA/DSJ 240 六大公共列',
         role: 'police',
-        desc: '自动注入 zjlid/sjlyxtfldm/cjd/xxrksj/sjmgjb/bz',
+        desc: '自动注入主记录ID/来源/采集地/入库时间/密级/备注',
         defaultConfig: { pkColumns: 'id', sjlyxtfldm: '01', cjd: '430000', sjmgjb: '05', bz: 'tianshu-ingest' }
       },
       {
@@ -285,7 +463,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'FilterRowKind',
         label: '防物理删留痕',
         role: 'police',
-        desc: '拦截 CDC DELETE 仅留增量留痕',
+        desc: '拦截变更捕获中的物理删除操作仅留痕',
         defaultConfig: { exclude_kinds: ['DELETE'] }
       }
     ]
@@ -296,9 +474,9 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
     items: [
       {
         type: 'DataValidator',
-        label: '232 质量门禁 (双端口)',
+        label: '232 质量门禁（双端口）',
         role: 'validator',
-        desc: '红线脏数据旁路自动分流至问题库',
+        desc: '不达标脏数据旁路自动分流至问题库',
         defaultConfig: {
           row_error_handle_way: 'ROUTE_TO_TABLE',
           error_table: 'dqc_problem_records',
@@ -307,14 +485,14 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
       },
       {
         type: 'Sql',
-        label: 'SeaTunnel SQL',
+        label: 'SQL 清洗转换',
         role: 'transform',
         desc: 'SQL 表达式清洗、衍生与行级过滤',
         defaultConfig: { query: 'SELECT * FROM dual' }
       },
       {
         type: 'Calcite',
-        label: 'Calcite 脱敏 SQL',
+        label: '脱敏 SQL（Calcite）',
         role: 'transform',
         desc: '内置 MASK / MASK_HASH 脱敏函数',
         defaultConfig: {
@@ -326,7 +504,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'TableRename',
         label: '多表名映射改名',
         role: 'transform',
-        desc: '整库同步表名前缀/后缀改名',
+        desc: '整库同步表名前缀/后缀统一改名',
         defaultConfig: { convert_case: 'LOWER', prefix: 'ods_', suffix: '' }
       },
       {
@@ -340,20 +518,20 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
   },
   {
     key: 'sink_db',
-    title: '⑥ 关系库与数仓输出 (Sink)',
+    title: '⑥ 关系库与数仓输出',
     items: [
       {
         type: 'Doris',
         label: 'Apache Doris',
         role: 'sink',
-        desc: 'StreamLoad 8030 + 2PC 精确一次写入',
+        desc: 'StreamLoad 高速导入 + 两阶段提交（2PC）精确一次',
         defaultConfig: { schemaSaveMode: 'CREATE_SCHEMA_WHEN_NOT_EXIST', dataSaveMode: 'APPEND_DATA', enable2pc: true }
       },
       {
         type: 'JdbcSink',
         label: '关系库批写',
         role: 'sink',
-        desc: 'PG / DM8 / MySQL / Oracle Upsert',
+        desc: 'PG / DM8 / MySQL / Oracle 存在即更新（UPSERT）',
         defaultConfig: {
           batchSize: 2000,
           writeMode: 'UPSERT',
@@ -365,7 +543,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'ProblemSink',
         label: '232 脏数据问题库',
         role: 'sink',
-        desc: '承接 DataValidator 红色旁路脏行',
+        desc: '承接 232 质量门禁红色旁路分流脏行',
         defaultConfig: { tableName: 'public.dqc_problem_records' }
       }
     ]
@@ -378,7 +556,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         type: 'KafkaSink',
         label: 'Kafka 输出流',
         role: 'sink',
-        desc: 'EXACTLY_ONCE 写入下游主题',
+        desc: '精确一次语义写入下游消息主题',
         defaultConfig: { topic: 'tianshu_out_topic', format: 'json', semantics: 'EXACTLY_ONCE' }
       },
       {
@@ -416,7 +594,7 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
       },
       {
         type: 'HttpSink',
-        label: 'HTTP Webhook 推送',
+        label: 'HTTP 回调推送',
         role: 'sink',
         desc: '逐条或批量推送至下游 REST 接口',
         defaultConfig: { url: 'http://localhost:8080/webhook', retry: 3 }

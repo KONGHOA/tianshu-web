@@ -30,7 +30,7 @@ const accentStyle = computed(() => {
         topBar: 'bg-[#0e42d2]',
         border: 'border-slate-200/90 dark:border-white/15',
         badgeBg: 'bg-[#0e42d2]/10 text-[#0e42d2] dark:bg-blue-500/20 dark:text-blue-300',
-        roleLabel: 'SOURCE'
+        roleLabel: '输入源'
       };
     case 'police':
       return {
@@ -58,14 +58,14 @@ const accentStyle = computed(() => {
             topBar: 'bg-emerald-500',
             border: 'border-emerald-300/80 dark:border-emerald-500/35',
             badgeBg: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
-            roleLabel: 'SINK'
+            roleLabel: '输出目标'
           };
     default:
       return {
         topBar: 'bg-indigo-500',
         border: 'border-indigo-200/90 dark:border-indigo-500/30',
         badgeBg: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300',
-        roleLabel: 'TRANSFORM'
+        roleLabel: '清洗转换'
       };
   }
 });

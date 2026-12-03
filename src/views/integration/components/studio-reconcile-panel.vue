@@ -9,6 +9,7 @@ import {
   fetchWriteOffIntReconcileBill
 } from '@/service/api/integration';
 import { DIFF_CATEGORY_LABEL, RECONCILE_STATUS_TAG } from './int-constants';
+import IntTermHelp from './int-term-help.vue';
 
 defineOptions({ name: 'StudioReconcilePanel' });
 
@@ -239,10 +240,12 @@ defineExpose({ reload: loadBills });
       class="flex flex-1 flex-col gap-12px rd-12px border border-slate-200/90 bg-white p-14px shadow-sm dark:border-white/10 dark:bg-[#181b22]"
     >
       <div class="flex flex-wrap items-center justify-between gap-8px">
-        <div class="text-12.5px text-slate-600 dark:text-slate-300">
-          本任务专属 GA/DSJ 213 对账账单流水（支持贴源一次核账与
+        <div class="flex flex-wrap items-center gap-4px text-12.5px text-slate-600 dark:text-slate-300">
+          <IntTermHelp term="reconcile_213" label="本任务专属 GA/DSJ 213 数据对账" />
+          <span>（支持贴源一次核账与</span>
           <span class="font-mono font-600">ODS = 240 + 去重 + 232问题</span>
-          二次守恒核账）
+          <IntTermHelp term="conservation_213" />
+          <span>二次守恒核账）</span>
         </div>
         <NSpace size="small">
           <NButton size="small" type="primary" secondary :loading="executing" @click="triggerReconcile('INGEST')">
@@ -278,7 +281,10 @@ defineExpose({ reload: loadBills });
               {{ selectedBill.dedupCount }} / {{ selectedBill.problemCount }} / {{ selectedBill.diffCount }}
             </NDescriptionsItem>
             <NDescriptionsItem label="对账耗时">{{ selectedBill.reconcileLatencyMs }} ms</NDescriptionsItem>
-            <NDescriptionsItem label="上次失败单号(SCSBDH)">
+            <NDescriptionsItem>
+              <template #label>
+                <IntTermHelp term="scsbdh" label="补采原失败单号（SCSBDH）" />
+              </template>
               {{ selectedBill.prevFailBillNo || '无' }}
             </NDescriptionsItem>
             <NDescriptionsItem label="结论说明" :span="2">{{ selectedBill.resultDesc || '-' }}</NDescriptionsItem>

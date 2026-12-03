@@ -36,7 +36,8 @@ import { useThemeStore } from '@/store/modules/theme';
 import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
 import IntCreateSceneModal, { type CreateScenePayload } from '../components/int-create-scene-modal.vue';
 import IntPipelineBadge from '../components/int-pipeline-badge.vue';
-import { PIPELINE_STAGE_OPTIONS } from '../components/int-constants';
+import IntTermHelp from '../components/int-term-help.vue';
+import { PIPELINE_STAGE_OPTIONS, RUN_STATUS_TAG, SCHEDULE_STATUS_LABEL } from '../components/int-constants';
 import IntVirtualTableDrawer from '../components/virtual-table-drawer.vue';
 
 defineOptions({ name: 'IntegrationJobs' });
@@ -96,8 +97,8 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
 const jobModeOptions = [
   { label: '离线批同步', value: 'BATCH' },
-  { label: '实时流 / CDC', value: 'STREAMING' },
-  { label: '整库多表', value: 'MULTI_TABLE' }
+  { label: '实时流同步（变更数据捕获 CDC）', value: 'STREAMING' },
+  { label: '整库多表同步', value: 'MULTI_TABLE' }
 ];
 
 const publishStatusOptions = [
@@ -499,7 +500,7 @@ function getMoreOptions(job: Api.Integration.JobDefinition): DropdownOption[] {
     { label: '进入工作台', key: 'studio' },
     { label: '213 数据对账', key: 'reconcile' },
     { label: '运行实例与日志', key: 'runs' },
-    { label: '水位线与版本', key: 'versions' },
+    { label: '增量水位与版本', key: 'versions' },
     { type: 'divider', key: 'd1' },
     job.publishStatus === 'PUBLISHED' ? { label: '下线任务', key: 'offline' } : { label: '发布上线', key: 'publish' }
   ];
@@ -830,7 +831,10 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex flex-wrap items-center gap-8px">
-        <NButton size="small" secondary @click="vtableDrawerShow = true">虚拟表</NButton>
+        <span class="inline-flex items-center gap-4px">
+          <NButton size="small" secondary @click="vtableDrawerShow = true">虚拟表</NButton>
+          <IntTermHelp term="virtual_table" />
+        </span>
         <NButton size="small" secondary :loading="loading" @click="loadData">刷新</NButton>
         <NButton size="small" type="primary" @click="createSceneShow = true">+ 新建同步任务</NButton>
       </div>
@@ -957,7 +961,9 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="flex flex-col gap-4px">
-                <span class="text-12px text-[#64748B]">同步模式</span>
+                <span class="text-12px text-[#64748B]">
+                  <IntTermHelp term="sync_mode" label="同步模式" />
+                </span>
                 <NSelect
                   v-model:value="query.jobMode"
                   :options="jobModeOptions"
@@ -1161,11 +1167,13 @@ onBeforeUnmount(() => {
                 {{ STAGE_SHORT[inspectedJob.pipelineStage] || inspectedJob.pipelineStage }}
               </span>
 
-              <span class="text-[#64748B]">调度策略</span>
+              <span class="text-[#64748B]">
+                <IntTermHelp term="cron" label="调度策略" />
+              </span>
               <span class="font-mono text-12.5px text-[#17171A] tabular-nums dark:text-slate-100">
                 {{
                   inspectedJob.cronExpr
-                    ? `${inspectedJob.cronExpr} (${inspectedJob.scheduleStatus})`
+                    ? `${inspectedJob.cronExpr}（${SCHEDULE_STATUS_LABEL[inspectedJob.scheduleStatus] || inspectedJob.scheduleStatus}）`
                     : inspectedJob.jobMode === 'STREAMING'
                       ? '常驻实时流'
                       : '手动触发'
@@ -1175,24 +1183,26 @@ onBeforeUnmount(() => {
               <span class="text-[#64748B]">治理合规</span>
               <div class="flex flex-wrap gap-6px">
                 <span
-                  class="rd-4px px-6px py-1px text-11.5px"
+                  class="inline-flex items-center gap-3px rd-4px px-6px py-1px text-11.5px"
                   :class="
                     inspectedJob.injectGa240Cols === '1'
                       ? 'bg-[#009A29]/10 text-[#009A29] dark:bg-emerald-500/18 dark:text-emerald-300'
                       : 'bg-[#F1F5F9] text-[#64748B] dark:bg-white/8 dark:text-slate-400'
                   "
                 >
-                  240 公共列 {{ inspectedJob.injectGa240Cols === '1' ? '已启' : '关闭' }}
+                  <span>240 六大公共列 {{ inspectedJob.injectGa240Cols === '1' ? '已启' : '关闭' }}</span>
+                  <IntTermHelp term="ga240_cols" />
                 </span>
                 <span
-                  class="rd-4px px-6px py-1px text-11.5px"
+                  class="inline-flex items-center gap-3px rd-4px px-6px py-1px text-11.5px"
                   :class="
                     inspectedJob.reconcileEnabled === '1'
                       ? 'bg-[#009A29]/10 text-[#009A29] dark:bg-emerald-500/18 dark:text-emerald-300'
                       : 'bg-[#F1F5F9] text-[#64748B] dark:bg-white/8 dark:text-slate-400'
                   "
                 >
-                  213 对账 {{ inspectedJob.reconcileEnabled === '1' ? '已启' : '关闭' }}
+                  <span>213 对账 {{ inspectedJob.reconcileEnabled === '1' ? '已启' : '关闭' }}</span>
+                  <IntTermHelp term="reconcile_213" />
                 </span>
                 <span
                   class="rd-4px px-6px py-1px text-11.5px"
@@ -1222,7 +1232,11 @@ onBeforeUnmount(() => {
                       : 'text-[#17171A] dark:text-slate-100'
                 "
               >
-                {{ inspectedJob.lastRunStatus || '尚未运行' }}
+                {{
+                  inspectedJob.lastRunStatus
+                    ? RUN_STATUS_TAG[inspectedJob.lastRunStatus]?.label || inspectedJob.lastRunStatus
+                    : '尚未运行'
+                }}
               </span>
 
               <span class="text-[#64748B]">运行时间</span>
@@ -1311,7 +1325,10 @@ onBeforeUnmount(() => {
               :disabled="!publishTarget.submitChannel.startsWith('DOLPHIN')"
             />
           </NFormItem>
-          <NFormItem label="立即上线 Cron 定时">
+          <NFormItem>
+            <template #label>
+              <IntTermHelp term="cron" label="立即上线定时调度" />
+            </template>
             <NSwitch
               v-model:value="publishOpts.onlineSchedule"
               :disabled="!publishOpts.syncToDolphin || !publishTarget.cronExpr"

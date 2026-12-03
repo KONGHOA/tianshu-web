@@ -11,7 +11,8 @@ import {
   fetchIntSavepointResume,
   fetchIntStopInstance
 } from '@/service/api/integration';
-import { RUN_STATUS_TAG } from './int-constants';
+import { RUN_STATUS_TAG, SUBMIT_CHANNEL_SHORT, TRIGGER_TYPE_LABEL } from './int-constants';
+import IntTermHelp from './int-term-help.vue';
 
 defineOptions({ name: 'StudioRunsPanel' });
 
@@ -60,16 +61,16 @@ function renderChart() {
 
   chart.setOption({
     tooltip: { trigger: 'axis' },
-    legend: { data: ['读速率(rows/s)', '写速率(rows/s)', '背压率(%)', '算子忙碌率(%)'], top: 0 },
+    legend: { data: ['读速率 (行/秒)', '写速率 (行/秒)', '背压比 (%)', '算子繁忙度 (%)'], top: 0 },
     grid: { left: 46, right: 44, top: 32, bottom: 24 },
     xAxis: { type: 'category', data: times.length ? times : ['当前'] },
     yAxis: [
-      { type: 'value', name: 'QPS' },
+      { type: 'value', name: '行/秒' },
       { type: 'value', name: '%', max: 100 }
     ],
     series: [
       {
-        name: '读速率(rows/s)',
+        name: '读速率 (行/秒)',
         type: 'line',
         smooth: true,
         areaStyle: { color: 'rgba(14, 66, 210, 0.12)' },
@@ -77,7 +78,7 @@ function renderChart() {
         data: rQps.length ? rQps : [0]
       },
       {
-        name: '写速率(rows/s)',
+        name: '写速率 (行/秒)',
         type: 'line',
         smooth: true,
         areaStyle: { color: 'rgba(16, 185, 129, 0.12)' },
@@ -85,7 +86,7 @@ function renderChart() {
         data: wQps.length ? wQps : [0]
       },
       {
-        name: '背压率(%)',
+        name: '背压比 (%)',
         type: 'line',
         yAxisIndex: 1,
         smooth: true,
@@ -94,7 +95,7 @@ function renderChart() {
         data: bp.length ? bp : [0]
       },
       {
-        name: '算子忙碌率(%)',
+        name: '算子繁忙度 (%)',
         type: 'line',
         yAxisIndex: 1,
         smooth: true,
@@ -194,7 +195,7 @@ const columns: DataTableColumns<Api.Integration.JobInstance> = [
         h(
           'span',
           { class: 'text-11px text-slate-400' },
-          `V${row.jobVersion} · ${row.triggerType} · ${row.submitChannel}`
+          `V${row.jobVersion} · ${TRIGGER_TYPE_LABEL[row.triggerType] || row.triggerType} · ${SUBMIT_CHANNEL_SHORT[row.submitChannel] || row.submitChannel}`
         )
       ])
   },
@@ -242,8 +243,14 @@ const columns: DataTableColumns<Api.Integration.JobInstance> = [
         row.runStatus === 'RUNNING'
           ? h(
               NButton,
-              { size: 'tiny', type: 'warning', quaternary: true, onClick: () => handleAction(row, 'pause') },
-              () => '暂停'
+              {
+                size: 'tiny',
+                type: 'warning',
+                quaternary: true,
+                title: '断点存档（Savepoint）暂停',
+                onClick: () => handleAction(row, 'pause')
+              },
+              () => '断点暂停'
             )
           : null,
         row.runStatus === 'PAUSED_SAVEPOINT'
@@ -330,12 +337,25 @@ defineExpose({ reload: loadRuns });
                 </NTag>
                 <NTag v-if="logSource" size="tiny" :bordered="false" type="info">{{ logSource }}</NTag>
               </div>
-              <span class="font-mono text-11px text-slate-400">
-                水位: {{ selectedInst.watermarkStart || '-' }} → {{ selectedInst.watermarkEnd || '-' }}
+              <span class="inline-flex items-center gap-4px font-mono text-11px text-slate-400">
+                <IntTermHelp term="watermark" label="增量水位" />
+                <span>{{ selectedInst.watermarkStart || '-' }} → {{ selectedInst.watermarkEnd || '-' }}</span>
               </span>
             </div>
 
-            <div ref="chartEl" class="mt-8px h-175px w-full" />
+            <div class="mt-8px flex items-center justify-between text-11.5px text-slate-500 dark:text-slate-400">
+              <span class="inline-flex items-center gap-6px font-500">
+                <span>读写速率与背压监控</span>
+                <IntTermHelp term="backpressure" />
+              </span>
+              <span
+                v-if="selectedInst.savepointPath"
+                class="inline-flex items-center gap-4px text-amber-600 dark:text-amber-300"
+              >
+                <IntTermHelp term="savepoint" label="已生成断点存档" />
+              </span>
+            </div>
+            <div ref="chartEl" class="mt-4px h-175px w-full" />
 
             <NTabs type="line" size="small" class="mt-8px">
               <NTabPane name="log" :tab="`实时执行日志 (${logLineNum} 行)`">
@@ -352,9 +372,13 @@ defineExpose({ reload: loadRuns });
                   >{{ logText }}</pre
                 >
               </NTabPane>
-              <NTabPane name="hocon" tab="本次执行脱敏 HOCON">
-                <pre class="h-235px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11.5px text-emerald-300">{{
-                  selectedInst.renderedHoconMasked || '# 无 HOCON 快照'
+              <NTabPane name="hocon" tab="作业脚本（HOCON）">
+                <div class="mb-6px flex items-center gap-8px text-11.5px text-slate-500 dark:text-slate-400">
+                  <IntTermHelp term="hocon" label="本次执行作业脚本（HOCON）" />
+                  <IntTermHelp term="config_shade" label="国密 SM4 脱敏" />
+                </div>
+                <pre class="h-215px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11.5px text-emerald-300">{{
+                  selectedInst.renderedHoconMasked || '# 暂无作业脚本（HOCON）快照'
                 }}</pre>
               </NTabPane>
             </NTabs>

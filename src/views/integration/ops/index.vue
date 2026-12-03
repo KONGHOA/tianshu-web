@@ -34,7 +34,21 @@ import {
   fetchTestIntCluster
 } from '@/service/api/integration';
 import IntKpiStrip, { type IntKpiCardItem } from '../components/int-kpi-strip.vue';
-import { ALERT_CATEGORY_LABEL, ALERT_SEVERITY_TAG, RUN_STATUS_TAG } from '../components/int-constants';
+import IntTermHelp from '../components/int-term-help.vue';
+import {
+  ALERT_CATEGORY_LABEL,
+  ALERT_SEVERITY_TAG,
+  ENGINE_TYPE_LABEL,
+  HEALTH_STATUS_LABEL,
+  JOB_MODE_LABEL,
+  MISSED_FIRE_LABEL,
+  MISSED_FIRE_OPTIONS,
+  RECONCILE_STATUS_TAG,
+  RUN_STATUS_TAG,
+  SCHEDULE_STATUS_LABEL,
+  SUBMIT_CHANNEL_SHORT,
+  TRIGGER_TYPE_LABEL
+} from '../components/int-constants';
 
 defineOptions({ name: 'IntegrationOps' });
 
@@ -160,10 +174,10 @@ const clusterForm = reactive({
 });
 
 const GATE_STATUS_META: Record<string, { label: string; type: 'error' | 'info' | 'success' | 'default' }> = {
-  OPEN: { label: '待处置 (OPEN)', type: 'error' },
-  PROBED: { label: '已重探 (PROBED)', type: 'info' },
-  RESOLVED: { label: '已放行 (RESOLVED)', type: 'success' },
-  IGNORED: { label: '已忽略 (IGNORED)', type: 'default' }
+  OPEN: { label: '待处置', type: 'error' },
+  PROBED: { label: '已重探', type: 'info' },
+  RESOLVED: { label: '已放行', type: 'success' },
+  IGNORED: { label: '已忽略', type: 'default' }
 };
 
 const ALERT_STATUS_META: Record<string, { label: string; type: 'error' | 'warning' | 'info' | 'success' | 'default' }> =
@@ -175,9 +189,9 @@ const ALERT_STATUS_META: Record<string, { label: string; type: 'error' | 'warnin
   };
 
 const NOTIFY_CHANNEL_OPTIONS = [
-  { label: '站内 SSE 实时推送 (IN_APP)', value: 'IN_APP' },
-  { label: 'Webhook 回调通知 (WEBHOOK)', value: 'WEBHOOK' },
-  { label: '邮件通知 (EMAIL)', value: 'EMAIL' }
+  { label: '站内实时推送', value: 'IN_APP' },
+  { label: 'Webhook 回调通知', value: 'WEBHOOK' },
+  { label: '邮件通知', value: 'EMAIL' }
 ];
 
 const dsTenantOptions = computed(() => {
@@ -233,7 +247,8 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
     },
     {
       key: 'schedules',
-      label: '托管调度 / 高水位游标',
+      label: '定时调度 / 增量水位',
+      term: 'watermark',
       value: watermarks.value.length,
       unit: '条',
       subLabel: `覆盖同步任务 ${jobs.value.length} 项`,
@@ -245,6 +260,7 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
     {
       key: 'alerts',
       label: '待处告警 / 212 门禁',
+      term: 'schema_gate',
       value: openAlerts + openGates,
       unit: '项',
       badgeText: `212 门禁 ${openGates}`,
@@ -373,19 +389,19 @@ function renderMetricsChart() {
   metricsChart.setOption({
     tooltip: { trigger: 'axis' },
     legend: {
-      data: ['读速率 (rows/s)', '写速率 (rows/s)', '背压比 (%)', '算子繁忙度 (%)'],
+      data: ['读速率 (行/秒)', '写速率 (行/秒)', '背压比 (%)', '算子繁忙度 (%)'],
       top: 0,
       textStyle: { fontSize: 11 }
     },
     grid: { left: 52, right: 48, top: 34, bottom: 24 },
     xAxis: { type: 'category', data: hasData ? times : ['当前'] },
     yAxis: [
-      { type: 'value', name: 'rows/s', splitLine: { lineStyle: { type: 'dashed', opacity: 0.3 } } },
+      { type: 'value', name: '行/秒', splitLine: { lineStyle: { type: 'dashed', opacity: 0.3 } } },
       { type: 'value', name: '%', min: 0, max: 100, splitLine: { show: false } }
     ],
     series: [
       {
-        name: '读速率 (rows/s)',
+        name: '读速率 (行/秒)',
         type: 'line',
         smooth: true,
         yAxisIndex: 0,
@@ -393,7 +409,7 @@ function renderMetricsChart() {
         data: hasData ? instMetrics.value.map(m => Number(m.readQps || 0)) : [0]
       },
       {
-        name: '写速率 (rows/s)',
+        name: '写速率 (行/秒)',
         type: 'line',
         smooth: true,
         yAxisIndex: 0,
@@ -494,7 +510,7 @@ watch(instDrawerShow, visible => {
 async function handleSavepointPause(inst: Api.Integration.JobInstance) {
   const { error } = await fetchIntSavepointPause(inst.instanceId);
   if (!error) {
-    window.$message?.success(`实例 ${inst.batchNo} 已保态暂停 (Savepoint)`);
+    window.$message?.success(`实例 ${inst.batchNo} 已断点存档暂停（Savepoint）`);
     loadInstances();
   }
 }
@@ -918,7 +934,7 @@ const instanceColumns: DataTableColumns<Api.Integration.JobInstance> = [
         h(
           'span',
           { class: 'font-mono text-11px text-slate-400' },
-          `${row.batchNo} · V${row.jobVersion} · ${row.triggerType}`
+          `${row.batchNo} · V${row.jobVersion} · ${TRIGGER_TYPE_LABEL[row.triggerType] || row.triggerType}`
         )
       ])
   },
@@ -928,7 +944,11 @@ const instanceColumns: DataTableColumns<Api.Integration.JobInstance> = [
     width: 175,
     render: row =>
       h('div', { class: 'flex flex-col gap-2px text-11px' }, [
-        h(NTag, { size: 'tiny', type: 'info', bordered: false }, () => row.submitChannel),
+        h(
+          NTag,
+          { size: 'tiny', type: 'info', bordered: false },
+          () => SUBMIT_CHANNEL_SHORT[row.submitChannel] || row.submitChannel
+        ),
         h(
           'span',
           { class: 'font-mono text-slate-400 truncate' },
@@ -981,8 +1001,14 @@ const instanceColumns: DataTableColumns<Api.Integration.JobInstance> = [
         row.runStatus === 'RUNNING'
           ? h(
               NButton,
-              { size: 'tiny', type: 'warning', quaternary: true, onClick: () => handleSavepointPause(row) },
-              () => '暂停'
+              {
+                size: 'tiny',
+                type: 'warning',
+                quaternary: true,
+                title: '断点存档（Savepoint）暂停',
+                onClick: () => handleSavepointPause(row)
+              },
+              () => '断点暂停'
             )
           : null,
         row.runStatus === 'PAUSED_SAVEPOINT'
@@ -1040,18 +1066,29 @@ const scheduleColumns: DataTableColumns<Api.Integration.JobDefinition> = [
         `${j.jobName} (${j.jobCode})`
       )
   },
-  { title: '模式 / 通道', key: 'jobMode', width: 200, render: j => `${j.jobMode} · ${j.submitChannel}` },
   {
-    title: 'Cron 表达式',
+    title: '模式 / 通道',
+    key: 'jobMode',
+    width: 210,
+    render: j =>
+      `${JOB_MODE_LABEL[j.jobMode] || j.jobMode} · ${SUBMIT_CHANNEL_SHORT[j.submitChannel] || j.submitChannel}`
+  },
+  {
+    title: () => h(IntTermHelp, { term: 'cron', label: '定时表达式（Cron）' }),
     key: 'cronExpr',
-    width: 160,
+    width: 175,
     render: j => h('span', { class: 'font-mono text-12px' }, j.cronExpr || '未配置')
   },
   {
-    title: '失火策略',
+    title: () => h(IntTermHelp, { term: 'missed_fire', label: '失火补偿' }),
     key: 'missedFirePolicy',
-    width: 120,
-    render: j => h('span', { class: 'text-11.5px text-slate-500' }, j.missedFirePolicy || 'SKIP_MISSED')
+    width: 135,
+    render: j =>
+      h(
+        'span',
+        { class: 'text-11.5px text-slate-500' },
+        MISSED_FIRE_LABEL[j.missedFirePolicy || 'SKIP_MISSED'] || j.missedFirePolicy || '跳过过期批次'
+      )
   },
   {
     title: '调度状态',
@@ -1061,7 +1098,7 @@ const scheduleColumns: DataTableColumns<Api.Integration.JobDefinition> = [
       h(
         NTag,
         { size: 'tiny', type: j.scheduleStatus === 'ONLINE' ? 'success' : 'default', bordered: false },
-        () => j.scheduleStatus
+        () => SCHEDULE_STATUS_LABEL[j.scheduleStatus] || j.scheduleStatus
       )
   },
   {
@@ -1072,21 +1109,26 @@ const scheduleColumns: DataTableColumns<Api.Integration.JobDefinition> = [
       h(
         NButton,
         { size: 'tiny', type: 'primary', secondary: true, onClick: () => openCronModal(j) },
-        () => '启停 / Cron'
+        () => '启停 / 定时'
       )
   }
 ];
 
 const watermarkColumns: DataTableColumns<Api.Integration.JobWatermark> = [
   { title: '源表标识', key: 'tableKey', minWidth: 160 },
-  { title: '水位列', key: 'cursorColumn', width: 155, render: w => `${w.cursorColumn} (${w.cursorType})` },
   {
-    title: '当前高水位',
+    title: '增量水位列',
+    key: 'cursorColumn',
+    width: 155,
+    render: w => `${w.cursorColumn} (${w.cursorType === 'NUMERIC_ID' ? '自增数字' : '时间戳'})`
+  },
+  {
+    title: () => h(IntTermHelp, { term: 'watermark', label: '当前增量水位' }),
     key: 'cursorValue',
     minWidth: 170,
     render: w => h('span', { class: 'font-mono font-600 text-[#0e42d2] dark:text-blue-300' }, w.cursorValue)
   },
-  { title: '上次水位', key: 'prevCursorValue', width: 160 },
+  { title: '上次增量水位', key: 'prevCursorValue', width: 160 },
   { title: '最近行数', key: 'lastSyncRows', width: 100 },
   { title: '重置原因', key: 'resetReason', minWidth: 140 },
   {
@@ -1100,7 +1142,11 @@ const watermarkColumns: DataTableColumns<Api.Integration.JobWatermark> = [
 
 const gateColumns: DataTableColumns<Api.Integration.SchemaGateEvent> = [
   { title: '源表', key: 'sourceTableName', minWidth: 165 },
-  { title: '212 结构变更摘要', key: 'changeSummary', minWidth: 240 },
+  {
+    title: () => h(IntTermHelp, { term: 'schema_gate', label: '212 Schema 变更摘要' }),
+    key: 'changeSummary',
+    minWidth: 240
+  },
   {
     title: '已执行动作',
     key: 'actionTaken',
@@ -1187,7 +1233,7 @@ const alertEventColumns: DataTableColumns<Api.Integration.AlertEvent> = [
           h(
             NTag,
             { size: 'tiny', type: ALERT_SEVERITY_TAG[a.severity]?.type || 'warning', bordered: false },
-            () => a.severity
+            () => ALERT_SEVERITY_TAG[a.severity]?.label || a.severity
           ),
           h('span', { class: 'font-600 text-12px' }, a.title)
         ]),
@@ -1260,7 +1306,7 @@ const alertRuleColumns: DataTableColumns<Api.Integration.AlertRule> = [
         h(
           NTag,
           { size: 'tiny', type: ALERT_SEVERITY_TAG[r.severity]?.type || 'warning', bordered: false },
-          () => r.severity
+          () => ALERT_SEVERITY_TAG[r.severity]?.label || r.severity
         )
       ])
   },
@@ -1355,7 +1401,7 @@ onBeforeUnmount(() => {
           <button
             v-for="tab in [
               { key: 'instances', label: '运行实例与补数' },
-              { key: 'schedules', label: '调度与水位总表' },
+              { key: 'schedules', label: '调度与增量水位' },
               { key: 'alerts', label: '212 门禁与 233 告警' },
               { key: 'clusters', label: '引擎集群与资源' }
             ]"
@@ -1373,10 +1419,11 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <NSpace size="small">
-          <NButton v-if="activeTab === 'instances'" size="small" type="warning" secondary @click="openComplementModal">
-            + DS 3.4.3 历史补数
-          </NButton>
+        <NSpace size="small" align="center">
+          <span v-if="activeTab === 'instances'" class="inline-flex items-center gap-4px">
+            <NButton size="small" type="warning" secondary @click="openComplementModal">+ DS 3.4.3 历史补数</NButton>
+            <IntTermHelp term="complement" />
+          </span>
           <NButton
             v-if="activeTab === 'alerts'"
             size="small"
@@ -1433,7 +1480,7 @@ onBeforeUnmount(() => {
                 { label: '运行中', value: 'RUNNING' },
                 { label: '执行成功', value: 'SUCCESS' },
                 { label: '执行失败', value: 'FAILED' },
-                { label: '保态暂停', value: 'PAUSED_SAVEPOINT' },
+                { label: '断点存档暂停', value: 'PAUSED_SAVEPOINT' },
                 { label: '已停止', value: 'STOPPED' }
               ]"
               @update:value="
@@ -1468,8 +1515,9 @@ onBeforeUnmount(() => {
       <!-- Tab 2: 调度与水位 -->
       <div v-else-if="activeTab === 'schedules'" class="flex flex-col gap-14px">
         <div>
-          <div class="mb-8px text-13px text-slate-800 font-700 dark:text-slate-100">
-            DolphinScheduler 3.4.3 定时调度总表
+          <div class="mb-8px inline-flex items-center gap-4px text-13px text-slate-800 font-700 dark:text-slate-100">
+            <span>DolphinScheduler 3.4.3 定时调度总表</span>
+            <IntTermHelp term="cron" />
           </div>
           <NDataTable
             size="small"
@@ -1481,8 +1529,9 @@ onBeforeUnmount(() => {
           />
         </div>
         <div>
-          <div class="mb-8px text-13px text-slate-800 font-700 dark:text-slate-100">
-            增量高水位游标台账（含乐观锁与重置审计）
+          <div class="mb-8px inline-flex items-center gap-4px text-13px text-slate-800 font-700 dark:text-slate-100">
+            <IntTermHelp term="watermark" label="增量水位台账" />
+            <span class="text-11.5px text-slate-400 font-400">（含乐观锁与重置审计）</span>
           </div>
           <NDataTable
             size="small"
@@ -1498,8 +1547,8 @@ onBeforeUnmount(() => {
       <!-- Tab 3: 212 门禁与 233 告警 -->
       <div v-else-if="activeTab === 'alerts'" class="flex flex-col gap-14px">
         <div>
-          <div class="mb-8px text-13px text-slate-800 font-700 dark:text-slate-100">
-            GA/DSJ 212 源表结构漂移门禁事件
+          <div class="mb-8px inline-flex items-center gap-4px text-13px text-slate-800 font-700 dark:text-slate-100">
+            <IntTermHelp term="schema_gate" label="GA/DSJ 212 Schema 门禁事件" />
           </div>
           <NDataTable
             size="small"
@@ -1552,9 +1601,9 @@ onBeforeUnmount(() => {
                   placeholder="级别"
                   class="!w-95px"
                   :options="[
-                    { label: 'CRITICAL', value: 'CRITICAL' },
-                    { label: 'WARN', value: 'WARN' },
-                    { label: 'INFO', value: 'INFO' }
+                    { label: '紧急严重', value: 'CRITICAL' },
+                    { label: '重要警告', value: 'WARN' },
+                    { label: '提示', value: 'INFO' }
                   ]"
                   @update:value="
                     alertEventQuery.pageNum = 1;
@@ -1607,7 +1656,7 @@ onBeforeUnmount(() => {
               <div class="flex flex-wrap items-center justify-between gap-8px">
                 <div class="flex min-w-0 flex-wrap items-center gap-6px">
                   <NTag :type="c.engineType === 'SEATUNNEL_ZETA' ? 'info' : 'primary'" size="small" :bordered="false">
-                    {{ c.engineType }}
+                    {{ ENGINE_TYPE_LABEL[c.engineType] || c.engineType }}
                   </NTag>
                   <span class="truncate text-14px text-slate-800 font-700 dark:text-slate-100">
                     {{ c.clusterName }}
@@ -1619,7 +1668,7 @@ onBeforeUnmount(() => {
                   :type="c.healthStatus === 'ONLINE' ? 'success' : c.healthStatus === 'OFFLINE' ? 'error' : 'warning'"
                   size="small"
                 >
-                  {{ c.healthStatus }}
+                  {{ HEALTH_STATUS_LABEL[c.healthStatus] || c.healthStatus }}
                 </NTag>
               </div>
               <div class="mt-6px break-all font-mono text-12px text-[#0e42d2] dark:text-blue-300">
@@ -1666,20 +1715,42 @@ onBeforeUnmount(() => {
         <template v-if="instDetail">
           <NDescriptions bordered size="small" :column="3" label-placement="left" class="mb-12px">
             <NDescriptionsItem label="同步任务">{{ instDetail.jobName }}</NDescriptionsItem>
-            <NDescriptionsItem label="运行状态">{{ instDetail.runStatus }}</NDescriptionsItem>
-            <NDescriptionsItem label="通道">{{ instDetail.submitChannel }}</NDescriptionsItem>
+            <NDescriptionsItem label="运行状态">
+              {{ RUN_STATUS_TAG[instDetail.runStatus]?.label || instDetail.runStatus }}
+            </NDescriptionsItem>
+            <NDescriptionsItem label="通道">
+              {{ SUBMIT_CHANNEL_SHORT[instDetail.submitChannel] || instDetail.submitChannel }}
+            </NDescriptionsItem>
             <NDescriptionsItem label="读 / 写行">
               {{ instDetail.readRows }} / {{ instDetail.writeRows }}
             </NDescriptionsItem>
             <NDescriptionsItem label="232 脏行">{{ instDetail.dirtyRows }}</NDescriptionsItem>
             <NDescriptionsItem label="耗时">{{ instDetail.durationMs }} ms</NDescriptionsItem>
-            <NDescriptionsItem label="水位范围">
+            <NDescriptionsItem>
+              <template #label>
+                <IntTermHelp term="watermark" label="增量水位范围" />
+              </template>
               {{ instDetail.watermarkStart || '-' }} → {{ instDetail.watermarkEnd || '-' }}
             </NDescriptionsItem>
-            <NDescriptionsItem label="Savepoint">{{ instDetail.savepointPath || '无' }}</NDescriptionsItem>
-            <NDescriptionsItem label="213 对账态">{{ instDetail.reconcileStatus || '-' }}</NDescriptionsItem>
+            <NDescriptionsItem>
+              <template #label>
+                <IntTermHelp term="savepoint" label="断点存档（Savepoint）" />
+              </template>
+              {{ instDetail.savepointPath || '无' }}
+            </NDescriptionsItem>
+            <NDescriptionsItem label="213 对账态">
+              {{
+                instDetail.reconcileStatus
+                  ? RECONCILE_STATUS_TAG[instDetail.reconcileStatus]?.label || instDetail.reconcileStatus
+                  : '-'
+              }}
+            </NDescriptionsItem>
           </NDescriptions>
 
+          <div class="mb-4px inline-flex items-center gap-4px text-12px text-slate-600 font-600 dark:text-slate-300">
+            <span>吞吐速率与背压监控</span>
+            <IntTermHelp term="backpressure" />
+          </div>
           <div ref="metricsChartEl" class="mb-12px h-210px w-full" />
 
           <NTabs type="line" size="small">
@@ -1700,7 +1771,7 @@ onBeforeUnmount(() => {
               </NSpin>
             </NTabPane>
 
-            <NTabPane name="snapshot" tab="实时引擎 / DAG 快照">
+            <NTabPane name="snapshot" tab="实时引擎 / 检查点快照">
               <div class="flex flex-col gap-10px">
                 <NAlert v-if="instDetailPayload?.zetaLiveError" type="warning" size="small">
                   Zeta 实时采集提示：{{ instDetailPayload.zetaLiveError }}
@@ -1710,7 +1781,9 @@ onBeforeUnmount(() => {
                 </NAlert>
                 <div class="grid grid-cols-1 gap-10px md:grid-cols-2">
                   <div>
-                    <div class="mb-4px text-12px font-600">Checkpoints & Zeta Vertices</div>
+                    <div class="mb-4px text-12px font-600">
+                      <IntTermHelp term="checkpoint" label="检查点与引擎执行节点" />
+                    </div>
                     <pre
                       class="m-0 max-h-220px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11px text-emerald-300"
                       >{{
@@ -1739,10 +1812,14 @@ onBeforeUnmount(() => {
               </div>
             </NTabPane>
 
-            <NTabPane name="hocon" tab="本次执行脱敏 HOCON">
+            <NTabPane name="hocon" tab="作业脚本（HOCON）">
+              <div class="mb-6px flex items-center gap-8px text-11.5px text-slate-500 dark:text-slate-400">
+                <IntTermHelp term="hocon" label="本次执行作业脚本（HOCON）" />
+                <IntTermHelp term="config_shade" label="国密 SM4 脱敏" />
+              </div>
               <pre
-                class="m-0 max-h-300px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11.5px text-emerald-300"
-                >{{ instDetail.renderedHoconMasked || '# 无 HOCON 记录' }}</pre
+                class="m-0 max-h-280px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11.5px text-emerald-300"
+                >{{ instDetail.renderedHoconMasked || '# 暂无作业脚本（HOCON）记录' }}</pre
               >
             </NTabPane>
           </NTabs>
@@ -1759,10 +1836,15 @@ onBeforeUnmount(() => {
             {{ GATE_STATUS_META[gateDetailTarget.handleStatus]?.label || gateDetailTarget.handleStatus }}
           </NDescriptionsItem>
           <NDescriptionsItem label="执行动作">{{ gateDetailTarget.actionTaken }}</NDescriptionsItem>
-          <NDescriptionsItem label="Savepoint">{{ gateDetailTarget.savepointPath || '无' }}</NDescriptionsItem>
+          <NDescriptionsItem>
+            <template #label>
+              <IntTermHelp term="savepoint" label="断点存档（Savepoint）" />
+            </template>
+            {{ gateDetailTarget.savepointPath || '无' }}
+          </NDescriptionsItem>
           <NDescriptionsItem label="变更摘要" :span="2">{{ gateDetailTarget.changeSummary }}</NDescriptionsItem>
         </NDescriptions>
-        <div class="mb-6px text-12px font-600">字段差异明细 (diffColumnsJson)</div>
+        <div class="mb-6px text-12px font-600">字段差异明细</div>
         <pre
           class="m-0 mb-10px max-h-180px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11px text-amber-200"
           >{{ JSON.stringify(gateDetailTarget.diffColumnsJson || [], null, 2) }}</pre
@@ -1783,7 +1865,7 @@ onBeforeUnmount(() => {
             secondary
             @click="handleGateAction(gateDetailTarget, 'PROBED', gateHandleOpinion)"
           >
-            210 重探并标记 PROBED
+            210 重探并标记已重探
           </NButton>
           <NButton
             v-if="
@@ -1793,7 +1875,7 @@ onBeforeUnmount(() => {
             type="success"
             @click="handleGateAction(gateDetailTarget, 'RESOLVED', gateHandleOpinion)"
           >
-            确认放行 (RESOLVED)
+            确认放行
           </NButton>
         </NSpace>
       </template>
@@ -1838,7 +1920,10 @@ onBeforeUnmount(() => {
           <NInput v-model:value="compForm.discreteDates" placeholder="如 2026-11-01,2026-11-05" />
         </NFormItem>
         <NFormItem label="并行补数"><NSwitch v-model:value="compForm.parallel" /></NFormItem>
-        <NFormItem label="并行度(防NPE)">
+        <NFormItem>
+          <template #label>
+            <IntTermHelp term="parallelism" label="补数并行度" />
+          </template>
           <NInputNumber v-model:value="compForm.parallelism" :min="1" :max="16" class="w-full" />
         </NFormItem>
       </NForm>
@@ -1854,33 +1939,33 @@ onBeforeUnmount(() => {
     <NModal
       v-model:show="cronModalShow"
       preset="card"
-      :title="`调度配置 · ${cronTargetJob?.jobName || ''}`"
-      style="width: 520px"
+      :title="`定时调度配置 · ${cronTargetJob?.jobName || ''}`"
+      style="width: 540px"
     >
-      <NForm label-placement="left" :label-width="110" size="small">
+      <NForm label-placement="left" :label-width="136" size="small">
         <NFormItem label="目标状态">
           <NSwitch v-model:value="cronForm.online">
             <template #checked>上线定时</template>
             <template #unchecked>下线定时</template>
           </NSwitch>
         </NFormItem>
-        <NFormItem label="Cron 表达式">
+        <NFormItem>
+          <template #label>
+            <IntTermHelp term="cron" label="定时表达式（Cron）" />
+          </template>
           <NInputGroup>
             <NInput v-model:value="cronForm.cronExpr" />
             <NButton @click="previewScheduleCron">预览未来5次</NButton>
           </NInputGroup>
         </NFormItem>
-        <div v-if="cronPreviewList.length" class="mb-8px ml-110px flex flex-wrap gap-4px">
+        <div v-if="cronPreviewList.length" class="mb-8px ml-136px flex flex-wrap gap-4px">
           <NTag v-for="t in cronPreviewList" :key="t" size="tiny" type="info">{{ t }}</NTag>
         </div>
-        <NFormItem label="失火补偿策略">
-          <NSelect
-            v-model:value="cronForm.missedFirePolicy"
-            :options="[
-              { label: '跳过过期批次 (SKIP_MISSED)', value: 'SKIP_MISSED' },
-              { label: '立即补跑一次 (FIRE_MISSED)', value: 'FIRE_MISSED' }
-            ]"
-          />
+        <NFormItem>
+          <template #label>
+            <IntTermHelp term="missed_fire" label="失火补偿" />
+          </template>
+          <NSelect v-model:value="cronForm.missedFirePolicy" :options="MISSED_FIRE_OPTIONS" />
         </NFormItem>
       </NForm>
       <template #footer>
@@ -1892,7 +1977,7 @@ onBeforeUnmount(() => {
     </NModal>
 
     <!-- 水位重置弹窗 -->
-    <NModal v-model:show="wmResetModalShow" preset="card" title="重置增量高水位线（强制审计）" style="width: 480px">
+    <NModal v-model:show="wmResetModalShow" preset="card" title="重置增量水位（强制审计）" style="width: 480px">
       <NForm label-placement="left" :label-width="100" size="small">
         <NFormItem label="新水位值" required><NInput v-model:value="wmResetForm.cursorValue" /></NFormItem>
         <NFormItem label="审计原因" required>
@@ -1996,19 +2081,22 @@ onBeforeUnmount(() => {
             <NFormItemGi label="Zeta 集群名">
               <NInput v-model:value="clusterForm.zetaClusterName" placeholder="tianshu-zeta" />
             </NFormItemGi>
-            <NFormItemGi label="加密 Shade 插件">
+            <NFormItemGi>
+              <template #label>
+                <IntTermHelp term="config_shade" label="配置加密脱敏插件" />
+              </template>
               <NSelect
                 v-model:value="clusterForm.shadeIdentifier"
                 :options="[
-                  { label: '国密 SM4 (sm4)', value: 'sm4' },
-                  { label: '内置 Base64 (base64)', value: 'base64' }
+                  { label: '国密 SM4（推荐）', value: 'sm4' },
+                  { label: '内置 Base64', value: 'base64' }
                 ]"
               />
             </NFormItemGi>
-            <NFormItemGi label="BasicAuth 用户名">
+            <NFormItemGi label="鉴权用户名">
               <NInput v-model:value="clusterForm.username" placeholder="选填（启用鉴权时填写）" />
             </NFormItemGi>
-            <NFormItemGi label="BasicAuth 密码">
+            <NFormItemGi label="鉴权密码">
               <NInput
                 v-model:value="clusterForm.password"
                 type="password"

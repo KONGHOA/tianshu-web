@@ -25,9 +25,9 @@ const props = withDefaults(defineProps<Props>(), {
 
 const modeLabel = computed(() => {
   if (props.jobMode === 'MULTI_TABLE') return '整库多表';
-  if (props.jobMode === 'STREAMING' || props.syncType === 'CDC') return '实时 CDC';
+  if (props.jobMode === 'STREAMING' || props.syncType === 'CDC') return '变更数据捕获（CDC）';
   if (props.syncType === 'FULL') return '全量同步';
-  return '增量同步';
+  return '增量水位同步';
 });
 
 /** 列表内隐藏 schema. 前缀释放表名可视空间，完整路径在 Tooltip 与速览抽屉展示 */
