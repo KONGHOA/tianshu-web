@@ -26,10 +26,11 @@ export function fetchCancelProfileExecution(execId: CommonType.IdType) {
 }
 
 /** 获取表级最新数据探查画像总览与全部列指标 */
-export function fetchGetTableProfile(tableId: CommonType.IdType) {
+export function fetchGetTableProfile(tableId: CommonType.IdType, params?: { maskSensitiveTopN?: boolean }) {
   return request<Api.Metadata.TableProfileOverview>({
     url: `/metadata/profile/table/${tableId}`,
-    method: 'get'
+    method: 'get',
+    params
   });
 }
 

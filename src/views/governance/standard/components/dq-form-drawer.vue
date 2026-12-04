@@ -23,7 +23,7 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const show = defineModel<boolean>('show', { default: false });
-const emit = defineEmits<{ (e: 'saved'): void }>();
+const emit = defineEmits<{ (e: 'saved', payload?: Record<string, any>): void }>();
 
 const authStore = useAuthStore();
 
@@ -153,7 +153,7 @@ async function handleSubmit(submitForApproval: boolean) {
         window.$message?.success('限定词草稿已保存');
       }
       show.value = false;
-      emit('saved');
+      emit('saved', { ...data, cnName: form.value.cnName });
     }
   } finally {
     saving.value = false;

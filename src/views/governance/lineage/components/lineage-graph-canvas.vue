@@ -362,6 +362,8 @@ function rebuildFlowElements(shouldFitView = true) {
       tableLabelParts.push(e.pipelineType === 'MATERIALIZED_VIEW' ? '物化视图DDL' : '视图DDL');
     } else if (e.sourceType === 'MANUAL') {
       tableLabelParts.push('手工');
+    } else if (e.sourceType === 'PROCESSING') {
+      tableLabelParts.push('数据处理');
     } else if (e.sourceType === 'SQL_PARSE' || e.sourceType === 'DS_SQL_AST') {
       tableLabelParts.push('SQL');
     }

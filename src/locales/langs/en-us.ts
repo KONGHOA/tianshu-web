@@ -335,7 +335,12 @@ const local: App.I18n.Schema = {
     integration_jobs: 'Sync Tasks',
     integration_canvas: 'Sync Studio',
     integration_reconcile: 'Data Reconciliation',
-    integration_ops: 'Ops & Engines'
+    integration_ops: 'Ops & Engines',
+    processing: 'Data Processing Center',
+    processing_tasks: 'Processing Tasks',
+    processing_reconcile: 'Processing Reconciliation',
+    processing_ops: 'Processing Ops',
+    processing_wizard: 'Processing Wizard'
   },
   menu: {
     system_tenant: 'Tenant Management',

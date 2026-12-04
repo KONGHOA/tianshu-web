@@ -40,15 +40,17 @@ defineOptions({ name: 'StdDeFormDrawer' });
 interface Props {
   deId?: CommonType.IdType | null;
   resubmitOrder?: Api.GovernanceStandard.StdChangeOrder | null;
+  defaultColumnId?: CommonType.IdType | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   deId: null,
-  resubmitOrder: null
+  resubmitOrder: null,
+  defaultColumnId: null
 });
 
 const show = defineModel<boolean>('show', { default: false });
-const emit = defineEmits<{ (e: 'saved'): void }>();
+const emit = defineEmits<{ (e: 'saved', payload?: Record<string, any>): void }>();
 
 const authStore = useAuthStore();
 
@@ -528,29 +530,41 @@ async function openExtractModal() {
   await searchPhysicalCols();
 }
 
-async function applyPhysicalColumnExtract(colId: CommonType.IdType) {
+async function applyPhysicalColumnExtract(colId: CommonType.IdType, isAutoInit = false) {
   const { data, error } = await fetchExtractPhysicalColumn(colId);
   if (!error && data) {
-    form.value.cnName = data.cnName;
-    form.value.cnPinyin = data.cnPinyin;
-    form.value.identifier = data.identifier;
-    form.value.description = data.description;
-    form.value.objectClass = data.objectClass;
-    form.value.propertyTerm = data.propertyTerm;
-    form.value.repTerm = data.repTerm;
-    form.value.dataType = data.dataType;
-    form.value.dataFormat = data.dataFormat;
-    charOptions.value = data.charOptions || [];
-    if (data.suggestedClassificationRuleId) {
+    const mergeField = (key: string, extractedVal: any, defaultValues: any[] = ['', null, undefined]) => {
+      if (extractedVal === null || extractedVal === undefined || extractedVal === '') return;
+      if (isAutoInit || defaultValues.includes(form.value[key])) {
+        form.value[key] = extractedVal;
+      }
+    };
+    mergeField('cnName', data.cnName);
+    mergeField('cnPinyin', data.cnPinyin);
+    mergeField('identifier', data.identifier);
+    mergeField('description', data.description);
+    mergeField('objectClass', data.objectClass, ['', null, undefined, '业务对象']);
+    mergeField('propertyTerm', data.propertyTerm);
+    mergeField('repTerm', data.repTerm);
+    mergeField('dataType', data.dataType, ['', null, undefined, '字符型']);
+    mergeField('dataFormat', data.dataFormat, ['', null, undefined, 'c..100']);
+    if (data.charOptions?.length) {
+      charOptions.value = data.charOptions;
+    }
+    if (data.suggestedClassificationRuleId && !form.value.classificationRuleId) {
       form.value.classificationRuleId = data.suggestedClassificationRuleId;
     }
-    if (data.defaultFieldCategory) form.value.defaultFieldCategory = data.defaultFieldCategory;
-    if (data.defaultSensitivityCategory) form.value.defaultSensitivityCategory = data.defaultSensitivityCategory;
-    if (data.defaultRecordSensitivity) form.value.defaultRecordSensitivity = data.defaultRecordSensitivity;
-    if (data.defaultMaskStrategy) form.value.defaultMaskStrategy = data.defaultMaskStrategy;
+    mergeField('defaultFieldCategory', data.defaultFieldCategory);
+    mergeField('defaultSensitivityCategory', data.defaultSensitivityCategory);
+    mergeField('defaultRecordSensitivity', data.defaultRecordSensitivity);
+    mergeField('defaultMaskStrategy', data.defaultMaskStrategy);
     extractModalShow.value = false;
     activeTab.value = 'basic';
-    window.$message?.success(`已从物理列 ${data.tableName}.${data.columnName} 智能预填数据元属性`);
+    window.$message?.success(
+      isAutoInit
+        ? `已自动带出当前列 ${data.tableName}.${data.columnName} 元数据属性`
+        : `已合并预填物理列 ${data.tableName}.${data.columnName} 属性（保留已手填内容）`
+    );
     await runFormalCheck();
   }
 }
@@ -583,16 +597,19 @@ async function handleSubmit(submitForApproval: boolean) {
         window.$message?.success('数据元草稿已保存');
       }
       show.value = false;
-      emit('saved');
+      emit('saved', { ...data, cnName: form.value.cnName });
     }
   } finally {
     saving.value = false;
   }
 }
 
-watch(show, val => {
+watch(show, async val => {
   if (val) {
-    initForm();
+    await initForm();
+    if (!props.deId && !props.resubmitOrder && props.defaultColumnId) {
+      await applyPhysicalColumnExtract(props.defaultColumnId, true);
+    }
   }
 });
 </script>

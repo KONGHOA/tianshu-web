@@ -295,6 +295,53 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
+    name: 'processing',
+    path: '/processing',
+    component: 'layout.base',
+    meta: {
+      title: 'processing',
+      i18nKey: 'route.processing'
+    },
+    children: [
+      {
+        name: 'processing_ops',
+        path: '/processing/ops',
+        component: 'view.processing_ops',
+        meta: {
+          title: 'processing_ops',
+          i18nKey: 'route.processing_ops'
+        }
+      },
+      {
+        name: 'processing_reconcile',
+        path: '/processing/reconcile',
+        component: 'view.processing_reconcile',
+        meta: {
+          title: 'processing_reconcile',
+          i18nKey: 'route.processing_reconcile'
+        }
+      },
+      {
+        name: 'processing_tasks',
+        path: '/processing/tasks',
+        component: 'view.processing_tasks',
+        meta: {
+          title: 'processing_tasks',
+          i18nKey: 'route.processing_tasks'
+        }
+      },
+      {
+        name: 'processing_wizard',
+        path: '/processing/wizard',
+        component: 'view.processing_wizard',
+        meta: {
+          title: 'processing_wizard',
+          i18nKey: 'route.processing_wizard'
+        }
+      }
+    ]
+  },
+  {
     name: 'social-callback',
     path: '/social-callback',
     component: 'layout.blank$view.social-callback',

@@ -331,7 +331,12 @@ const local: App.I18n.Schema = {
     integration_jobs: '同步任务',
     integration_canvas: '同步任务工作台',
     integration_reconcile: '数据对账',
-    integration_ops: '运维与引擎'
+    integration_ops: '运维与引擎',
+    processing: '数据处理中心',
+    processing_tasks: '数据处理任务',
+    processing_reconcile: '数据处理对账',
+    processing_ops: '数据处理任务运维',
+    processing_wizard: '数据处理标准化向导'
   },
   menu: {
     system_tenant: '租户管理',
