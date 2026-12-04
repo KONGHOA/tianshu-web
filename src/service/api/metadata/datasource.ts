@@ -8,7 +8,7 @@ export function fetchGetDatasourceTypes() {
   });
 }
 
-/** 获取数据源中心统计概览 */
+/** 获取数据源管理统计概览 */
 export function fetchGetDatasourceStats() {
   return request<Api.Metadata.DatasourceStats>({
     url: '/metadata/datasource/stats',

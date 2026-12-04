@@ -295,7 +295,7 @@ onMounted(async () => {
           }}
         </NAlert>
         <NAlert v-if="!dorisDatasourceOptions.length" type="error" :bordered="false" class="mb-3 text-xs">
-          当前平台尚未配置 Doris 数据源，请先前往数据源中心注册 Doris 目标数仓。
+          当前平台尚未配置 Doris 数据源，请先前往数据源管理注册 Doris 目标数仓。
         </NAlert>
 
         <NForm label-placement="top" size="small" :show-feedback="false" class="space-y-4">

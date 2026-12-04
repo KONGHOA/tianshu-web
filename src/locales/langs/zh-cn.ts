@@ -313,7 +313,7 @@ const local: App.I18n.Schema = {
     'workflow_task_task-finish': '我的已办',
     'workflow_task_task-copy': '我的抄送',
     metadata: '元数据中心',
-    metadata_datasource: '数据源中心',
+    metadata_datasource: '数据源管理',
     metadata_explorer: '元数据工作台',
     metadata_application: '来源应用系统',
     standard: '数据标准中心',

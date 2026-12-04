@@ -446,7 +446,7 @@ async function hydrateFromRoute(force = false) {
   const queryTableId = normalizeQueryId(route.query.tableId);
 
   if (!queryDsId) {
-    await redirectMissingDatasource('请先从数据源中心选择要浏览的数据源');
+    await redirectMissingDatasource('请先从数据源管理选择要浏览的数据源');
     return;
   }
 
@@ -464,7 +464,7 @@ async function hydrateFromRoute(force = false) {
     const dsHit = findDatasourceNode(queryDsId);
     if (!dsHit) {
       await redirectMissingDatasource(
-        `数据源(ID: ${queryDsId})不存在、已停用或已被删除移入回收站，已返回数据源中心（可在「回收站」中查看或还原）`
+        `数据源(ID: ${queryDsId})不存在、已停用或已被删除移入回收站，已返回数据源管理（可在「回收站」中查看或还原）`
       );
       return;
     }
@@ -583,7 +583,7 @@ async function handleQuickSync(opts: QuickSyncOptions) {
   syncMenuShow.value = false;
   if (activeDsDisabled.value) {
     window.$message?.warning(
-      `数据源「${opts.dsName || activeDsName.value}」已停用，请先前往数据源中心启用后再执行同步`
+      `数据源「${opts.dsName || activeDsName.value}」已停用，请先前往数据源管理启用后再执行同步`
     );
     return;
   }
@@ -660,7 +660,7 @@ async function handleDirectQuickSync() {
 async function handleSyncCurrentTable() {
   if (!tableDetail.value) return;
   if (activeDsDisabled.value) {
-    window.$message?.warning(`数据源「${activeDsName.value}」已停用，请先前往数据源中心启用后再执行同步`);
+    window.$message?.warning(`数据源「${activeDsName.value}」已停用，请先前往数据源管理启用后再执行同步`);
     return;
   }
   syncing.value = true;
@@ -712,7 +712,7 @@ onActivated(() => {
 
 <template>
   <div class="min-h-560px flex-col-stretch gap-12px">
-    <!-- 单卡片上下文顶栏：返回数据源中心 | 合并式可点击面包屑（含不可清空平级数据源切换） | 库内快搜与同步操作 -->
+    <!-- 单卡片上下文顶栏：返回数据源管理 | 合并式可点击面包屑（含不可清空平级数据源切换） | 库内快搜与同步操作 -->
     <NCard size="small" :bordered="false" class="card-wrapper" content-class="!px-14px !py-10px">
       <!-- 主行：左侧返回 + 身份路径，右侧检索 + 操作 -->
       <div class="min-h-32px flex flex-wrap items-center justify-between gap-x-12px gap-y-8px">
@@ -725,7 +725,7 @@ onActivated(() => {
                 quaternary
                 circle
                 class="shrink-0"
-                aria-label="返回数据源中心"
+                aria-label="返回数据源管理"
                 @click="handleBackToDatasourceCenter"
               >
                 <template #icon>
@@ -733,7 +733,7 @@ onActivated(() => {
                 </template>
               </NButton>
             </template>
-            返回数据源中心
+            返回数据源管理
           </NTooltip>
 
           <NDivider vertical class="shrink-0 !mx-2px" />
@@ -829,7 +829,7 @@ onActivated(() => {
 
                 <div class="border-t border-slate-100 pt-6px text-right dark:border-white/8">
                   <NButton text size="tiny" type="primary" @click="handleGoDatasourceCenterFromPopover">
-                    前往数据源中心管理 →
+                    前往数据源管理 →
                   </NButton>
                 </div>
               </div>
@@ -1066,7 +1066,7 @@ onActivated(() => {
                 同步此表
               </NButton>
             </template>
-            数据源已停用，请先前往数据源中心启用后再执行同步
+            数据源已停用，请先前往数据源管理启用后再执行同步
           </NTooltip>
 
           <NTooltip v-else-if="activeDsId && hasAuth('metadata:sync:execute') && activeDsDisabled" trigger="hover">
@@ -1078,7 +1078,7 @@ onActivated(() => {
                 立即同步
               </NButton>
             </template>
-            数据源已停用，请先前往数据源中心启用后再执行同步
+            数据源已停用，请先前往数据源管理启用后再执行同步
           </NTooltip>
 
           <NButtonGroup v-else-if="activeDsId && hasAuth('metadata:sync:execute')" size="small">
@@ -1257,7 +1257,7 @@ onActivated(() => {
         <span>
           当前数据源「{{ activeDsName }}」已停用，仅支持只读浏览已同步的历史元数据；手动同步与定时采集已自动禁用。
         </span>
-        <NButton size="tiny" type="warning" secondary @click="handleBackToDatasourceCenter">前往数据源中心启用</NButton>
+        <NButton size="tiny" type="warning" secondary @click="handleBackToDatasourceCenter">前往数据源管理启用</NButton>
       </div>
     </NAlert>
 

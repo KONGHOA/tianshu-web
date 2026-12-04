@@ -157,7 +157,7 @@ async function handleSaveTask() {
 async function handleTriggerNow() {
   if (!props.dsId) return;
   if (props.dsDisabled) {
-    window.$message?.warning('当前数据源已停用，请先前往数据源中心启用后再执行同步');
+    window.$message?.warning('当前数据源已停用，请先前往数据源管理启用后再执行同步');
     return;
   }
   triggering.value = true;
