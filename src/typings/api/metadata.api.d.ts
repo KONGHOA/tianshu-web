@@ -97,6 +97,7 @@ declare namespace Api {
       onlineCount: number;
       offlineCount: number;
       untestedCount: number;
+      disabledCount?: number;
       avgGaCompleteness: number;
       categoryDistribution: Record<string, number>;
       typeDistribution: Record<string, number>;
@@ -175,7 +176,43 @@ declare namespace Api {
       contactName: string;
       contactPhone: string;
       remark: string;
+      ignoreDeletedDuplicate: boolean;
     }>;
+
+    interface DatasourceReferenceItem {
+      category: string;
+      label: string;
+      count: number;
+      samples: string[];
+    }
+
+    interface DatasourceReferenceSummary {
+      dsId: CommonType.IdType;
+      dsName: string;
+      dsType?: string;
+      connSummary?: string;
+      tableCount: number;
+      lineageEdgeCount: number;
+      procTaskCount: number;
+      intJobCount: number;
+      scheduleCount: number;
+      totalReferences: number;
+      blocked: boolean;
+      warningMessage: string;
+      items: DatasourceReferenceItem[];
+    }
+
+    interface OrphanTableAuditItem {
+      dsId: CommonType.IdType;
+      dsName: string;
+      dsType?: string;
+      connSummary?: string;
+      inRecycleBin: boolean;
+      totalTableCount: number;
+      activeTableCount: number;
+      offlineTableCount: number;
+      sampleTables: string[];
+    }
 
     interface DatasourceTestParams {
       dsId?: CommonType.IdType | null;

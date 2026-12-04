@@ -18,6 +18,10 @@ const currentStep = ref(1);
 const loading = ref(false);
 const saving = ref(false);
 const lastDryRun = ref<Api.Processing.DryRunResult | null>(null);
+const sourceDsDeleted = ref(false);
+const targetDsDeleted = ref(false);
+const sourceDsStatusMsg = ref('');
+const targetDsStatusMsg = ref('');
 
 const task = ref<Api.Processing.ProcTask>({
   taskName: '',
@@ -72,6 +76,10 @@ async function loadExistingTask(taskId: CommonType.IdType) {
     if (!res.error && res.data) {
       task.value = { ...task.value, ...res.data.task };
       columns.value = res.data.columns || [];
+      sourceDsDeleted.value = Boolean(res.data.sourceDsDeleted);
+      targetDsDeleted.value = Boolean(res.data.targetDsDeleted);
+      sourceDsStatusMsg.value = res.data.sourceDsStatusMsg || '';
+      targetDsStatusMsg.value = res.data.targetDsStatusMsg || '';
       if (res.data.latestDdl) {
         ddlCfg.value = { ...ddlCfg.value, ...res.data.latestDdl };
       } else {
@@ -91,6 +99,8 @@ async function loadExistingTask(taskId: CommonType.IdType) {
 }
 
 async function handleSourceSelected(src: Api.Processing.SelectableSourceTable) {
+  sourceDsDeleted.value = false;
+  sourceDsStatusMsg.value = '';
   // 切换源表时自动拉取源表列初始化对标清单
   const detailRes = await fetchGetTableDetail(src.tableId);
   if (!detailRes.error && detailRes.data?.columns?.length) {
@@ -279,6 +289,13 @@ onMounted(() => {
         <NStep title="清洗 SQL 与调度" description="自动生成脚本、20 条试跑与 Cron" />
         <NStep title="体检与发布上线" description="门禁核验、版本固化与血缘回写" />
       </NSteps>
+
+      <NAlert v-if="sourceDsDeleted" type="error" title="绑定的源数据源已被删除" class="mt-3">
+        <div class="text-xs">{{ sourceDsStatusMsg }}</div>
+      </NAlert>
+      <NAlert v-if="targetDsDeleted" type="error" title="绑定的目标数据源已被删除" class="mt-3">
+        <div class="text-xs">{{ targetDsStatusMsg }}</div>
+      </NAlert>
     </NCard>
 
     <!-- 步骤主体 -->

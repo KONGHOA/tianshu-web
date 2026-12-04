@@ -463,7 +463,9 @@ async function hydrateFromRoute(force = false) {
 
     const dsHit = findDatasourceNode(queryDsId);
     if (!dsHit) {
-      await redirectMissingDatasource('指定数据源不存在或已停用，已返回数据源中心');
+      await redirectMissingDatasource(
+        `数据源(ID: ${queryDsId})不存在、已停用或已被删除移入回收站，已返回数据源中心（可在「回收站」中查看或还原）`
+      );
       return;
     }
 

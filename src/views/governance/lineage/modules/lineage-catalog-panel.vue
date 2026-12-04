@@ -162,7 +162,12 @@ const columns = computed<DataTableColumns<Api.Governance.LineageCatalogRow>>(() 
     ellipsis: { tooltip: true },
     render: row =>
       h('div', { class: 'flex flex-col text-12px' }, [
-        h('span', { class: 'font-500' }, row.dsName || '-'),
+        h('div', { class: 'flex items-center gap-1' }, [
+          h('span', { class: row.dsDeleted ? 'font-500 text-rose-600' : 'font-500' }, row.dsName || '已删除数据源'),
+          row.dsDeleted
+            ? h(NTag, { size: 'tiny', bordered: false, type: 'error' }, { default: () => '源已删除' })
+            : null
+        ]),
         h(
           'span',
           { class: 'text-11px text-slate-400 font-mono' },

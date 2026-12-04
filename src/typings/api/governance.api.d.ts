@@ -67,6 +67,7 @@ declare namespace Api {
       dsId?: CommonType.IdType | null;
       dsName?: string;
       dsType?: string;
+      dsDeleted?: boolean;
       dbName?: string;
       schemaName?: string;
       orgLayerCode?: string;
@@ -241,6 +242,7 @@ declare namespace Api {
       dsId: CommonType.IdType;
       dsName?: string;
       dsType?: string;
+      dsDeleted?: boolean;
       dbName?: string;
       schemaId?: CommonType.IdType;
       schemaName?: string;

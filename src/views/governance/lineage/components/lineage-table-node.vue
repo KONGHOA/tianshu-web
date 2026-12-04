@@ -138,6 +138,16 @@ function isColHighlighted(colName: string) {
   return props.data.selectedColumnKey === k || props.data.highlightedColumnKeys.has(k);
 }
 
+const showSecurityStrip = computed(() =>
+  Boolean(
+    props.data.showSecurity &&
+    (node.value.recordSensitivityLevel ||
+      node.value.acquireModeCode ||
+      node.value.hasSecurityRisk ||
+      node.value.appName)
+  )
+);
+
 function acquireModeLabel(code?: string) {
   if (code === '01') return '侦控01';
   if (code === '02') return '管控02';
@@ -284,23 +294,18 @@ function acquireModeLabel(code?: string) {
             {{ node.displayName }}
           </div>
           <div
-            v-if="node.dsName || node.schemaName"
-            class="mt-2px truncate text-10px text-slate-400 font-mono"
+            v-if="node.dsName || node.schemaName || node.dsDeleted"
+            class="mt-2px flex items-center gap-4px truncate text-10px text-slate-400 font-mono"
             :title="node.fqn"
           >
-            {{ [node.dsName, node.dbName, node.schemaName].filter(Boolean).join(' / ') }}
+            <span class="truncate">{{ [node.dsName, node.dbName, node.schemaName].filter(Boolean).join(' / ') }}</span>
+            <NTag v-if="node.dsDeleted" size="tiny" :bordered="false" type="error">源已删除</NTag>
           </div>
         </div>
       </div>
 
       <!-- GA 231 安全透视徽标条 -->
-      <div
-        v-if="
-          data.showSecurity &&
-          (node.recordSensitivityLevel || node.acquireModeCode || node.hasSecurityRisk || node.appName)
-        "
-        class="mt-7px flex flex-wrap items-center gap-4px"
-      >
+      <div v-if="showSecurityStrip" class="mt-7px flex flex-wrap items-center gap-4px">
         <NTag v-if="node.recordSensitivityLevel" size="tiny" :bordered="false" type="warning">
           敏 {{ node.recordSensitivityLevel }}
         </NTag>

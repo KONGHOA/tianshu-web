@@ -175,15 +175,27 @@ const columns = computed<DataTableColumns<Api.Processing.ProcTask>>(() => [
     minWidth: 260,
     render: row => (
       <div class="flex flex-col gap-0.5 text-xs">
-        <div class="truncate text-neutral-600 dark:text-neutral-300">
-          源：{row.sourceDbName ? `${row.sourceDbName}.` : ''}
-          {row.sourceTableName || '-'}
+        <div class="flex items-center gap-1.5 truncate text-neutral-600 dark:text-neutral-300">
+          <span class="truncate">
+            源：{row.sourceDbName ? `${row.sourceDbName}.` : ''}
+            {row.sourceTableName || '-'}
+          </span>
+          {row.sourceDsDeleted && (
+            <NTag size="tiny" bordered={false} type="error">
+              源已删除
+            </NTag>
+          )}
         </div>
         <div class="flex items-center gap-1.5 truncate text-emerald-700 dark:text-emerald-400">
           <span class="truncate">
             标：{row.targetDbName ? `${row.targetDbName}.` : ''}
             {row.targetTableName || '待建模'}
           </span>
+          {row.targetDsDeleted && (
+            <NTag size="tiny" bordered={false} type="error">
+              目标源已删除
+            </NTag>
+          )}
           {row.targetTableName && (
             <NTooltip trigger="hover">
               {{
@@ -776,10 +788,11 @@ onActivated(() => {
               </NButton>
             </div>
             <NCard size="small" title="清洗标化 SQL 快照">
-              <pre
-                class="max-h-[480px] overflow-auto whitespace-pre-wrap rounded bg-neutral-950 p-3 font-mono text-xs text-emerald-300"
-                >{{ activeVersionSql || '-- 无 SQL 内容' }}</pre
+              <div
+                class="max-h-[480px] overflow-auto whitespace-pre-wrap rounded bg-neutral-950 p-3 text-xs text-emerald-300 font-mono"
               >
+                {{ activeVersionSql || '-- 无 SQL 内容' }}
+              </div>
             </NCard>
           </div>
         </NSpin>

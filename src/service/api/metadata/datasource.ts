@@ -69,10 +69,46 @@ export function fetchChangeDatasourceStatus(dsId: CommonType.IdType, status: Api
   });
 }
 
-/** 批量删除数据源 */
-export function fetchBatchDeleteDatasource(dsIds: CommonType.IdType[]) {
+/** 删除前全域引用影响面预检 */
+export function fetchInspectDatasourceReferences(dsId: CommonType.IdType) {
+  return request<Api.Metadata.DatasourceReferenceSummary>({
+    url: `/metadata/datasource/${dsId}/references`,
+    method: 'get'
+  });
+}
+
+/** 批量删除数据源（存在引用时须传 force=true 且提供完整 confirmName） */
+export function fetchBatchDeleteDatasource(
+  dsIds: CommonType.IdType[],
+  params?: { force?: boolean; confirmName?: string }
+) {
   return request<boolean>({
     url: `/metadata/datasource/${dsIds.join(',')}`,
-    method: 'delete'
+    method: 'delete',
+    params
+  });
+}
+
+/** 查询数据源回收站 */
+export function fetchListDatasourceRecycleBin() {
+  return request<Api.Metadata.Datasource[]>({
+    url: '/metadata/datasource/recycle-bin',
+    method: 'get'
+  });
+}
+
+/** 从回收站一键还原数据源 */
+export function fetchRestoreDatasource(dsId: CommonType.IdType) {
+  return request<Api.Metadata.Datasource>({
+    url: `/metadata/datasource/${dsId}/restore`,
+    method: 'put'
+  });
+}
+
+/** 孤儿元数据巡检 */
+export function fetchListOrphanTableAudit() {
+  return request<Api.Metadata.OrphanTableAuditItem[]>({
+    url: '/metadata/datasource/orphan-audit',
+    method: 'get'
   });
 }

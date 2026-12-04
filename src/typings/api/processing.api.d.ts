@@ -99,6 +99,8 @@ declare namespace Api {
       lastRunStatus?: string;
       lastReconcileStatus?: string;
       remark?: string;
+      sourceDsDeleted?: boolean;
+      targetDsDeleted?: boolean;
       createTime?: string;
       updateTime?: string;
     }
@@ -209,6 +211,10 @@ declare namespace Api {
       rejectedApprovalCount: number;
       alignedColumnCount: number;
       totalBusinessColumnCount: number;
+      sourceDsDeleted?: boolean;
+      targetDsDeleted?: boolean;
+      sourceDsStatusMsg?: string;
+      targetDsStatusMsg?: string;
       pendingApprovalItems: Array<Record<string, any>>;
     }
 
