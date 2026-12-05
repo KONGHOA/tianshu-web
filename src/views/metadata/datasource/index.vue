@@ -1,0 +1,1946 @@
+<script setup lang="tsx">
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { NButton, NDropdown, NSwitch, NTag, NTooltip } from 'naive-ui';
+import type { DataTableColumns, DropdownOption, InputInst } from 'naive-ui';
+import IconCarbonCheckmark from '~icons/carbon/checkmark';
+import IconCarbonCopy from '~icons/carbon/copy';
+import IconCarbonEdit from '~icons/carbon/edit';
+import IconCarbonMisuseOutline from '~icons/carbon/misuse-outline';
+import IconCarbonOverflowMenuHorizontal from '~icons/carbon/overflow-menu-horizontal';
+import IconCarbonPauseOutline from '~icons/carbon/pause-outline';
+import IconCarbonPlayOutline from '~icons/carbon/play-outline';
+import IconCarbonPlug from '~icons/carbon/plug';
+import IconCarbonTime from '~icons/carbon/time';
+import IconCarbonTrashCan from '~icons/carbon/trash-can';
+import IconCarbonView from '~icons/carbon/view';
+import IconCarbonWarningAlt from '~icons/carbon/warning-alt';
+import {
+  fetchBatchDeleteDatasource,
+  fetchChangeDatasourceStatus,
+  fetchGetDatasourceCategoryTree,
+  fetchGetDatasourceList,
+  fetchGetDatasourceStats,
+  fetchGetDatasourceTypes,
+  fetchInspectDatasourceReferences,
+  fetchListDatasourceRecycleBin,
+  fetchListOrphanTableAudit,
+  fetchRestoreDatasource,
+  fetchTestDatasourceConnection
+} from '@/service/api/metadata';
+import { useAuth } from '@/hooks/business/auth';
+import { useDict } from '@/hooks/business/dict';
+import DatasourceTypeIcon from '../components/datasource-type-icon.vue';
+import SyncScheduleDrawer from '../explorer/modules/sync-schedule-drawer.vue';
+import CategoryTreePanel from './modules/category-tree-panel.vue';
+import DatasourceDetailDrawer from './modules/datasource-detail-drawer.vue';
+import DatasourceWizardDrawer from './modules/datasource-wizard-drawer.vue';
+
+defineOptions({
+  name: 'MetadataDatasource'
+});
+
+useDict('meta_connect_status');
+useDict('meta_ga_source_type');
+useDict('meta_ga_acquire_mode');
+useDict('meta_ga_update_cycle');
+useDict('sys_normal_disable');
+
+const router = useRouter();
+const { hasAuth } = useAuth();
+const { options: sourceCategoryOptions } = useDict('meta_source_category');
+
+const loading = ref(false);
+const catLoading = ref(false);
+const catLoadError = ref('');
+const viewMode = ref<'card' | 'table'>('card');
+const sidebarCollapsed = ref(false);
+const mobileSidebarVisible = ref(false);
+const filterPopoverVisible = ref(false);
+const searchInputRef = ref<InputInst | null>(null);
+const testingIds = ref<Set<string>>(new Set());
+const copiedDsId = ref<string | null>(null);
+let searchTimer: number | null = null;
+
+const typeMetas = ref<Api.Metadata.DatasourceTypeMeta[]>([]);
+const categories = ref<Api.Metadata.DatasourceCategory[]>([]);
+const stats = ref<Api.Metadata.DatasourceStats>({
+  totalCount: 0,
+  onlineCount: 0,
+  offlineCount: 0,
+  untestedCount: 0,
+  disabledCount: 0,
+  avgGaCompleteness: 0,
+  categoryDistribution: {},
+  typeDistribution: {}
+});
+const rows = ref<Api.Metadata.Datasource[]>([]);
+const total = ref(0);
+
+const searchParams = ref<Api.Metadata.DatasourceSearchParams>({
+  pageNum: 1,
+  pageSize: 12,
+  categoryId: null,
+  sourceCategory: null,
+  dsType: null,
+  connectStatus: null,
+  status: null,
+  keyword: ''
+});
+
+const wizardVisible = ref(false);
+const wizardType = ref<NaiveUI.TableOperateType>('add');
+const editingDsId = ref<CommonType.IdType | null>(null);
+
+const detailVisible = ref(false);
+const detailDsId = ref<CommonType.IdType | null>(null);
+
+const syncDrawerVisible = ref(false);
+const syncDrawerDs = ref<Api.Metadata.Datasource | null>(null);
+
+const ENGINE_SHORT_MAP: Record<string, string> = {
+  postgresql: 'PGSQL',
+  postgres: 'PGSQL',
+  dm: 'DM8',
+  dameng: 'DM8',
+  kingbase: 'KINGBASE',
+  oracle: 'ORACLE',
+  mysql: 'MYSQL',
+  doris: 'DORIS',
+  clickhouse: 'CK',
+  opensearch: 'SEARCH',
+  elasticsearch: 'ES',
+  kafka: 'KAFKA',
+  s3: 'S3/OBJ',
+  minio: 'S3/OBJ',
+  mongodb: 'MONGO'
+};
+
+function getEngineShortLabel(dsType?: string): string {
+  const key = (dsType || '').toLowerCase();
+  return ENGINE_SHORT_MAP[key] || (dsType || 'DB').toUpperCase().slice(0, 8);
+}
+
+const activeTypeCount = computed(
+  () => Object.values(stats.value.typeDistribution || {}).filter(count => count > 0).length
+);
+
+const dsTypeFilterOptions = computed(() =>
+  typeMetas.value
+    .filter(t => t.supported)
+    .map(t => ({
+      label: t.displayName,
+      value: t.dsType
+    }))
+);
+
+const previewEngineTypes = computed(() => {
+  const supported = typeMetas.value.filter(t => t.supported).map(t => t.dsType);
+  return supported.length > 0 ? supported.slice(0, 5) : ['postgresql', 'mysql', 'dm', 'kingbase', 'doris'];
+});
+
+const sourceCategoryFacets = computed(() => {
+  const fallback = [
+    { label: '数据库', value: 'DATABASE' },
+    { label: '搜索引擎', value: 'SEARCH' },
+    { label: '消息队列', value: 'MESSAGING' },
+    { label: '对象存储', value: 'STORAGE' },
+    { label: 'NoSQL', value: 'NOSQL' }
+  ];
+  const base = sourceCategoryOptions.value.length > 0 ? sourceCategoryOptions.value : fallback;
+  return base.map(opt => ({
+    label: opt.label,
+    value: opt.value,
+    count: stats.value.categoryDistribution?.[opt.value] || 0
+  }));
+});
+
+const selectedCategoryName = computed(() => {
+  if (!searchParams.value.categoryId) return '全部数据源';
+  const target = String(searchParams.value.categoryId);
+  const findName = (list: Api.Metadata.DatasourceCategory[]): string => {
+    for (const item of list) {
+      if (String(item.categoryId) === target) return item.categoryName;
+      if (item.children?.length) {
+        const hit = findName(item.children);
+        if (hit) return hit;
+      }
+    }
+    return '';
+  };
+  return findName(categories.value) || '全部数据源';
+});
+
+const selectedSourceCategoryLabel = computed(() => {
+  if (!searchParams.value.sourceCategory) return '';
+  return (
+    sourceCategoryFacets.value.find(f => f.value === searchParams.value.sourceCategory)?.label ||
+    searchParams.value.sourceCategory
+  );
+});
+
+const selectedDsTypeLabel = computed(() => {
+  if (!searchParams.value.dsType) return '';
+  return (
+    dsTypeFilterOptions.value.find(opt => opt.value === searchParams.value.dsType)?.label || searchParams.value.dsType
+  );
+});
+
+const activePopoverFilterCount = computed(() => {
+  let count = 0;
+  if (searchParams.value.sourceCategory) count += 1;
+  if (searchParams.value.dsType) count += 1;
+  return count;
+});
+
+const hasActiveFilters = computed(() =>
+  Boolean(
+    searchParams.value.keyword?.trim() ||
+      searchParams.value.dsType ||
+      searchParams.value.sourceCategory ||
+      searchParams.value.connectStatus ||
+      searchParams.value.status ||
+      searchParams.value.categoryId
+  )
+);
+
+const showGhostAddCard = computed(
+  () =>
+    hasAuth('metadata:datasource:add') &&
+    searchParams.value.pageNum === 1 &&
+    !hasActiveFilters.value &&
+    rows.value.length > 0 &&
+    rows.value.length <= 2
+);
+
+const healthRatio = computed(() => {
+  const totalCount = Math.max(stats.value.totalCount || 0, 0);
+  if (totalCount === 0) {
+    return { onlinePct: 0, untestedPct: 0, offlinePct: 0, disabledPct: 0, empty: true };
+  }
+  const onlinePct = Math.round(((stats.value.onlineCount || 0) / totalCount) * 1000) / 10;
+  const untestedPct = Math.round(((stats.value.untestedCount || 0) / totalCount) * 1000) / 10;
+  const offlinePct = Math.round(((stats.value.offlineCount || 0) / totalCount) * 1000) / 10;
+  const disabledPct = Math.max(0, Math.round((100 - onlinePct - untestedPct - offlinePct) * 10) / 10);
+  return { onlinePct, untestedPct, offlinePct, disabledPct, empty: false };
+});
+
+const healthAriaLabel = computed(
+  () =>
+    `全局连通态势：共 ${stats.value.totalCount} 个数据源，在线 ${stats.value.onlineCount} 个，待检测 ${stats.value.untestedCount} 个，离线 ${stats.value.offlineCount} 个，已停用 ${stats.value.disabledCount || 0} 个`
+);
+
+type HealthPillTone = 'all' | 'ok' | 'warn' | 'err' | 'muted';
+
+interface HealthPillItem {
+  label: string;
+  connectStatus: Api.Metadata.ConnectStatus | null;
+  status: Api.Common.EnableStatus | null;
+  count: number;
+  tone: HealthPillTone;
+}
+
+const statusPills = computed<HealthPillItem[]>(() => [
+  { label: '全部', connectStatus: null, status: null, count: stats.value.totalCount, tone: 'all' },
+  { label: '在线', connectStatus: '1', status: null, count: stats.value.onlineCount, tone: 'ok' },
+  { label: '待检测', connectStatus: '0', status: null, count: stats.value.untestedCount, tone: 'warn' },
+  { label: '离线', connectStatus: '2', status: null, count: stats.value.offlineCount, tone: 'err' },
+  { label: '已停用', connectStatus: null, status: '1', count: stats.value.disabledCount || 0, tone: 'muted' }
+]);
+
+function isHealthPillActive(pill: HealthPillItem) {
+  return (searchParams.value.connectStatus ?? null) === pill.connectStatus && (searchParams.value.status ?? null) === pill.status;
+}
+
+type StatusKind = 'disabled' | 'online' | 'offline' | 'untested';
+
+function getStatusMeta(item: Api.Metadata.Datasource): {
+  kind: StatusKind;
+  label: string;
+  colorCls: string;
+} {
+  if (item.status === '1') {
+    return {
+      kind: 'disabled',
+      label: '已停用',
+      colorCls: 'text-[var(--ds-ink-tertiary)]'
+    };
+  }
+  if (item.connectStatus === '1') {
+    return {
+      kind: 'online',
+      label: '在线正常',
+      colorCls: 'text-[var(--ds-ok)]'
+    };
+  }
+  if (item.connectStatus === '2') {
+    return {
+      kind: 'offline',
+      label: '离线告警',
+      colorCls: 'text-[var(--ds-err)]'
+    };
+  }
+  return {
+    kind: 'untested',
+    label: '待检测',
+    colorCls: 'text-[var(--ds-warn)]'
+  };
+}
+
+function getCompletenessSegments(score?: number): { filled: number; fillCls: string; textCls: string } {
+  const safe = Math.max(0, Math.min(100, Number(score || 0)));
+  const filled = safe === 0 ? 0 : Math.max(1, Math.min(5, Math.round(safe / 20)));
+  if (safe >= 80) {
+    return { filled, fillCls: 'bg-[var(--ds-ok-bar)]', textCls: 'text-[var(--ds-ok)]' };
+  }
+  if (safe >= 40) {
+    return { filled, fillCls: 'bg-[var(--ds-accent)]', textCls: 'text-[var(--ds-accent)]' };
+  }
+  if (safe > 0) {
+    return { filled, fillCls: 'bg-[var(--ds-warn-bar)]', textCls: 'text-[var(--ds-warn)]' };
+  }
+  return { filled: 0, fillCls: 'bg-[var(--ds-border)]', textCls: 'text-[var(--ds-ink-tertiary)]' };
+}
+
+function formatShortTime(raw?: string) {
+  if (!raw) return '-';
+  if (raw.length >= 16) return raw.slice(5, 16);
+  return raw;
+}
+
+async function loadMetaContext() {
+  catLoading.value = true;
+  catLoadError.value = '';
+  try {
+    const [typeRes, catRes, statsRes] = await Promise.all([
+      fetchGetDatasourceTypes(),
+      fetchGetDatasourceCategoryTree(),
+      fetchGetDatasourceStats()
+    ]);
+    if (!typeRes.error && typeRes.data) typeMetas.value = typeRes.data;
+    if (!catRes.error && catRes.data) {
+      categories.value = catRes.data;
+    } else if (catRes.error) {
+      catLoadError.value = catRes.error.response?.data?.msg || '分类树加载失败，请点击重试';
+    }
+    if (!statsRes.error && statsRes.data) stats.value = statsRes.data;
+  } finally {
+    catLoading.value = false;
+  }
+}
+
+async function loadList() {
+  loading.value = true;
+  try {
+    const { data, error } = await fetchGetDatasourceList(searchParams.value);
+    if (!error && data) {
+      rows.value = data.rows || [];
+      total.value = data.total || 0;
+    }
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function refreshAll() {
+  await Promise.all([loadMetaContext(), loadList()]);
+}
+
+function handleSearch() {
+  searchParams.value.pageNum = 1;
+  loadList();
+}
+
+function handleKeywordInput() {
+  if (searchTimer !== null) {
+    window.clearTimeout(searchTimer);
+  }
+  searchTimer = window.setTimeout(() => {
+    handleSearch();
+  }, 300);
+}
+
+function handleSelectHealthPill(pill: HealthPillItem) {
+  searchParams.value.connectStatus = pill.connectStatus;
+  searchParams.value.status = pill.status;
+  handleSearch();
+}
+
+function toggleSourceCategory(code: string) {
+  const typed = code as Api.Metadata.SourceCategory;
+  searchParams.value.sourceCategory = searchParams.value.sourceCategory === typed ? null : typed;
+  handleSearch();
+}
+
+function clearPopoverFilters() {
+  searchParams.value.sourceCategory = null;
+  searchParams.value.dsType = null;
+  handleSearch();
+}
+
+function handleReset() {
+  searchParams.value = {
+    pageNum: 1,
+    pageSize: searchParams.value.pageSize,
+    categoryId: null,
+    sourceCategory: null,
+    dsType: null,
+    connectStatus: null,
+    status: null,
+    keyword: ''
+  };
+  loadList();
+}
+
+function handleAdd() {
+  wizardType.value = 'add';
+  editingDsId.value = null;
+  wizardVisible.value = true;
+}
+
+function handleEdit(row: Api.Metadata.Datasource) {
+  wizardType.value = 'edit';
+  editingDsId.value = row.dsId;
+  wizardVisible.value = true;
+}
+
+function handleDetail(row: Api.Metadata.Datasource) {
+  detailDsId.value = row.dsId;
+  detailVisible.value = true;
+}
+
+function handleOpenSyncSchedule(row: Api.Metadata.Datasource) {
+  syncDrawerDs.value = row;
+  syncDrawerVisible.value = true;
+}
+
+function handleOpenExplorer(row: Api.Metadata.Datasource) {
+  router.push({
+    path: '/metadata/explorer',
+    query: { dsId: String(row.dsId) }
+  });
+}
+
+async function handleCopyConn(row: Api.Metadata.Datasource) {
+  if (!row.connSummary) return;
+  try {
+    await navigator.clipboard.writeText(row.connSummary);
+    copiedDsId.value = String(row.dsId);
+    window.$message?.success('已复制连接地址');
+    window.setTimeout(() => {
+      if (copiedDsId.value === String(row.dsId)) {
+        copiedDsId.value = null;
+      }
+    }, 1800);
+  } catch {
+    window.$message?.warning('剪贴板受限，请手动复制');
+  }
+}
+
+async function handleCopyDsId(row: Api.Metadata.Datasource) {
+  try {
+    await navigator.clipboard.writeText(String(row.dsId));
+    window.$message?.success(`已复制数据源 ID：${row.dsId}`);
+  } catch {
+    window.$message?.warning('剪贴板受限，请手动复制');
+  }
+}
+
+async function handleQuickTest(row: Api.Metadata.Datasource) {
+  const key = String(row.dsId);
+  testingIds.value.add(key);
+  try {
+    const { data, error } = await fetchTestDatasourceConnection({
+      dsId: row.dsId,
+      dsType: row.dsType
+    });
+    if (!error && data) {
+      window.$message?.[data.passed ? 'success' : 'error'](`[${row.dsName}] ${data.message}`);
+      await refreshAll();
+    }
+  } finally {
+    testingIds.value.delete(key);
+  }
+}
+
+async function handleToggleStatus(row: Api.Metadata.Datasource, enabled: boolean) {
+  const nextStatus: Api.Common.EnableStatus = enabled ? '0' : '1';
+  const { error } = await fetchChangeDatasourceStatus(row.dsId, nextStatus);
+  if (!error) {
+    row.status = nextStatus;
+    if (syncDrawerDs.value && String(syncDrawerDs.value.dsId) === String(row.dsId)) {
+      syncDrawerDs.value = { ...syncDrawerDs.value, status: nextStatus };
+    }
+    window.$message?.success(enabled ? '数据源已启用并恢复调度' : '数据源已停用并清理连接池');
+    await refreshAll();
+  }
+}
+
+// 删除前全域引用预检与二次确认防呆弹窗
+const deleteModalVisible = ref(false);
+const deleteRefLoading = ref(false);
+const deleteSubmitting = ref(false);
+const deleteTargetDs = ref<Api.Metadata.Datasource | null>(null);
+const deleteRefSummary = ref<Api.Metadata.DatasourceReferenceSummary | null>(null);
+const deleteConfirmNameInput = ref('');
+
+const canConfirmForceDelete = computed(() => {
+  if (!deleteTargetDs.value || !deleteRefSummary.value) return false;
+  if (!deleteRefSummary.value.blocked) return true;
+  return deleteConfirmNameInput.value.trim() === deleteTargetDs.value.dsName.trim();
+});
+
+// 回收站与孤儿元数据巡检抽屉
+const recycleDrawerVisible = ref(false);
+const recycleDrawerTab = ref<'recycle' | 'orphan'>('recycle');
+const recycleLoading = ref(false);
+const orphanLoading = ref(false);
+const restoringDsId = ref<CommonType.IdType | null>(null);
+const recycleBinList = ref<Api.Metadata.Datasource[]>([]);
+const orphanAuditList = ref<Api.Metadata.OrphanTableAuditItem[]>([]);
+const recycleBadgeLoaded = ref(false);
+
+const recycleTotalBadge = computed(() =>
+  recycleBadgeLoaded.value ? recycleBinList.value.length + orphanAuditList.value.length : 0
+);
+
+async function openRecycleDrawer(defaultTab: 'recycle' | 'orphan' = 'recycle') {
+  recycleDrawerTab.value = defaultTab;
+  recycleDrawerVisible.value = true;
+  await Promise.all([loadRecycleBin(), loadOrphanAudit()]);
+  recycleBadgeLoaded.value = true;
+}
+
+async function loadRecycleBin() {
+  recycleLoading.value = true;
+  try {
+    const { data, error } = await fetchListDatasourceRecycleBin();
+    if (!error && data) {
+      recycleBinList.value = data;
+    }
+  } finally {
+    recycleLoading.value = false;
+  }
+}
+
+async function loadOrphanAudit() {
+  orphanLoading.value = true;
+  try {
+    const { data, error } = await fetchListOrphanTableAudit();
+    if (!error && data) {
+      orphanAuditList.value = data;
+    }
+  } finally {
+    orphanLoading.value = false;
+  }
+}
+
+async function handleRestoreDatasource(row: Api.Metadata.Datasource) {
+  restoringDsId.value = row.dsId;
+  try {
+    const { error } = await fetchRestoreDatasource(row.dsId);
+    if (!error) {
+      window.$message?.success(`数据源「${row.dsName}」已还原，关联元数据与血缘已恢复`);
+      await Promise.all([loadRecycleBin(), loadOrphanAudit(), refreshAll()]);
+    }
+  } finally {
+    restoringDsId.value = null;
+  }
+}
+
+async function confirmDeleteDatasource(row: Api.Metadata.Datasource) {
+  deleteTargetDs.value = row;
+  deleteRefSummary.value = null;
+  deleteConfirmNameInput.value = '';
+  deleteModalVisible.value = true;
+  deleteRefLoading.value = true;
+  try {
+    const { data, error } = await fetchInspectDatasourceReferences(row.dsId);
+    if (!error && data) {
+      deleteRefSummary.value = data;
+    }
+  } finally {
+    deleteRefLoading.value = false;
+  }
+}
+
+async function handleSwitchDeleteToDisable() {
+  const row = deleteTargetDs.value;
+  if (!row) return;
+  deleteModalVisible.value = false;
+  await handleToggleStatus(row, false);
+}
+
+async function handleConfirmDeleteSubmit() {
+  const row = deleteTargetDs.value;
+  const refSum = deleteRefSummary.value;
+  if (!row || !refSum) return;
+  deleteSubmitting.value = true;
+  try {
+    const params = refSum.blocked ? { force: true, confirmName: deleteConfirmNameInput.value.trim() } : undefined;
+    const { error } = await fetchBatchDeleteDatasource([row.dsId], params);
+    if (!error) {
+      window.$message?.success(
+        refSum.blocked
+          ? `数据源「${row.dsName}」已删除并移入回收站，关联元数据与血缘已级联下线、调度已停用`
+          : `数据源「${row.dsName}」已删除并移入回收站`
+      );
+      deleteModalVisible.value = false;
+      await refreshAll();
+    }
+  } finally {
+    deleteSubmitting.value = false;
+  }
+}
+
+function getRowOverflowOptions(row: Api.Metadata.Datasource): DropdownOption[] {
+  const opts: DropdownOption[] = [
+    {
+      label: '查看资产详情',
+      key: 'detail',
+      icon: () => h(IconCarbonView, { class: 'text-14px' })
+    },
+    {
+      label: '同步调度配置',
+      key: 'schedule',
+      icon: () => h(IconCarbonTime, { class: 'text-14px' })
+    },
+    {
+      label: '复制数据源 ID',
+      key: 'copy-id',
+      icon: () => h(IconCarbonCopy, { class: 'text-14px' })
+    }
+  ];
+  if (hasAuth('metadata:datasource:edit')) {
+    opts.push(
+      {
+        label: '编辑连接配置',
+        key: 'edit',
+        icon: () => h(IconCarbonEdit, { class: 'text-14px' })
+      },
+      {
+        label: row.status === '1' ? '启用数据源' : '停用数据源（可逆）',
+        key: 'toggle-status',
+        icon: () => h(row.status === '1' ? IconCarbonPlayOutline : IconCarbonPauseOutline, { class: 'text-14px' })
+      }
+    );
+  }
+  if (hasAuth('metadata:datasource:remove')) {
+    opts.push(
+      { type: 'divider', key: 'd-del' },
+      {
+        label: '删除数据源',
+        key: 'delete',
+        icon: () => h(IconCarbonTrashCan, { class: 'text-14px text-[#BE123C] dark:text-[#FB7185]' }),
+        props: { class: '!text-[#BE123C] dark:!text-[#FB7185]' }
+      }
+    );
+  }
+  return opts;
+}
+
+function handleMoreAction(key: string, row: Api.Metadata.Datasource) {
+  if (key === 'detail') {
+    handleDetail(row);
+  } else if (key === 'schedule') {
+    handleOpenSyncSchedule(row);
+  } else if (key === 'copy-id') {
+    handleCopyDsId(row);
+  } else if (key === 'edit') {
+    handleEdit(row);
+  } else if (key === 'toggle-status') {
+    handleToggleStatus(row, row.status === '1');
+  } else if (key === 'delete') {
+    confirmDeleteDatasource(row);
+  }
+}
+
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    return;
+  }
+  e.preventDefault();
+  searchInputRef.value?.focus();
+}
+
+watch(
+  () => searchParams.value.categoryId,
+  () => {
+    searchParams.value.pageNum = 1;
+    loadList();
+  }
+);
+
+function renderStatusBadge(row: Api.Metadata.Datasource) {
+  const meta = getStatusMeta(row);
+  return (
+    <span class={`inline-flex items-center gap-6px text-12.5px font-500 ${meta.colorCls}`}>
+      {meta.kind === 'online' && <span class="ds-live-dot h-7px w-7px shrink-0 rd-full bg-[var(--ds-ok-bar)]" />}
+      {meta.kind === 'untested' && <IconCarbonWarningAlt class="shrink-0 text-13px" />}
+      {meta.kind === 'offline' && <IconCarbonMisuseOutline class="shrink-0 text-13px" />}
+      {meta.kind === 'disabled' && <IconCarbonPauseOutline class="shrink-0 text-13px" />}
+      <span>{meta.label}</span>
+    </span>
+  );
+}
+
+function renderCompletenessGauge(score?: number) {
+  const safe = Math.max(0, Math.min(100, Number(score || 0)));
+  const seg = getCompletenessSegments(safe);
+  return (
+    <div class="inline-flex items-center gap-8px">
+      <div
+        class="inline-flex items-center gap-2px"
+        role="img"
+        aria-label={`政法治理完整度 ${safe}%`}
+      >
+        {[1, 2, 3, 4, 5].map(idx => (
+          <span
+            key={idx}
+            class={`h-5px w-10px rd-2px ${idx <= seg.filled ? seg.fillCls : 'bg-[var(--ds-border)]'}`}
+          />
+        ))}
+      </div>
+      <span class={`w-34px text-right text-12px font-500 font-mono tabular-nums ${seg.textCls}`}>
+        {safe > 0 ? `${safe}%` : '待补'}
+      </span>
+    </div>
+  );
+}
+
+const tableColumns = computed<DataTableColumns<Api.Metadata.Datasource>>(() => [
+  {
+    key: 'dsName',
+    title: '数据源名称 / 连接地址',
+    minWidth: 270,
+    sorter: (a, b) => (a.dsName || '').localeCompare(b.dsName || '', 'zh-CN'),
+    render: row => (
+      <div class="group flex items-center gap-10px">
+        <DatasourceTypeIcon type={row.dsType} size={32} class={row.status === '1' ? 'opacity-60' : ''} />
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-6px">
+            <button
+              type="button"
+              class="ds-focus-ring inline-flex max-w-full cursor-pointer items-center border-0 bg-transparent p-0 text-left text-13.5px text-[var(--ds-ink-primary)] font-600 transition-colors hover:text-[var(--ds-accent)]"
+              onClick={() => handleDetail(row)}
+            >
+              <span class="truncate" title={row.dsName}>
+                {row.dsName}
+              </span>
+            </button>
+            {row.status === '1' && (
+              <NTag size="tiny" bordered={false} class="shrink-0">
+                已停用
+              </NTag>
+            )}
+          </div>
+          <div class="mt-2px flex items-center gap-4px">
+            <span
+              class="truncate text-12px text-[var(--ds-ink-tertiary)] font-mono"
+              title={row.connSummary || '未配置连接地址'}
+            >
+              {row.connSummary || '未配置连接地址'}
+            </span>
+            {row.connSummary && (
+              <button
+                type="button"
+                aria-label={`复制 ${row.dsName} 连接地址`}
+                title="复制连接地址"
+                class="ds-focus-ring h-22px w-22px inline-flex shrink-0 cursor-pointer items-center justify-center rd-5px border-0 bg-transparent text-[var(--ds-ink-tertiary)] opacity-0 transition-opacity group-focus-within:opacity-100 hover:bg-black/6 hover:text-[var(--ds-ink-primary)] group-hover:opacity-100 dark:hover:bg-white/10"
+                onClick={() => handleCopyConn(row)}
+              >
+                {copiedDsId.value === String(row.dsId) ? (
+                  <IconCarbonCheckmark class="text-13px text-[var(--ds-ok)]" />
+                ) : (
+                  <IconCarbonCopy class="text-12px" />
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    )
+  },
+  {
+    key: 'dsType',
+    title: '引擎 / 分类',
+    width: 152,
+    render: row => (
+      <div class="flex flex-col gap-3px">
+        <div class="flex items-center gap-6px">
+          <span class="ds-engine-badge inline-flex items-center rd-4px border px-5px py-1px text-11.5px font-600 font-mono">
+            {getEngineShortLabel(row.dsType)}
+          </span>
+        </div>
+        <span class="truncate text-12px text-[var(--ds-ink-tertiary)]">{row.categoryName || '未分类'}</span>
+      </div>
+    )
+  },
+  {
+    key: 'tableCount',
+    title: '已纳管表',
+    width: 102,
+    align: 'right',
+    sorter: (a, b) => (a.tableCount || 0) - (b.tableCount || 0),
+    render: row =>
+      (row.tableCount || 0) > 0 ? (
+        <span class="text-13px text-[var(--ds-ink-primary)] font-600 font-mono tabular-nums">
+          {row.tableCount} 表
+        </span>
+      ) : (
+        <span class="text-12px text-[var(--ds-ink-tertiary)]">待同步</span>
+      )
+  },
+  {
+    key: 'connectStatus',
+    title: '连通状态',
+    width: 112,
+    render: row => renderStatusBadge(row)
+  },
+  {
+    key: 'gaCompletenessScore',
+    title: '政法完整度',
+    width: 136,
+    sorter: (a, b) => (a.gaCompletenessScore || 0) - (b.gaCompletenessScore || 0),
+    render: row => renderCompletenessGauge(row.gaCompletenessScore)
+  },
+  {
+    key: 'updateTime',
+    title: '更新时间',
+    width: 120,
+    sorter: (a, b) => (a.updateTime || a.createTime || '').localeCompare(b.updateTime || b.createTime || ''),
+    render: row => (
+      <span class="text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums">
+        {formatShortTime(row.updateTime || row.createTime)}
+      </span>
+    )
+  },
+  {
+    key: 'status',
+    title: '启停',
+    width: 72,
+    align: 'center',
+    render: row => (
+      <NSwitch
+        size="small"
+        aria-label={row.status === '0' ? `停用 ${row.dsName}` : `启用 ${row.dsName}`}
+        value={row.status === '0'}
+        disabled={!hasAuth('metadata:datasource:edit')}
+        onUpdateValue={val => handleToggleStatus(row, val)}
+      />
+    )
+  },
+  {
+    key: 'operate',
+    title: '操作',
+    width: 172,
+    align: 'right',
+    fixed: 'right',
+    render: row => (
+      <div class="inline-flex items-center justify-end gap-4px">
+        {hasAuth('metadata:catalog:list') && (
+          <NButton
+            size="small"
+            secondary
+            type={row.status === '1' ? 'default' : 'primary'}
+            onClick={() => handleOpenExplorer(row)}
+          >
+            {row.status === '1' ? '浏览' : '工作台'}
+          </NButton>
+        )}
+        {hasAuth('metadata:datasource:test') && (
+          <NTooltip trigger="hover">
+            {{
+              trigger: () => (
+                <NButton
+                  size="small"
+                  quaternary
+                  circle
+                  aria-label={`测试 ${row.dsName} 连通性`}
+                  loading={testingIds.value.has(String(row.dsId))}
+                  onClick={() => handleQuickTest(row)}
+                >
+                  {{ icon: () => <IconCarbonPlug class="text-15px text-[var(--ds-ink-secondary)]" /> }}
+                </NButton>
+              ),
+              default: () => '测试连通性'
+            }}
+          </NTooltip>
+        )}
+        <NDropdown
+          trigger="click"
+          placement="bottom-end"
+          options={getRowOverflowOptions(row)}
+          onSelect={key => handleMoreAction(String(key), row)}
+        >
+          <NButton size="small" quaternary circle aria-label={`更多操作：${row.dsName}`}>
+            {{ icon: () => <IconCarbonOverflowMenuHorizontal class="text-15px text-[var(--ds-ink-secondary)]" /> }}
+          </NButton>
+        </NDropdown>
+      </div>
+    )
+  }
+]);
+
+onMounted(() => {
+  window.addEventListener('keydown', handleGlobalKeydown);
+  refreshAll();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown);
+  if (searchTimer !== null) {
+    window.clearTimeout(searchTimer);
+  }
+});
+</script>
+
+<template>
+  <div class="ds-workspace ds-theme-scope min-h-full flex flex-col gap-12px">
+    <!-- 主容器：冷静精密仪器风双栏工作区 -->
+    <section
+      class="flex flex-1 flex-col overflow-hidden rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)]"
+    >
+      <!-- 1. 单行三分组工具栏（Leading / Center / Trailing） -->
+      <header
+        class="flex flex-wrap items-center justify-between gap-10px border-b border-[var(--ds-border)] px-14px py-10px"
+      >
+        <!-- Leading：侧栏切换 + 当前范围标题 -->
+        <div class="min-w-0 flex items-center gap-8px">
+          <NTooltip trigger="hover">
+            <template #trigger>
+              <button
+                type="button"
+                :aria-label="sidebarCollapsed ? '展开分类目录' : '收起分类目录'"
+                :aria-expanded="!sidebarCollapsed"
+                class="ds-focus-ring hidden h-30px w-30px shrink-0 cursor-pointer items-center justify-center rd-7px border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-ink-secondary)] transition-colors lg:inline-flex hover:border-[var(--ds-border-strong)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+                @click="sidebarCollapsed = !sidebarCollapsed"
+              >
+                <icon-carbon-side-panel-open v-if="sidebarCollapsed" class="text-16px" />
+                <icon-carbon-side-panel-close v-else class="text-16px" />
+              </button>
+            </template>
+            {{ sidebarCollapsed ? '展开分类目录' : '收起分类目录' }}
+          </NTooltip>
+
+          <button
+            type="button"
+            aria-label="打开分类目录"
+            class="ds-focus-ring inline-flex h-30px shrink-0 cursor-pointer items-center gap-5px rd-7px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-10px text-13px text-[var(--ds-ink-secondary)] transition-colors lg:hidden hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+            @click="mobileSidebarVisible = true"
+          >
+            <icon-carbon-side-panel-open class="text-15px" />
+            <span>分类</span>
+          </button>
+
+          <h1 class="m-0 truncate text-16px text-[var(--ds-ink-primary)] font-600 leading-22px">
+            {{ selectedCategoryName }}
+          </h1>
+          <span
+            class="shrink-0 rd-full bg-[var(--ds-surface-subtle)] px-8px py-1px text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums"
+          >
+            {{ total }}
+          </span>
+        </div>
+
+        <!-- Center：实时搜索 + 筛选 Popover + 分段视图切换 -->
+        <div class="flex flex-1 flex-wrap items-center justify-start gap-8px xl:justify-center">
+          <NInput
+            ref="searchInputRef"
+            v-model:value="searchParams.keyword"
+            size="small"
+            placeholder="搜索名称、主机或来源应用…"
+            clearable
+            aria-label="搜索数据源"
+            class="max-w-300px min-w-180px flex-1"
+            @update:value="handleKeywordInput"
+            @keyup.enter="handleSearch"
+          >
+            <template #prefix>
+              <icon-carbon-search class="text-14px text-[var(--ds-ink-tertiary)]" />
+            </template>
+            <template v-if="!searchParams.keyword" #suffix>
+              <kbd
+                class="hidden rd-4px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] px-5px py-1px text-11px text-[var(--ds-ink-tertiary)] font-mono sm:inline-block"
+              >
+                /
+              </kbd>
+            </template>
+          </NInput>
+
+          <!-- 筛选 Popover（合并连接大类 + 引擎类型） -->
+          <NPopover
+            v-model:show="filterPopoverVisible"
+            trigger="click"
+            placement="bottom-start"
+            :show-arrow="false"
+            content-style="padding: 12px 14px;"
+          >
+            <template #trigger>
+              <button
+                type="button"
+                aria-label="按连接大类与引擎类型筛选"
+                :aria-expanded="filterPopoverVisible"
+                class="ds-focus-ring inline-flex h-30px cursor-pointer items-center gap-6px rd-7px border px-10px text-13px transition-colors"
+                :class="
+                  activePopoverFilterCount > 0
+                    ? 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-accent)] font-500'
+                    : 'border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-ink-secondary)] hover:border-[var(--ds-border-strong)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]'
+                "
+              >
+                <icon-carbon-filter class="text-14px" />
+                <span>筛选</span>
+                <span
+                  v-if="activePopoverFilterCount > 0"
+                  class="inline-flex h-18px min-w-18px items-center justify-center rd-full bg-[var(--ds-accent)] px-5px text-11px text-white font-600 font-mono tabular-nums"
+                >
+                  {{ activePopoverFilterCount }}
+                </span>
+              </button>
+            </template>
+
+            <div class="ds-theme-scope w-296px flex flex-col gap-12px">
+              <div>
+                <div class="mb-6px flex items-center justify-between">
+                  <span class="text-12px text-[var(--ds-ink-secondary)] font-600">连接大类</span>
+                  <button
+                    v-if="searchParams.sourceCategory"
+                    type="button"
+                    class="cursor-pointer border-0 bg-transparent p-0 text-12px text-[var(--ds-accent)] hover:underline"
+                    @click="
+                      searchParams.sourceCategory = null;
+                      handleSearch();
+                    "
+                  >
+                    清除
+                  </button>
+                </div>
+                <div class="flex flex-wrap gap-6px">
+                  <button
+                    v-for="facet in sourceCategoryFacets"
+                    :key="facet.value"
+                    type="button"
+                    class="ds-focus-ring inline-flex h-28px cursor-pointer items-center gap-5px rd-6px border px-9px text-12px transition-colors"
+                    :class="
+                      searchParams.sourceCategory === facet.value
+                        ? 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-accent)] font-600'
+                        : 'border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-ink-secondary)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]'
+                    "
+                    @click="toggleSourceCategory(facet.value)"
+                  >
+                    <span>{{ facet.label }}</span>
+                    <span class="font-mono text-11.5px opacity-80 tabular-nums">{{ facet.count }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div class="mb-6px text-12px text-[var(--ds-ink-secondary)] font-600">引擎类型</div>
+                <NSelect
+                  v-model:value="searchParams.dsType"
+                  size="small"
+                  clearable
+                  filterable
+                  placeholder="全部引擎类型"
+                  :options="dsTypeFilterOptions"
+                  @update:value="handleSearch"
+                />
+              </div>
+
+              <div
+                v-if="activePopoverFilterCount > 0"
+                class="flex justify-end border-t border-[var(--ds-border)] pt-8px"
+              >
+                <NButton size="tiny" quaternary @click="clearPopoverFilters">重置筛选条件</NButton>
+              </div>
+            </div>
+          </NPopover>
+
+          <!-- 分段视图切换器 -->
+          <div
+            role="group"
+            aria-label="切换数据源展示视图"
+            class="inline-flex items-center rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] p-2px"
+          >
+            <button
+              type="button"
+              :aria-pressed="viewMode === 'card'"
+              aria-label="卡片视图"
+              class="ds-focus-ring inline-flex h-26px cursor-pointer items-center gap-5px rd-6px border-0 px-9px text-12.5px transition-colors"
+              :class="
+                viewMode === 'card'
+                  ? 'bg-[var(--ds-surface)] text-[var(--ds-ink-primary)] font-600 shadow-xs'
+                  : 'bg-transparent text-[var(--ds-ink-secondary)] hover:text-[var(--ds-ink-primary)]'
+              "
+              @click="viewMode = 'card'"
+            >
+              <icon-carbon-grid class="text-14px" />
+              <span>卡片</span>
+            </button>
+            <button
+              type="button"
+              :aria-pressed="viewMode === 'table'"
+              aria-label="列表视图"
+              class="ds-focus-ring inline-flex h-26px cursor-pointer items-center gap-5px rd-6px border-0 px-9px text-12.5px transition-colors"
+              :class="
+                viewMode === 'table'
+                  ? 'bg-[var(--ds-surface)] text-[var(--ds-ink-primary)] font-600 shadow-xs'
+                  : 'bg-transparent text-[var(--ds-ink-secondary)] hover:text-[var(--ds-ink-primary)]'
+              "
+              @click="viewMode = 'table'"
+            >
+              <icon-carbon-list class="text-14px" />
+              <span>列表</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Trailing：回收站巡检 + 唯一突出主 CTA -->
+        <div class="flex shrink-0 items-center gap-8px">
+          <NTooltip v-if="hasAuth('metadata:datasource:remove') || hasAuth('metadata:datasource:edit')" trigger="hover">
+            <template #trigger>
+              <button
+                type="button"
+                aria-label="打开数据源回收站与孤儿元数据巡检"
+                class="ds-focus-ring inline-flex h-30px cursor-pointer items-center gap-5px rd-7px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-10px text-13px text-[var(--ds-ink-secondary)] transition-colors hover:border-[var(--ds-border-strong)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+                @click="openRecycleDrawer('recycle')"
+              >
+                <icon-carbon-trash-can class="text-14px" />
+                <span>回收站</span>
+                <span
+                  v-if="recycleTotalBadge > 0"
+                  class="rd-full bg-[var(--ds-warn-soft)] px-6px py-1px text-11px text-[var(--ds-warn)] font-600 font-mono tabular-nums"
+                >
+                  {{ recycleTotalBadge }}
+                </span>
+              </button>
+            </template>
+            数据源回收站与孤儿元数据巡检
+          </NTooltip>
+
+          <NButton v-if="hasAuth('metadata:datasource:add')" type="primary" size="small" @click="handleAdd">
+            <template #icon>
+              <icon-carbon-add />
+            </template>
+            新建数据源
+          </NButton>
+        </div>
+      </header>
+
+      <!-- 2. 标志性全局健康态势丝带（4px 精密比例条 + 互斥过滤胶囊） -->
+      <div class="border-b border-[var(--ds-border)] bg-[var(--ds-surface-subtle)]">
+        <!-- 4px 精密比例条 -->
+        <div
+          role="img"
+          :aria-label="healthAriaLabel"
+          :title="healthAriaLabel"
+          class="h-4px w-full flex overflow-hidden bg-[var(--ds-border)]"
+        >
+          <template v-if="!healthRatio.empty">
+            <div
+              v-if="healthRatio.onlinePct > 0"
+              class="ds-bar-seg h-full bg-[var(--ds-ok-bar)]"
+              :style="{ width: `${healthRatio.onlinePct}%` }"
+            />
+            <div
+              v-if="healthRatio.untestedPct > 0"
+              class="ds-bar-seg h-full bg-[var(--ds-warn-bar)]"
+              :style="{ width: `${healthRatio.untestedPct}%` }"
+            />
+            <div
+              v-if="healthRatio.offlinePct > 0"
+              class="ds-bar-seg h-full bg-[var(--ds-err-bar)]"
+              :style="{ width: `${healthRatio.offlinePct}%` }"
+            />
+            <div
+              v-if="healthRatio.disabledPct > 0"
+              class="ds-bar-seg h-full bg-[var(--ds-muted-bar)]"
+              :style="{ width: `${healthRatio.disabledPct}%` }"
+            />
+          </template>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-8px px-14px py-8px">
+          <!-- 左侧：图形+颜色+计数 健康快捷胶囊 -->
+          <div role="group" aria-label="按连通状态筛选" class="flex flex-wrap items-center gap-6px">
+            <button
+              v-for="pill in statusPills"
+              :key="pill.label"
+              type="button"
+              :aria-pressed="isHealthPillActive(pill)"
+              class="ds-focus-ring inline-flex h-28px cursor-pointer items-center gap-6px rd-7px border px-10px text-13px transition-colors"
+              :class="
+                isHealthPillActive(pill)
+                  ? pill.tone === 'ok'
+                    ? 'border-[var(--ds-ok)] bg-[var(--ds-ok-soft)] text-[var(--ds-ok)] font-600'
+                    : pill.tone === 'warn'
+                      ? 'border-[var(--ds-warn)] bg-[var(--ds-warn-soft)] text-[var(--ds-warn)] font-600'
+                      : pill.tone === 'err'
+                        ? 'border-[var(--ds-err)] bg-[var(--ds-err-soft)] text-[var(--ds-err)] font-600'
+                        : pill.tone === 'muted'
+                          ? 'border-[var(--ds-border-strong)] bg-[var(--ds-muted-soft)] text-[var(--ds-ink-primary)] font-600'
+                          : 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-accent)] font-600'
+                  : 'border-transparent bg-transparent text-[var(--ds-ink-secondary)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]'
+              "
+              @click="handleSelectHealthPill(pill)"
+            >
+              <span v-if="pill.tone === 'ok'" class="h-7px w-7px shrink-0 rd-full bg-[var(--ds-ok-bar)]" />
+              <icon-carbon-warning-alt v-else-if="pill.tone === 'warn'" class="text-13px text-[var(--ds-warn)]" />
+              <icon-carbon-misuse-outline v-else-if="pill.tone === 'err'" class="text-13px text-[var(--ds-err)]" />
+              <icon-carbon-pause-outline
+                v-else-if="pill.tone === 'muted'"
+                class="text-13px text-[var(--ds-ink-tertiary)]"
+              />
+              <span>{{ pill.label }}</span>
+              <span class="text-12px font-mono tabular-nums opacity-85">{{ pill.count }}</span>
+            </button>
+          </div>
+
+          <!-- 右侧：已生效筛选 Chips 或 全盘引擎/完整度遥测摘要 -->
+          <div class="flex flex-wrap items-center gap-6px text-12px">
+            <template v-if="selectedSourceCategoryLabel || selectedDsTypeLabel || searchParams.categoryId">
+              <span
+                v-if="searchParams.categoryId"
+                class="inline-flex h-24px items-center gap-4px rd-6px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-8px text-[var(--ds-ink-secondary)]"
+              >
+                <span>分类：{{ selectedCategoryName }}</span>
+                <button
+                  type="button"
+                  aria-label="清除分类筛选"
+                  class="ds-focus-ring inline-flex h-18px w-18px cursor-pointer items-center justify-center rd-4px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
+                  @click="searchParams.categoryId = null"
+                >
+                  <icon-carbon-close class="text-12px" />
+                </button>
+              </span>
+
+              <span
+                v-if="selectedSourceCategoryLabel"
+                class="inline-flex h-24px items-center gap-4px rd-6px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-8px text-[var(--ds-ink-secondary)]"
+              >
+                <span>大类：{{ selectedSourceCategoryLabel }}</span>
+                <button
+                  type="button"
+                  aria-label="清除连接大类筛选"
+                  class="ds-focus-ring inline-flex h-18px w-18px cursor-pointer items-center justify-center rd-4px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
+                  @click="
+                    searchParams.sourceCategory = null;
+                    handleSearch();
+                  "
+                >
+                  <icon-carbon-close class="text-12px" />
+                </button>
+              </span>
+
+              <span
+                v-if="selectedDsTypeLabel"
+                class="inline-flex h-24px items-center gap-4px rd-6px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-8px text-[var(--ds-ink-secondary)]"
+              >
+                <span>引擎：{{ selectedDsTypeLabel }}</span>
+                <button
+                  type="button"
+                  aria-label="清除引擎类型筛选"
+                  class="ds-focus-ring inline-flex h-18px w-18px cursor-pointer items-center justify-center rd-4px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
+                  @click="
+                    searchParams.dsType = null;
+                    handleSearch();
+                  "
+                >
+                  <icon-carbon-close class="text-12px" />
+                </button>
+              </span>
+
+              <button
+                type="button"
+                class="ds-focus-ring cursor-pointer border-0 bg-transparent px-4px text-12px text-[var(--ds-accent)] hover:underline"
+                @click="handleReset"
+              >
+                重置全部
+              </button>
+            </template>
+
+            <span v-else class="text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums">
+              已接入 {{ activeTypeCount }} 类引擎 · 平均政法完整度 {{ Math.round(stats.avgGaCompleteness || 0) }}%
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 主体双栏：可折叠左侧分类目录 + 右侧资产画布 -->
+      <div class="min-h-540px flex flex-1">
+        <!-- 桌面端可折叠分类目录 -->
+        <aside
+          v-show="!sidebarCollapsed"
+          class="hidden w-232px shrink-0 border-r border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] lg:block"
+        >
+          <CategoryTreePanel
+            v-model:selected-id="searchParams.categoryId"
+            :categories="categories"
+            :total-count="stats.totalCount"
+            :loading="catLoading"
+            :load-error="catLoadError"
+            embedded
+            @refresh="refreshAll"
+          />
+        </aside>
+
+        <!-- 主内容区 -->
+        <main class="min-w-0 flex flex-1 flex-col bg-[var(--ds-canvas)] p-16px">
+          <NSpin :show="loading" class="flex-1">
+            <!-- 空态 -->
+            <div
+              v-if="!loading && rows.length === 0"
+              class="min-h-360px flex flex-col items-center justify-center gap-12px rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-24px py-40px text-center"
+            >
+              <div
+                class="h-48px w-48px flex items-center justify-center rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] text-[var(--ds-ink-tertiary)]"
+              >
+                <icon-carbon-data-base class="text-24px" />
+              </div>
+              <div class="text-15px text-[var(--ds-ink-primary)] font-600">
+                {{ hasActiveFilters ? '当前筛选条件下暂无数据源' : '尚未纳管任何数据源' }}
+              </div>
+              <div class="max-w-420px text-13px text-[var(--ds-ink-tertiary)] leading-relaxed">
+                {{
+                  hasActiveFilters
+                    ? '可调整搜索关键词、连通状态或连接大类筛选，或一键重置恢复全部列表。'
+                    : '点击右上角「新建数据源」，通过连接向导完成测试连通并自动同步元数据表结构。'
+                }}
+              </div>
+              <div class="mt-4px flex items-center gap-8px">
+                <NButton v-if="hasActiveFilters" size="small" @click="handleReset">重置筛选</NButton>
+                <NButton v-if="hasAuth('metadata:datasource:add')" type="primary" size="small" @click="handleAdd">
+                  <template #icon>
+                    <icon-carbon-add />
+                  </template>
+                  新建数据源
+                </NButton>
+              </div>
+            </div>
+
+            <!-- 卡片视图（宽松两列 / 超宽屏三列，保证名称清晰不截断） -->
+            <div v-else-if="viewMode === 'card'" class="grid grid-cols-1 gap-14px lg:grid-cols-2 2xl:grid-cols-3">
+              <article
+                v-for="row in rows"
+                :key="String(row.dsId)"
+                class="ds-card flex flex-col overflow-hidden rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)]"
+                :class="row.status === '1' ? 'ds-card-disabled' : ''"
+              >
+                <!-- 卡片主体 -->
+                <div class="flex flex-1 flex-col gap-12px p-16px">
+                  <!-- Header：图标 + 完整名称/元标签 + 右上角溢出菜单 -->
+                  <div class="flex items-start gap-12px">
+                    <DatasourceTypeIcon
+                      :type="row.dsType"
+                      :size="36"
+                      class="mt-1px shrink-0"
+                      :class="row.status === '1' ? 'opacity-60' : ''"
+                    />
+
+                    <div class="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        :title="row.dsName"
+                        class="ds-focus-ring line-clamp-2 w-full cursor-pointer border-0 bg-transparent p-0 text-left text-14.5px text-[var(--ds-ink-primary)] font-600 leading-20px transition-colors hover:text-[var(--ds-accent)]"
+                        @click="handleDetail(row)"
+                      >
+                        {{ row.dsName }}
+                      </button>
+
+                      <div
+                        class="mt-5px flex flex-wrap items-center gap-x-6px gap-y-4px text-12px text-[var(--ds-ink-tertiary)]"
+                      >
+                        <span
+                          class="ds-engine-badge inline-flex items-center rd-4px border px-5px py-1px text-11.5px font-600 font-mono leading-none"
+                        >
+                          {{ getEngineShortLabel(row.dsType) }}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span class="truncate">{{ row.categoryName || '未分类' }}</span>
+                        <template v-if="row.appName || row.ownerOrgName">
+                          <span aria-hidden="true">·</span>
+                          <span class="max-w-150px truncate" :title="row.appName || row.ownerOrgName">
+                            {{ row.appName || row.ownerOrgName }}
+                          </span>
+                        </template>
+                        <span
+                          v-if="row.status === '1'"
+                          class="rd-4px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] px-5px py-1px text-11px text-[var(--ds-ink-secondary)] font-500 leading-none"
+                        >
+                          已停用
+                        </span>
+                      </div>
+                    </div>
+
+                    <!-- 右上角 ··· 溢出菜单（收纳编辑/调度/停用/复制ID/安全删除） -->
+                    <NDropdown
+                      trigger="click"
+                      placement="bottom-end"
+                      :options="getRowOverflowOptions(row)"
+                      @select="key => handleMoreAction(String(key), row)"
+                    >
+                      <button
+                        type="button"
+                        :aria-label="`更多操作：${row.dsName}`"
+                        title="更多操作"
+                        class="ds-focus-ring h-28px w-28px flex shrink-0 cursor-pointer items-center justify-center rd-7px border-0 bg-transparent text-[var(--ds-ink-secondary)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+                      >
+                        <icon-carbon-overflow-menu-horizontal class="text-16px" />
+                      </button>
+                    </NDropdown>
+                  </div>
+
+                  <!-- Telemetry Strip（标志性双轨微标尺：图形状态 · 纳管规模 · 政法完整度5格标尺） -->
+                  <div
+                    class="flex flex-wrap items-center justify-between gap-x-10px gap-y-6px border-y border-[var(--ds-border)] py-9px"
+                  >
+                    <div class="flex items-center gap-10px">
+                      <span
+                        class="inline-flex items-center gap-6px text-12.5px font-500"
+                        :class="getStatusMeta(row).colorCls"
+                      >
+                        <span
+                          v-if="getStatusMeta(row).kind === 'online'"
+                          class="ds-live-dot h-7px w-7px shrink-0 rd-full bg-[var(--ds-ok-bar)]"
+                        />
+                        <icon-carbon-warning-alt
+                          v-else-if="getStatusMeta(row).kind === 'untested'"
+                          class="shrink-0 text-13px"
+                        />
+                        <icon-carbon-misuse-outline
+                          v-else-if="getStatusMeta(row).kind === 'offline'"
+                          class="shrink-0 text-13px"
+                        />
+                        <icon-carbon-pause-outline v-else class="shrink-0 text-13px" />
+                        <span>{{ getStatusMeta(row).label }}</span>
+                      </span>
+
+                      <span class="h-12px w-1px bg-[var(--ds-border)]" aria-hidden="true" />
+
+                      <span
+                        v-if="(row.tableCount || 0) > 0"
+                        class="text-12.5px text-[var(--ds-ink-primary)] font-600 font-mono tabular-nums"
+                      >
+                        {{ row.tableCount }} 表
+                      </span>
+                      <span v-else class="text-12px text-[var(--ds-ink-tertiary)]">待同步</span>
+                    </div>
+
+                    <NTooltip trigger="hover">
+                      <template #trigger>
+                        <div
+                          class="inline-flex items-center gap-6px"
+                          role="img"
+                          :aria-label="`政法治理完整度 ${row.gaCompletenessScore || 0}%`"
+                        >
+                          <span class="text-12px text-[var(--ds-ink-tertiary)]">治理</span>
+                          <div class="inline-flex items-center gap-2px">
+                            <span
+                              v-for="idx in 5"
+                              :key="idx"
+                              class="h-5px w-8px rd-2px"
+                              :class="
+                                idx <= getCompletenessSegments(row.gaCompletenessScore).filled
+                                  ? getCompletenessSegments(row.gaCompletenessScore).fillCls
+                                  : 'bg-[var(--ds-border)]'
+                              "
+                            />
+                          </div>
+                          <span
+                            class="text-12px font-600 font-mono tabular-nums"
+                            :class="getCompletenessSegments(row.gaCompletenessScore).textCls"
+                          >
+                            {{ (row.gaCompletenessScore || 0) > 0 ? `${row.gaCompletenessScore}%` : '待补' }}
+                          </span>
+                        </div>
+                      </template>
+                      政法治理元数据完整度：{{ row.gaCompletenessScore || 0 }}%
+                    </NTooltip>
+                  </div>
+
+                  <!-- Endpoint 连接地址条（28x28px 标准桌面复制热区） -->
+                  <div
+                    class="min-h-34px flex items-center justify-between gap-6px rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] py-3px pl-10px pr-4px"
+                  >
+                    <span
+                      class="min-w-0 flex-1 truncate text-12px text-[var(--ds-ink-tertiary)] font-mono"
+                      :title="row.connSummary || '未配置连接地址'"
+                    >
+                      {{ row.connSummary || '未配置连接地址' }}
+                    </span>
+                    <button
+                      v-if="row.connSummary"
+                      type="button"
+                      :aria-label="
+                        copiedDsId === String(row.dsId)
+                          ? `已复制 ${row.dsName} 连接地址`
+                          : `复制 ${row.dsName} 连接地址`
+                      "
+                      title="复制连接地址"
+                      class="ds-focus-ring h-28px w-28px flex shrink-0 cursor-pointer items-center justify-center rd-6px border-0 bg-transparent text-[var(--ds-ink-secondary)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+                      @click="handleCopyConn(row)"
+                    >
+                      <icon-carbon-checkmark
+                        v-if="copiedDsId === String(row.dsId)"
+                        class="text-14px text-[var(--ds-ok)]"
+                      />
+                      <icon-carbon-copy v-else class="text-14px" />
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 卡片底栏：仅保留 2 个高频安全操作（测试连通 + 进入工作台） -->
+                <footer
+                  class="flex items-center justify-between gap-8px border-t border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] px-14px py-9px"
+                >
+                  <div class="flex items-center gap-8px">
+                    <NButton
+                      v-if="hasAuth('metadata:datasource:test')"
+                      size="small"
+                      quaternary
+                      :loading="testingIds.has(String(row.dsId))"
+                      @click="handleQuickTest(row)"
+                    >
+                      <template #icon>
+                        <icon-carbon-plug />
+                      </template>
+                      测试连通
+                    </NButton>
+                    <span
+                      class="hidden text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums sm:inline"
+                      :title="`最近更新：${row.updateTime || row.createTime || '-'}`"
+                    >
+                      {{ formatShortTime(row.updateTime || row.createTime) }}
+                    </span>
+                  </div>
+
+                  <NButton
+                    v-if="hasAuth('metadata:catalog:list')"
+                    size="small"
+                    secondary
+                    :type="row.status === '1' ? 'default' : 'primary'"
+                    @click="handleOpenExplorer(row)"
+                  >
+                    {{ row.status === '1' ? '查看目录' : '进入工作台' }}
+                    <template #icon>
+                      <icon-carbon-arrow-right />
+                    </template>
+                  </NButton>
+                </footer>
+              </article>
+
+              <!-- 幽灵新增引导卡（仅列表较少且未筛选时显示，语义 button 支持键盘访问） -->
+              <button
+                v-if="showGhostAddCard"
+                type="button"
+                class="ds-focus-ring min-h-210px flex cursor-pointer flex-col items-center justify-center gap-10px rd-12px border border-[var(--ds-border-strong)] border-dashed bg-[var(--ds-surface)] p-24px text-center transition-colors hover:border-[var(--ds-accent)] hover:bg-[var(--ds-accent-soft)]"
+                @click="handleAdd"
+              >
+                <span
+                  class="h-40px w-40px flex items-center justify-center rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] text-[var(--ds-accent)]"
+                >
+                  <icon-carbon-add class="text-20px" />
+                </span>
+                <span class="text-14px text-[var(--ds-ink-primary)] font-600">接入新的数据源</span>
+                <span class="text-12.5px text-[var(--ds-ink-tertiary)]">
+                  支持关系型数据库、分析型数仓、国产信创库与对象存储
+                </span>
+                <div class="mt-2px flex items-center gap-8px">
+                  <DatasourceTypeIcon v-for="eng in previewEngineTypes" :key="eng" :type="eng" :size="20" />
+                </div>
+              </button>
+            </div>
+
+            <!-- 专业表格视图 -->
+            <div v-else class="overflow-hidden rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)]">
+              <NDataTable
+                :columns="tableColumns"
+                :data="rows"
+                :row-key="row => String(row.dsId)"
+                :bordered="false"
+                :scroll-x="1080"
+                size="small"
+                striped
+              />
+            </div>
+          </NSpin>
+
+          <!-- 精简分页栏 -->
+          <div v-if="total > 0" class="mt-14px flex items-center justify-between gap-12px">
+            <span class="text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums">共 {{ total }} 个数据源</span>
+            <NPagination
+              v-model:page="searchParams.pageNum"
+              v-model:page-size="searchParams.pageSize"
+              :item-count="total"
+              :page-sizes="[12, 24, 48]"
+              show-size-picker
+              size="small"
+              @update:page="loadList"
+              @update:page-size="handleSearch"
+            />
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- 紧凑视口左侧分类抽屉（<1024px） -->
+    <NDrawer v-model:show="mobileSidebarVisible" :width="280" placement="left">
+      <NDrawerContent title="数据源分类目录" closable body-content-style="padding: 0;">
+        <div class="ds-theme-scope h-full">
+          <CategoryTreePanel
+            v-model:selected-id="searchParams.categoryId"
+            :categories="categories"
+            :total-count="stats.totalCount"
+            :loading="catLoading"
+            :load-error="catLoadError"
+            embedded
+            @refresh="refreshAll"
+            @selected="mobileSidebarVisible = false"
+          />
+        </div>
+      </NDrawerContent>
+    </NDrawer>
+
+    <DatasourceWizardDrawer
+      v-model:visible="wizardVisible"
+      :operate-type="wizardType"
+      :ds-id="editingDsId"
+      :initial-category-id="searchParams.categoryId"
+      :type-metas="typeMetas"
+      :categories="categories"
+      @submitted="refreshAll"
+    />
+
+    <DatasourceDetailDrawer
+      v-model:visible="detailVisible"
+      :ds-id="detailDsId"
+      :type-metas="typeMetas"
+      @tested="refreshAll"
+      @open-explorer="handleOpenExplorer"
+    />
+
+    <SyncScheduleDrawer
+      v-model:show="syncDrawerVisible"
+      :ds-id="syncDrawerDs?.dsId ?? null"
+      :ds-name="syncDrawerDs?.dsName || ''"
+      :ds-disabled="syncDrawerDs?.status === '1'"
+      @synced="refreshAll"
+    />
+
+    <!-- 删除前全域引用影响披露与强删二次确认弹窗 -->
+    <NModal v-model:show="deleteModalVisible" preset="card" title="删除数据源风险预检" class="w-620px">
+      <NSpin :show="deleteRefLoading" class="ds-theme-scope">
+        <template v-if="deleteTargetDs && deleteRefSummary">
+          <NAlert
+            :type="deleteRefSummary.blocked ? 'error' : 'info'"
+            :title="
+              deleteRefSummary.blocked
+                ? `检测到「${deleteTargetDs.dsName}」存在 ${deleteRefSummary.totalReferences} 项活跃引用`
+                : `「${deleteTargetDs.dsName}」当前无活跃下游引用`
+            "
+            class="mb-14px"
+          >
+            <div class="text-12.5px leading-relaxed">{{ deleteRefSummary.warningMessage }}</div>
+          </NAlert>
+
+          <div v-if="deleteRefSummary.blocked" class="mb-14px grid grid-cols-5 gap-8px text-center">
+            <div class="rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] p-10px">
+              <div class="text-18px text-[var(--ds-ink-primary)] font-700 font-mono tabular-nums">
+                {{ deleteRefSummary.tableCount }}
+              </div>
+              <div class="mt-2px text-12px text-[var(--ds-ink-tertiary)]">元数据表</div>
+            </div>
+            <div class="rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] p-10px">
+              <div class="text-18px text-[var(--ds-ink-primary)] font-700 font-mono tabular-nums">
+                {{ deleteRefSummary.lineageEdgeCount }}
+              </div>
+              <div class="mt-2px text-12px text-[var(--ds-ink-tertiary)]">数据血缘边</div>
+            </div>
+            <div class="rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] p-10px">
+              <div class="text-18px text-[var(--ds-ink-primary)] font-700 font-mono tabular-nums">
+                {{ deleteRefSummary.procTaskCount }}
+              </div>
+              <div class="mt-2px text-12px text-[var(--ds-ink-tertiary)]">处理任务</div>
+            </div>
+            <div class="rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] p-10px">
+              <div class="text-18px text-[var(--ds-ink-primary)] font-700 font-mono tabular-nums">
+                {{ deleteRefSummary.intJobCount }}
+              </div>
+              <div class="mt-2px text-12px text-[var(--ds-ink-tertiary)]">接入作业</div>
+            </div>
+            <div class="rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] p-10px">
+              <div class="text-18px text-[var(--ds-ink-primary)] font-700 font-mono tabular-nums">
+                {{ deleteRefSummary.scheduleCount }}
+              </div>
+              <div class="mt-2px text-12px text-[var(--ds-ink-tertiary)]">定时调度</div>
+            </div>
+          </div>
+
+          <div
+            v-if="deleteRefSummary.items.length"
+            class="mb-14px space-y-6px rd-8px border border-[var(--ds-border)] p-12px text-12.5px"
+          >
+            <div
+              v-for="item in deleteRefSummary.items"
+              :key="item.category + item.label"
+              class="flex items-start justify-between gap-10px"
+            >
+              <span class="shrink-0 text-[var(--ds-ink-primary)] font-500">{{ item.label }}（{{ item.count }}）</span>
+              <span class="truncate text-right text-[var(--ds-ink-tertiary)]">
+                {{ item.samples.length ? item.samples.join('、') : '-' }}
+              </span>
+            </div>
+          </div>
+
+          <div v-if="deleteRefSummary.blocked" class="mb-6px">
+            <div class="mb-6px text-12.5px text-[var(--ds-ink-secondary)]">
+              如确需强制删除，请输入完整数据源名称
+              <strong class="mx-4px text-[var(--ds-err)] font-mono">{{ deleteTargetDs.dsName }}</strong>
+              完成二次确认（删除后可前往回收站还原）：
+            </div>
+            <NInput
+              v-model:value="deleteConfirmNameInput"
+              size="small"
+              :placeholder="`请输入：${deleteTargetDs.dsName}`"
+              clearable
+            />
+          </div>
+        </template>
+      </NSpin>
+
+      <template #footer>
+        <div class="flex items-center justify-between gap-8px">
+          <NButton
+            v-if="deleteRefSummary?.blocked && deleteTargetDs?.status !== '1'"
+            size="small"
+            type="warning"
+            secondary
+            @click="handleSwitchDeleteToDisable"
+          >
+            推荐：改为停用数据源（可逆）
+          </NButton>
+          <span v-else />
+          <NSpace>
+            <NButton size="small" @click="deleteModalVisible = false">取消</NButton>
+            <NButton
+              size="small"
+              type="error"
+              :loading="deleteSubmitting"
+              :disabled="!canConfirmForceDelete || deleteRefLoading"
+              @click="handleConfirmDeleteSubmit"
+            >
+              {{ deleteRefSummary?.blocked ? '确认强制删除并级联下线' : '确认删除（移入回收站）' }}
+            </NButton>
+          </NSpace>
+        </div>
+      </template>
+    </NModal>
+
+    <!-- 数据源回收站与孤儿元数据巡检抽屉 -->
+    <NDrawer v-model:show="recycleDrawerVisible" :width="860" placement="right">
+      <NDrawerContent title="数据源回收站与孤儿元数据巡检" closable>
+        <NTabs v-model:value="recycleDrawerTab" type="line" animated class="ds-theme-scope">
+          <NTabPane name="recycle" :tab="`已删除数据源回收站 (${recycleBinList.length})`">
+            <NAlert type="info" :bordered="false" class="mb-12px text-12.5px">
+              软删除的数据源保留原 ID 与历史元数据映射；点击「一键还原」即可恢复原 ID
+              及其下线元数据表与血缘边，避免同名重建造成资产重复与血缘断链。
+            </NAlert>
+            <NSpin :show="recycleLoading">
+              <NEmpty v-if="!recycleBinList.length" description="回收站当前为空" class="py-40px" />
+              <div v-else class="space-y-10px">
+                <div
+                  v-for="item in recycleBinList"
+                  :key="item.dsId"
+                  class="flex items-center justify-between gap-12px rd-10px border border-[var(--ds-border)] p-12px"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-8px">
+                      <span class="truncate text-13.5px text-[var(--ds-ink-primary)] font-600">{{ item.dsName }}</span>
+                      <NTag size="tiny" :bordered="false">{{ item.dsTypeLabel || item.dsType }}</NTag>
+                      <NTag size="tiny" type="warning" :bordered="false">留存 {{ item.tableCount || 0 }} 表</NTag>
+                    </div>
+                    <div class="mt-4px truncate text-12px text-[var(--ds-ink-tertiary)] font-mono">
+                      ID: {{ item.dsId }} · {{ item.connSummary || '-' }}
+                    </div>
+                  </div>
+                  <NPopconfirm @positive-click="handleRestoreDatasource(item)">
+                    <template #trigger>
+                      <NButton
+                        v-if="hasAuth('metadata:datasource:edit') || hasAuth('metadata:datasource:remove')"
+                        size="small"
+                        type="primary"
+                        secondary
+                        :loading="restoringDsId === item.dsId"
+                      >
+                        一键还原
+                      </NButton>
+                    </template>
+                    确认从回收站还原数据源「{{ item.dsName }}」并恢复其关联的元数据表与血缘？
+                  </NPopconfirm>
+                </div>
+              </div>
+            </NSpin>
+          </NTabPane>
+
+          <NTabPane name="orphan" :tab="`孤儿元数据巡检 (${orphanAuditList.length})`">
+            <div class="mb-12px flex items-center justify-between gap-8px">
+              <span class="text-12.5px text-[var(--ds-ink-secondary)]">
+                巡检范围：所属数据源已删除但仍留存在元数据目录中的历史表资产（只读巡检，便于审计与定向处置）。
+              </span>
+              <NButton size="small" secondary :loading="orphanLoading" @click="loadOrphanAudit">重新巡检</NButton>
+            </div>
+            <NSpin :show="orphanLoading">
+              <NEmpty v-if="!orphanAuditList.length" description="当前全库无孤儿元数据表" class="py-40px" />
+              <div v-else class="space-y-10px">
+                <div
+                  v-for="item in orphanAuditList"
+                  :key="item.dsId"
+                  class="rd-10px border border-[var(--ds-border)] p-12px"
+                >
+                  <div class="flex items-center justify-between gap-8px">
+                    <div class="flex flex-wrap items-center gap-8px">
+                      <span class="text-13.5px text-[var(--ds-ink-primary)] font-600">{{ item.dsName }}</span>
+                      <NTag size="tiny" type="error" :bordered="false">源已删除</NTag>
+                      <NTag v-if="item.activeTableCount > 0" size="tiny" type="warning" :bordered="false">
+                        ACTIVE 孤儿 {{ item.activeTableCount }} 张
+                      </NTag>
+                      <NTag v-if="item.offlineTableCount > 0" size="tiny" :bordered="false">
+                        已下线 {{ item.offlineTableCount }} 张
+                      </NTag>
+                    </div>
+                    <NButton
+                      v-if="item.inRecycleBin"
+                      size="small"
+                      quaternary
+                      type="primary"
+                      @click="recycleDrawerTab = 'recycle'"
+                    >
+                      前往回收站查看
+                    </NButton>
+                  </div>
+                  <div class="mt-4px text-12px text-[var(--ds-ink-tertiary)] font-mono">
+                    死源 ID: {{ item.dsId }} · 示例表：{{ item.sampleTables.join('、') || '-' }}
+                  </div>
+                </div>
+              </div>
+            </NSpin>
+          </NTabPane>
+        </NTabs>
+      </NDrawerContent>
+    </NDrawer>
+  </div>
+</template>
+
+<style scoped>
+/* Apple Design 语义色彩 Token（浅色/深色均通过 WCAG 2.1 AA 对比度校验，兼容 Teleport 浮层） */
+:global(.ds-theme-scope) {
+  --ds-canvas: #f5f6f8;
+  --ds-surface: #ffffff;
+  --ds-surface-subtle: #f8f9fb;
+  --ds-surface-hover: #f3f5f8;
+  --ds-border: #e5e7eb;
+  --ds-border-strong: #d1d5db;
+  --ds-ink-primary: #111827;
+  --ds-ink-secondary: #4b5563;
+  --ds-ink-tertiary: #596373;
+  --ds-accent: #1d4ed8;
+  --ds-accent-soft: #eff4ff;
+  --ds-ok: #047857;
+  --ds-ok-soft: #ecfdf5;
+  --ds-ok-bar: #059669;
+  --ds-warn: #b45309;
+  --ds-warn-soft: #fffbeb;
+  --ds-warn-bar: #d97706;
+  --ds-err: #be123c;
+  --ds-err-soft: #fff1f2;
+  --ds-err-bar: #e11d48;
+  --ds-muted-soft: #eef1f5;
+  --ds-muted-bar: #9ca3af;
+}
+
+:global(.dark .ds-theme-scope) {
+  --ds-canvas: #111318;
+  --ds-surface: #181b22;
+  --ds-surface-subtle: #14171e;
+  --ds-surface-hover: #1f242e;
+  --ds-border: rgb(255 255 255 / 9%);
+  --ds-border-strong: rgb(255 255 255 / 16%);
+  --ds-ink-primary: #f1f5f9;
+  --ds-ink-secondary: #a1adbf;
+  --ds-ink-tertiary: #8b97ab;
+  --ds-accent: #60a5fa;
+  --ds-accent-soft: rgb(59 130 246 / 16%);
+  --ds-ok: #34d399;
+  --ds-ok-soft: rgb(16 185 129 / 14%);
+  --ds-ok-bar: #10b981;
+  --ds-warn: #fbbf24;
+  --ds-warn-soft: rgb(245 158 11 / 14%);
+  --ds-warn-bar: #f59e0b;
+  --ds-err: #fb7185;
+  --ds-err-soft: rgb(244 63 94 / 15%);
+  --ds-err-bar: #f43f5e;
+  --ds-muted-soft: rgb(255 255 255 / 8%);
+  --ds-muted-bar: #4b5563;
+}
+
+.ds-engine-badge {
+  background: var(--ds-surface-subtle);
+  border-color: var(--ds-border);
+  color: var(--ds-ink-secondary);
+}
+
+.ds-card {
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.ds-card:hover {
+  border-color: var(--ds-border-strong);
+  box-shadow: 0 4px 16px -6px rgb(15 23 42 / 10%);
+}
+
+:global(.dark) .ds-card:hover {
+  box-shadow: 0 6px 20px -6px rgb(0 0 0 / 45%);
+}
+
+.ds-card-disabled {
+  background: var(--ds-surface-subtle);
+}
+
+.ds-bar-seg {
+  transition: width 0.2s ease;
+}
+
+.ds-focus-ring:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
+}
+
+@keyframes pulseLive {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.ds-live-dot {
+  animation: pulseLive 2.2s infinite ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-card,
+  .ds-bar-seg {
+    transition: none !important;
+  }
+
+  .ds-live-dot {
+    animation: none !important;
+  }
+}
+</style>

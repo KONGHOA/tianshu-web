@@ -80,6 +80,44 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
+    name: 'governance',
+    path: '/governance',
+    component: 'layout.base',
+    meta: {
+      title: 'governance',
+      i18nKey: 'route.governance'
+    },
+    children: [
+      {
+        name: 'governance_classification',
+        path: '/governance/classification',
+        component: 'view.governance_classification',
+        meta: {
+          title: 'governance_classification',
+          i18nKey: 'route.governance_classification'
+        }
+      },
+      {
+        name: 'governance_lineage',
+        path: '/governance/lineage',
+        component: 'view.governance_lineage',
+        meta: {
+          title: 'governance_lineage',
+          i18nKey: 'route.governance_lineage'
+        }
+      },
+      {
+        name: 'governance_standard',
+        path: '/governance/standard',
+        component: 'view.governance_standard',
+        meta: {
+          title: 'governance_standard',
+          i18nKey: 'route.governance_standard'
+        }
+      }
+    ]
+  },
+  {
     name: 'home',
     path: '/home',
     component: 'layout.base$view.home',
@@ -104,6 +142,62 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'integration',
+    path: '/integration',
+    component: 'layout.base',
+    meta: {
+      title: 'integration',
+      i18nKey: 'route.integration'
+    },
+    children: [
+      {
+        name: 'integration_canvas',
+        path: '/integration/canvas',
+        component: 'view.integration_canvas',
+        meta: {
+          title: 'integration_canvas',
+          i18nKey: 'route.integration_canvas'
+        }
+      },
+      {
+        name: 'integration_jobs',
+        path: '/integration/jobs',
+        component: 'view.integration_jobs',
+        meta: {
+          title: 'integration_jobs',
+          i18nKey: 'route.integration_jobs'
+        }
+      },
+      {
+        name: 'integration_ops',
+        path: '/integration/ops',
+        component: 'view.integration_ops',
+        meta: {
+          title: 'integration_ops',
+          i18nKey: 'route.integration_ops'
+        }
+      },
+      {
+        name: 'integration_overview',
+        path: '/integration/overview',
+        component: 'view.integration_overview',
+        meta: {
+          title: 'integration_overview',
+          i18nKey: 'route.integration_overview'
+        }
+      },
+      {
+        name: 'integration_reconcile',
+        path: '/integration/reconcile',
+        component: 'view.integration_reconcile',
+        meta: {
+          title: 'integration_reconcile',
+          i18nKey: 'route.integration_reconcile'
+        }
+      }
+    ]
+  },
+  {
     name: 'login',
     path: '/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?',
     component: 'layout.blank$view.login',
@@ -114,6 +208,44 @@ export const generatedRoutes: GeneratedRoute[] = [
       constant: true,
       hideInMenu: true
     }
+  },
+  {
+    name: 'metadata',
+    path: '/metadata',
+    component: 'layout.base',
+    meta: {
+      title: 'metadata',
+      i18nKey: 'route.metadata'
+    },
+    children: [
+      {
+        name: 'metadata_application',
+        path: '/metadata/application',
+        component: 'view.metadata_application',
+        meta: {
+          title: 'metadata_application',
+          i18nKey: 'route.metadata_application'
+        }
+      },
+      {
+        name: 'metadata_datasource',
+        path: '/metadata/datasource',
+        component: 'view.metadata_datasource',
+        meta: {
+          title: 'metadata_datasource',
+          i18nKey: 'route.metadata_datasource'
+        }
+      },
+      {
+        name: 'metadata_explorer',
+        path: '/metadata/explorer',
+        component: 'view.metadata_explorer',
+        meta: {
+          title: 'metadata_explorer',
+          i18nKey: 'route.metadata_explorer'
+        }
+      }
+    ]
   },
   {
     name: 'monitor',
@@ -163,6 +295,53 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
+    name: 'processing',
+    path: '/processing',
+    component: 'layout.base',
+    meta: {
+      title: 'processing',
+      i18nKey: 'route.processing'
+    },
+    children: [
+      {
+        name: 'processing_ops',
+        path: '/processing/ops',
+        component: 'view.processing_ops',
+        meta: {
+          title: 'processing_ops',
+          i18nKey: 'route.processing_ops'
+        }
+      },
+      {
+        name: 'processing_reconcile',
+        path: '/processing/reconcile',
+        component: 'view.processing_reconcile',
+        meta: {
+          title: 'processing_reconcile',
+          i18nKey: 'route.processing_reconcile'
+        }
+      },
+      {
+        name: 'processing_tasks',
+        path: '/processing/tasks',
+        component: 'view.processing_tasks',
+        meta: {
+          title: 'processing_tasks',
+          i18nKey: 'route.processing_tasks'
+        }
+      },
+      {
+        name: 'processing_wizard',
+        path: '/processing/wizard',
+        component: 'view.processing_wizard',
+        meta: {
+          title: 'processing_wizard',
+          i18nKey: 'route.processing_wizard'
+        }
+      }
+    ]
+  },
+  {
     name: 'social-callback',
     path: '/social-callback',
     component: 'layout.blank$view.social-callback',
@@ -172,6 +351,62 @@ export const generatedRoutes: GeneratedRoute[] = [
       constant: true,
       hideInMenu: true
     }
+  },
+  {
+    name: 'standard',
+    path: '/standard',
+    component: 'layout.base',
+    meta: {
+      title: 'standard',
+      i18nKey: 'route.standard'
+    },
+    children: [
+      {
+        name: 'standard_approval',
+        path: '/standard/approval',
+        component: 'view.standard_approval',
+        meta: {
+          title: 'standard_approval',
+          i18nKey: 'route.standard_approval'
+        }
+      },
+      {
+        name: 'standard_assets',
+        path: '/standard/assets',
+        component: 'view.standard_assets',
+        meta: {
+          title: 'standard_assets',
+          i18nKey: 'route.standard_assets'
+        }
+      },
+      {
+        name: 'standard_compliance',
+        path: '/standard/compliance',
+        component: 'view.standard_compliance',
+        meta: {
+          title: 'standard_compliance',
+          i18nKey: 'route.standard_compliance'
+        }
+      },
+      {
+        name: 'standard_modeling',
+        path: '/standard/modeling',
+        component: 'view.standard_modeling',
+        meta: {
+          title: 'standard_modeling',
+          i18nKey: 'route.standard_modeling'
+        }
+      },
+      {
+        name: 'standard_overview',
+        path: '/standard/overview',
+        component: 'view.standard_overview',
+        meta: {
+          title: 'standard_overview',
+          i18nKey: 'route.standard_overview'
+        }
+      }
+    ]
   },
   {
     name: 'system',

@@ -261,19 +261,26 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   }
 
   /** Init auth route */
-  async function initAuthRoute() {
+  async function initAuthRoute(): Promise<boolean> {
     // check if user info is initialized
     if (!authStore.userInfo.user?.userId) {
-      await authStore.initUserInfo();
+      const pass = await authStore.initUserInfo();
+      if (!pass) {
+        return false;
+      }
     }
 
     if (authRouteMode.value === 'static') {
       initStaticAuthRoute();
     } else {
-      await initDynamicAuthRoute();
+      const ok = await initDynamicAuthRoute();
+      if (!ok) {
+        return false;
+      }
     }
 
     tabStore.initHomeTab();
+    return true;
   }
 
   /** Init static auth route */
@@ -294,7 +301,7 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   }
 
   /** Init dynamic auth route */
-  async function initDynamicAuthRoute() {
+  async function initDynamicAuthRoute(): Promise<boolean> {
     const { data, error } = await fetchGetRoutes();
 
     if (!error) {
@@ -305,10 +312,12 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
       handleUpdateRootRouteRedirect(routeHome.value);
 
       setIsInitAuthRoute(true);
-    } else {
-      // if fetch user routes failed, reset store
-      authStore.resetStore();
+      return true;
     }
+
+    // if fetch user routes failed, reset store
+    await authStore.resetStore();
+    return false;
   }
 
   /** handle constant and auth routes */

@@ -28,15 +28,40 @@ declare module "@elegant-router/types" {
     "demo": "/demo";
     "demo_demo": "/demo/demo";
     "demo_tree": "/demo/tree";
+    "governance": "/governance";
+    "governance_classification": "/governance/classification";
+    "governance_lineage": "/governance/lineage";
+    "governance_standard": "/governance/standard";
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
+    "integration": "/integration";
+    "integration_canvas": "/integration/canvas";
+    "integration_jobs": "/integration/jobs";
+    "integration_ops": "/integration/ops";
+    "integration_overview": "/integration/overview";
+    "integration_reconcile": "/integration/reconcile";
     "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?";
+    "metadata": "/metadata";
+    "metadata_application": "/metadata/application";
+    "metadata_datasource": "/metadata/datasource";
+    "metadata_explorer": "/metadata/explorer";
     "monitor": "/monitor";
     "monitor_cache": "/monitor/cache";
     "monitor_logininfor": "/monitor/logininfor";
     "monitor_online": "/monitor/online";
     "monitor_operlog": "/monitor/operlog";
+    "processing": "/processing";
+    "processing_ops": "/processing/ops";
+    "processing_reconcile": "/processing/reconcile";
+    "processing_tasks": "/processing/tasks";
+    "processing_wizard": "/processing/wizard";
     "social-callback": "/social-callback";
+    "standard": "/standard";
+    "standard_approval": "/standard/approval";
+    "standard_assets": "/standard/assets";
+    "standard_compliance": "/standard/compliance";
+    "standard_modeling": "/standard/modeling";
+    "standard_overview": "/standard/overview";
     "system": "/system";
     "system_client": "/system/client";
     "system_config": "/system/config";
@@ -107,11 +132,16 @@ declare module "@elegant-router/types" {
     | "500"
     | "about"
     | "demo"
+    | "governance"
     | "home"
     | "iframe-page"
+    | "integration"
     | "login"
+    | "metadata"
     | "monitor"
+    | "processing"
     | "social-callback"
+    | "standard"
     | "system"
     | "tool"
     | "user-center"
@@ -143,11 +173,31 @@ declare module "@elegant-router/types" {
     | "about"
     | "demo_demo"
     | "demo_tree"
+    | "governance_classification"
+    | "governance_lineage"
+    | "governance_standard"
     | "home"
+    | "integration_canvas"
+    | "integration_jobs"
+    | "integration_ops"
+    | "integration_overview"
+    | "integration_reconcile"
+    | "metadata_application"
+    | "metadata_datasource"
+    | "metadata_explorer"
     | "monitor_cache"
     | "monitor_logininfor"
     | "monitor_online"
     | "monitor_operlog"
+    | "processing_ops"
+    | "processing_reconcile"
+    | "processing_tasks"
+    | "processing_wizard"
+    | "standard_approval"
+    | "standard_assets"
+    | "standard_compliance"
+    | "standard_modeling"
+    | "standard_overview"
     | "system_client"
     | "system_config"
     | "system_dept"
