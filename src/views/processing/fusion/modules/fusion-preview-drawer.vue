@@ -66,7 +66,7 @@ watch(
         <NSpin :show="loadingDryRun">
           <NEmpty
             v-if="!dryRunResult && !loadingDryRun"
-            description="点击「融合试跑」或分支列头「▶ 试跑」查看真实抽样数据"
+            description="点击顶部工具栏「试跑」或分支列头「试跑」查看真实抽样数据"
           />
           <template v-else-if="dryRunResult">
             <NAlert :type="dryRunResult.success ? 'success' : 'error'" :bordered="false" class="mb-3 text-xs">

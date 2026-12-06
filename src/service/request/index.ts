@@ -148,6 +148,20 @@ export const request = createFlatRequest(
         return null;
       }
 
+      // 业务码 403（Sa-Token 权限拒绝，HTTP 200 + code=403）：直接在响应失败钩子显式弹出可关闭提示
+      if (responseCode === '403') {
+        const msg =
+          typeof response.data?.msg === 'string' && response.data.msg.trim()
+            ? response.data.msg.trim()
+            : '没有访问权限，请联系管理员授权';
+        showErrorMsg(request.state, msg, {
+          duration: 6000,
+          closable: true,
+          keepAliveOnHover: true
+        });
+        return null;
+      }
+
       // when the backend response code is in `expiredTokenCodes`, it means the token is expired, and refresh token
       // the api `refreshToken` can not return error code in `expiredTokenCodes`, otherwise it will be a dead loop, should return `logoutCodes` or `modalLogoutCodes`
       const expiredTokenCodes = import.meta.env.VITE_SERVICE_EXPIRED_TOKEN_CODES?.split(',') || [];
@@ -176,13 +190,29 @@ export const request = createFlatRequest(
         return;
       }
 
-      let message = error.message;
-      let backendErrorCode = '';
+      const responseData = error.response?.data as { code?: number | string; msg?: string } | undefined;
+      const backendErrorCode = String(responseData?.code ?? '');
+      const backendMessage = typeof responseData?.msg === 'string' ? responseData.msg.trim() : '';
 
-      // get backend error message and code
+      let message = backendMessage || error.message;
+
+      // 兼容网关或服务端直接返回真实 HTTP 403 的场景
+      if (error.response?.status === 403) {
+        showErrorMsg(request.state, backendMessage || '没有访问权限，请联系管理员授权', {
+          duration: 6000,
+          closable: true,
+          keepAliveOnHover: true
+        });
+        return;
+      }
+
+      // 业务码 403 已在 onBackendFail 显式提示，避免重复弹窗
+      if (error.code === BACKEND_ERROR_CODE && backendErrorCode === '403') {
+        return;
+      }
+
       if (error.code === BACKEND_ERROR_CODE) {
-        message = error.response?.data?.msg || message;
-        backendErrorCode = String(error.response?.data?.code || '');
+        message = backendMessage || message;
       }
 
       const logoutCodes = import.meta.env.VITE_SERVICE_LOGOUT_CODES?.split(',') || [];

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useAuth } from '@/hooks/business/auth';
 import {
   fetchAutoMapFusionBranch,
   fetchCheckFusionCompliance,
@@ -24,6 +25,13 @@ defineOptions({ name: 'ProcessingFusionDesignerPage' });
 
 const route = useRoute();
 const router = useRouter();
+const { hasAuth } = useAuth();
+const canAdd = computed(() => hasAuth('processing:task:add'));
+const canEdit = computed(() => hasAuth('processing:task:edit'));
+const canSave = computed(() => hasAuth(['processing:task:add', 'processing:task:edit']));
+const canDryRun = computed(() => hasAuth(['processing:task:edit', 'processing:task:run']));
+const canPublish = computed(() => hasAuth('processing:task:publish'));
+const canRun = computed(() => hasAuth('processing:task:run'));
 
 const loading = ref(false);
 const saving = ref(false);
@@ -353,6 +361,21 @@ const warnRowCount = computed(() => {
       return cell && (cell.validationStatus === 'WARN' || cell.validationStatus === 'ERROR');
     })
   ).length;
+});
+
+const warnCellCount = computed(() => {
+  if (!branches.value.length) return 0;
+  let count = 0;
+  for (const col of activeBizColumns.value) {
+    for (const br of branches.value) {
+      if (br.enabled === '0') continue;
+      const cell = getCell(col, br);
+      if (cell && (cell.validationStatus === 'WARN' || cell.validationStatus === 'ERROR')) {
+        count += 1;
+      }
+    }
+  }
+  return count;
 });
 
 const visibleBizColumns = computed(() => {
@@ -848,6 +871,10 @@ async function handleDryRun(br?: Api.Processing.ProcFusionBranch) {
 }
 
 async function openDdlOrPublish(tab: 'ddl' | 'publish') {
+  if (!canPublish.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权');
+    return;
+  }
   if (!activeBizColumns.value.length) {
     window.$message?.warning('请先在左侧添加至少 1 个已审批标准字段');
     return;
@@ -884,6 +911,10 @@ async function handlePublished() {
 }
 
 async function handleRunTaskNow() {
+  if (!canRun.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权');
+    return;
+  }
   if (!task.value.taskId) {
     window.$message?.warning('请先保存、建表并发布后再执行');
     return;
@@ -973,7 +1004,7 @@ onMounted(async () => {
           </div>
         </NPopover>
 
-        <NTooltip trigger="hover">
+        <NTooltip v-if="canAdd" trigger="hover">
           <template #trigger>
             <NButton size="small" quaternary aria-label="新建多表融合任务" @click="resetNewFusionTask">
               <template #icon>
@@ -1054,7 +1085,7 @@ onMounted(async () => {
 
         <div class="mx-1 h-4 w-px bg-slate-200 dark:bg-neutral-700" />
 
-        <NTooltip trigger="hover">
+        <NTooltip v-if="canDryRun" trigger="hover">
           <template #trigger>
             <NButton size="small" quaternary :loading="loadingDryRun" @click="handleDryRun()">
               <template #icon>
@@ -1065,7 +1096,7 @@ onMounted(async () => {
           </template>
           全量多表融合真库试跑（50 行抽样与分支守恒）
         </NTooltip>
-        <NTooltip trigger="hover">
+        <NTooltip v-if="canEdit" trigger="hover">
           <template #trigger>
             <NButton size="small" quaternary :loading="loadingSql" @click="handleCompileSqlPreview">
               <template #icon>
@@ -1076,7 +1107,7 @@ onMounted(async () => {
           </template>
           预览自动编译的 Apache Doris 3.x 分层 CTE 治理 SQL
         </NTooltip>
-        <NTooltip trigger="hover">
+        <NTooltip v-if="canPublish" trigger="hover">
           <template #trigger>
             <NButton size="small" quaternary @click="openDdlOrPublish('ddl')">
               <template #icon>
@@ -1087,10 +1118,12 @@ onMounted(async () => {
           </template>
           一键建表或演进目标 Doris 标准表 DDL
         </NTooltip>
-        <NButton size="small" secondary :loading="saving" @click="saveDraftInternal(false)">保存</NButton>
-        <NButton size="small" type="primary" @click="openDdlOrPublish('publish')">发布上线</NButton>
+        <NButton v-if="canSave" size="small" secondary :loading="saving" @click="saveDraftInternal(false)">
+          保存
+        </NButton>
+        <NButton v-if="canPublish" size="small" type="primary" @click="openDdlOrPublish('publish')">发布上线</NButton>
         <NButton
-          v-if="task.currentVersion && task.currentVersion > 0"
+          v-if="canRun && task.currentVersion && task.currentVersion > 0"
           size="small"
           secondary
           type="success"
@@ -1147,7 +1180,14 @@ onMounted(async () => {
           <NRadioGroup v-model:value="filterMode" size="small">
             <NRadioButton value="ALL">全部 {{ activeBizColumns.length }}</NRadioButton>
             <NRadioButton value="UNMAPPED">未映射 {{ unmappedRowCount }}</NRadioButton>
-            <NRadioButton value="WARN">告警 {{ warnRowCount }}</NRadioButton>
+            <NRadioButton value="WARN">
+              <NTooltip trigger="hover">
+                <template #trigger>
+                  <span>告警 {{ warnCellCount }}</span>
+                </template>
+                共 {{ warnCellCount }} 处分支级告警（涉及 {{ warnRowCount }} 个目标列），点击仅展示含告警的目标行
+              </NTooltip>
+            </NRadioButton>
           </NRadioGroup>
         </div>
       </div>
@@ -1418,7 +1458,7 @@ onMounted(async () => {
                   <!-- 第 4 层：快捷操作（智能映射 / 单路试跑）+ 等宽覆盖率 -->
                   <div class="mt-1.5 flex items-center justify-between gap-2">
                     <div class="flex items-center gap-1">
-                      <NTooltip trigger="hover">
+                      <NTooltip v-if="canEdit" trigger="hover">
                         <template #trigger>
                           <NButton
                             size="tiny"
@@ -1434,7 +1474,7 @@ onMounted(async () => {
                         </template>
                         基于 DE 与语义一键智能映射本分支全列
                       </NTooltip>
-                      <NTooltip trigger="hover">
+                      <NTooltip v-if="canDryRun" trigger="hover">
                         <template #trigger>
                           <NButton
                             size="tiny"

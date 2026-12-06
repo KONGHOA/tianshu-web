@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useAuth } from '@/hooks/business/auth';
 import { fetchPublishFusionTask, fetchRunFusionTaskNow } from '@/service/api/processing';
 import ProcStep3DorisDdl from '@/views/processing/wizard/modules/step3-doris-ddl.vue';
 
@@ -34,6 +35,11 @@ const enableSchedule = ref(false);
 const publishing = ref(false);
 const running = ref(false);
 const publishedVer = ref<Api.Processing.ProcTaskVersion | null>(null);
+const publishErrorMsg = ref('');
+
+const { hasAuth } = useAuth();
+const canPublishAuth = computed(() => hasAuth('processing:task:publish'));
+const canRunAuth = computed(() => hasAuth('processing:task:run'));
 
 const localDdlCfg = computed({
   get: () => props.ddlCfg,
@@ -42,9 +48,18 @@ const localDdlCfg = computed({
 
 const ddlReady = computed(() => props.ddlCfg.executeStatus === 'SUCCESS' || props.ddlCfg.executeStatus === 'ALTERED');
 
-const canPublish = computed(() => Boolean(props.task.taskId) && props.columns.length > 0 && ddlReady.value);
+const canPublish = computed(
+  () => canPublishAuth.value && Boolean(props.task.taskId) && props.columns.length > 0 && ddlReady.value
+);
 
 async function handlePublish() {
+  publishErrorMsg.value = '';
+  if (!canPublishAuth.value) {
+    const msg = '没有访问权限，请联系管理员授权';
+    publishErrorMsg.value = msg;
+    window.$message?.error(msg);
+    return;
+  }
   if (!props.task.taskId) {
     window.$message?.warning('请先保存融合矩阵草稿');
     return;
@@ -65,6 +80,9 @@ async function handlePublish() {
       publishedVer.value = res.data;
       window.$message?.success(`多表融合任务已正式发布为版本 v${res.data.versionNo}，N→1 血缘已同步上报！`);
       emit('published', res.data);
+    } else if (res.error) {
+      const errData = res.error.response?.data as { msg?: string } | undefined;
+      publishErrorMsg.value = errData?.msg || '发布失败，请检查权限或任务配置后重试';
     }
   } finally {
     publishing.value = false;
@@ -72,6 +90,10 @@ async function handlePublish() {
 }
 
 async function handleRunNow() {
+  if (!canRunAuth.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权');
+    return;
+  }
   if (!props.task.taskId) return;
   running.value = true;
   try {
@@ -89,6 +111,7 @@ watch(
   ([visible, tab]) => {
     if (visible) {
       activeTab.value = tab;
+      publishErrorMsg.value = '';
       localTriggerMode.value = props.task.triggerMode || 'MANUAL';
       localCronExpr.value = props.task.cronExpr || '';
       enableSchedule.value = localTriggerMode.value === 'CRON' && Boolean(localCronExpr.value);
@@ -190,9 +213,23 @@ watch([localTriggerMode, localCronExpr], ([tm, ce]) => {
             </NFormItem>
           </NForm>
 
-          <div class="mt-4 flex justify-end gap-2">
+          <NAlert v-if="publishErrorMsg" type="error" :bordered="false" class="mt-3 text-xs">
+            {{ publishErrorMsg }}
+          </NAlert>
+
+          <div class="mt-4 flex items-center justify-end gap-2">
+            <span v-if="!canPublishAuth" class="mr-auto text-xs text-amber-600">
+              当前账号缺少「发布任务」权限，仅支持预览核验
+            </span>
             <NButton size="small" @click="activeTab = 'ddl'">返回建表配置</NButton>
-            <NButton size="small" type="primary" :loading="publishing" :disabled="!canPublish" @click="handlePublish">
+            <NButton
+              v-if="canPublishAuth"
+              size="small"
+              type="primary"
+              :loading="publishing"
+              :disabled="!canPublish"
+              @click="handlePublish"
+            >
               确认发布正式版本
             </NButton>
           </div>
@@ -203,7 +240,9 @@ watch([localTriggerMode, localCronExpr], ([tm, ce]) => {
               <strong>v{{ publishedVer.versionNo }}</strong>
               已固化，N→1 多源表级与列级血缘已自动同步至血缘中心。
             </div>
-            <NButton size="tiny" type="primary" :loading="running" @click="handleRunNow">立即运行一次</NButton>
+            <NButton v-if="canRunAuth" size="tiny" type="primary" :loading="running" @click="handleRunNow">
+              立即运行一次
+            </NButton>
           </NAlert>
         </NCard>
       </div>

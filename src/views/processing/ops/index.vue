@@ -18,6 +18,7 @@ defineOptions({ name: 'ProcessingOpsPage' });
 
 const { hasAuth } = useAuth();
 const canOpsControl = computed(() => hasAuth('processing:ops:control'));
+const canPublish = computed(() => hasAuth('processing:task:publish'));
 const syncingInstId = ref<CommonType.IdType | null>(null);
 
 const activeTab = ref<'instances' | 'schedules' | 'realtime'>('instances');
@@ -40,6 +41,7 @@ const activeInstance = ref<Api.Processing.ProcTaskInstance | null>(null);
 // 历史补数弹窗
 const backfillShow = ref(false);
 const backfillSubmitting = ref(false);
+const backfillErrorMsg = ref('');
 const backfillTaskId = ref<CommonType.IdType | null>(null);
 const backfillTaskName = ref('');
 const backfillForm = ref({
@@ -202,14 +204,16 @@ const instanceColumns = computed<DataTableColumns<Api.Processing.ProcTaskInstanc
             补报血缘
           </NButton>
         )}
-        <NButton
-          size="tiny"
-          type="info"
-          quaternary
-          onClick={() => openBackfill(row.taskId, row.taskName || String(row.taskId))}
-        >
-          补数重跑
-        </NButton>
+        {canOpsControl.value && (
+          <NButton
+            size="tiny"
+            type="info"
+            quaternary
+            onClick={() => openBackfill(row.taskId, row.taskName || String(row.taskId))}
+          >
+            补数重跑
+          </NButton>
+        )}
       </NSpace>
     )
   }
@@ -254,7 +258,7 @@ const scheduleColumns = computed<DataTableColumns<Api.Processing.ProcTask>>(() =
       <NSwitch
         size="small"
         value={row.scheduleStatus === 'ONLINE'}
-        disabled={!row.currentVersion || row.status === 'DRAFT_WAITING_STD'}
+        disabled={!canPublish.value || !row.currentVersion || row.status === 'DRAFT_WAITING_STD'}
         onUpdateValue={val => handleToggleSchedule(row, val)}
       />
     )
@@ -266,18 +270,23 @@ const scheduleColumns = computed<DataTableColumns<Api.Processing.ProcTask>>(() =
     fixed: 'right',
     render: row => (
       <NSpace size={4}>
-        <NButton
-          size="tiny"
-          type="primary"
-          quaternary
-          disabled={!row.currentVersion}
-          onClick={() => openBackfill(row.taskId!, row.taskName)}
-        >
-          历史补数
-        </NButton>
-        <NButton size="tiny" type="warning" quaternary onClick={() => openWatermarkModal(row)}>
-          重置水位
-        </NButton>
+        {canOpsControl.value && (
+          <NButton
+            size="tiny"
+            type="primary"
+            quaternary
+            disabled={!row.currentVersion}
+            onClick={() => openBackfill(row.taskId!, row.taskName)}
+          >
+            历史补数
+          </NButton>
+        )}
+        {canOpsControl.value && (
+          <NButton size="tiny" type="warning" quaternary onClick={() => openWatermarkModal(row)}>
+            重置水位
+          </NButton>
+        )}
+        {!canOpsControl.value && <span class="text-xs text-neutral-400">仅查看</span>}
       </NSpace>
     )
   }
@@ -323,6 +332,15 @@ async function openInstanceDetail(instanceId: CommonType.IdType) {
 }
 
 function openBackfill(taskId: CommonType.IdType, taskName: string) {
+  if (!canOpsControl.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
+  backfillErrorMsg.value = '';
   backfillTaskId.value = taskId;
   backfillTaskName.value = taskName;
   backfillForm.value = { watermarkStart: '', watermarkEnd: '', partitionSpec: '' };
@@ -330,6 +348,13 @@ function openBackfill(taskId: CommonType.IdType, taskName: string) {
 }
 
 async function submitBackfill() {
+  backfillErrorMsg.value = '';
+  if (!canOpsControl.value) {
+    const msg = '没有访问权限，请联系管理员授权';
+    backfillErrorMsg.value = msg;
+    window.$message?.error(msg, { duration: 6000, closable: true, keepAliveOnHover: true });
+    return;
+  }
   if (!backfillTaskId.value) return;
   backfillSubmitting.value = true;
   try {
@@ -342,6 +367,9 @@ async function submitBackfill() {
       window.$message?.success(`补数批次 ${res.data.batchNo} 已触发完成，状态：${res.data.status}`);
       backfillShow.value = false;
       await loadAll();
+    } else if (res.error) {
+      const errData = res.error.response?.data as { msg?: string } | undefined;
+      backfillErrorMsg.value = errData?.msg || '补数执行失败，请检查权限或参数后重试';
     }
   } finally {
     backfillSubmitting.value = false;
@@ -349,6 +377,14 @@ async function submitBackfill() {
 }
 
 async function handleToggleSchedule(row: Api.Processing.ProcTask, online: boolean) {
+  if (!canPublish.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
   if (!row.taskId) return;
   taskLoading.value = true;
   try {
@@ -363,12 +399,28 @@ async function handleToggleSchedule(row: Api.Processing.ProcTask, online: boolea
 }
 
 function openWatermarkModal(row: Api.Processing.ProcTask) {
+  if (!canOpsControl.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
   wmTask.value = row;
   wmValue.value = row.lastWatermarkValue || '';
   wmModalShow.value = true;
 }
 
 async function submitWatermarkReset() {
+  if (!canOpsControl.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
   if (!wmTask.value?.taskId) return;
   wmSubmitting.value = true;
   try {
@@ -610,10 +662,19 @@ onActivated(() => {
           <NInput v-model:value="backfillForm.partitionSpec" placeholder="如：p202601（分区覆盖模式可选）" />
         </NFormItem>
       </NForm>
+      <NAlert v-if="backfillErrorMsg" type="error" :bordered="false" class="mt-2 text-xs">
+        {{ backfillErrorMsg }}
+      </NAlert>
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="backfillShow = false">取消</NButton>
-          <NButton size="small" type="primary" :loading="backfillSubmitting" @click="submitBackfill">
+          <NButton
+            v-if="canOpsControl"
+            size="small"
+            type="primary"
+            :loading="backfillSubmitting"
+            @click="submitBackfill"
+          >
             立即执行补数
           </NButton>
         </div>
@@ -634,7 +695,15 @@ onActivated(() => {
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="wmModalShow = false">取消</NButton>
-          <NButton size="small" type="warning" :loading="wmSubmitting" @click="submitWatermarkReset">确认重置</NButton>
+          <NButton
+            v-if="canOpsControl"
+            size="small"
+            type="warning"
+            :loading="wmSubmitting"
+            @click="submitWatermarkReset"
+          >
+            确认重置
+          </NButton>
         </div>
       </template>
     </NModal>
