@@ -14,6 +14,14 @@ defineOptions({ name: 'ProcessingWizardPage' });
 const route = useRoute();
 const router = useRouter();
 
+const wizardSteps = [
+  { step: 1, title: '选表与属性', hint: '贴源表与表级标准属性' },
+  { step: 2, title: '智能对标', hint: '数据元对标与清洗规则' },
+  { step: 3, title: '建标准表', hint: 'Doris 模型校验与建表' },
+  { step: 4, title: 'SQL 与调度', hint: '脚本编译、试跑与周期调度' },
+  { step: 5, title: '体检发布', hint: '合规核验与版本上线' }
+] as const;
+
 const currentStep = ref(1);
 const loading = ref(false);
 const saving = ref(false);
@@ -239,6 +247,12 @@ function handlePrevStep() {
   }
 }
 
+function handleJumpStep(targetStep: number) {
+  if (targetStep < currentStep.value) {
+    currentStep.value = targetStep;
+  }
+}
+
 function handleDdlExecuted(result: Api.Processing.ProcTaskTargetDdl) {
   ddlCfg.value = { ...ddlCfg.value, ...result };
   task.value.targetDsId = result.targetDsId ?? task.value.targetDsId;
@@ -261,42 +275,124 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4 p-4">
-    <!-- 顶部向导步骤条与操作栏 -->
-    <NCard size="small" :bordered="true" class="rounded-lg">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <NButton size="small" quaternary @click="router.push({ name: 'processing_tasks' })">← 返回任务列表</NButton>
-          <span class="text-base font-semibold">{{ task.taskName || '新建数据处理任务向导' }}</span>
-          <NTag v-if="task.taskCode" size="small" :bordered="false">{{ task.taskCode }}</NTag>
-          <NTag v-if="pendingApprovalCount > 0" size="small" type="warning" :bordered="false">
-            ⏳ {{ pendingApprovalCount }} 项新标准待审批
-          </NTag>
+  <div class="flex flex-col gap-3.5 p-4">
+    <!-- 顶部统一向导工具栏与紧凑步骤条 -->
+    <header
+      class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
+    >
+      <!-- 第一排：返回 · 任务标题与状态 · 操作组 -->
+      <div
+        class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5 dark:border-neutral-800/80"
+      >
+        <div class="min-w-0 flex items-center gap-2.5">
+          <NButton size="small" quaternary @click="router.push({ name: 'processing_tasks' })">
+            <template #icon>
+              <icon-carbon-arrow-left />
+            </template>
+            任务清单
+          </NButton>
+          <div class="h-4 w-px shrink-0 bg-slate-200 dark:bg-neutral-700" />
+          <h1
+            class="m-0 min-w-0 truncate text-[15px] text-slate-900 font-semibold tracking-tight dark:text-neutral-100"
+            :title="task.taskName || '新建单表标准化任务'"
+          >
+            {{ task.taskName || '新建单表标准化任务' }}
+          </h1>
+          <span
+            v-if="task.taskCode"
+            class="hidden shrink-0 rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500 font-mono sm:inline-block dark:bg-neutral-800 dark:text-neutral-400"
+          >
+            {{ task.taskCode }}
+          </span>
+          <span
+            v-if="pendingApprovalCount > 0"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] text-amber-700 font-medium dark:bg-amber-950/60 dark:text-amber-300"
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            待审标准 {{ pendingApprovalCount }} 项
+          </span>
         </div>
-        <NSpace>
-          <NButton size="small" secondary :loading="saving" @click="saveDraft(false)">暂存草稿</NButton>
-          <NButton size="small" :disabled="currentStep <= 1" @click="handlePrevStep">上一步</NButton>
+
+        <div class="flex shrink-0 items-center gap-2">
+          <NButton size="small" quaternary :loading="saving" @click="saveDraft(false)">暂存草稿</NButton>
+          <div class="h-4 w-px bg-slate-200 dark:bg-neutral-700" />
+          <NButton size="small" secondary :disabled="currentStep <= 1" @click="handlePrevStep">上一步</NButton>
           <NButton v-if="currentStep < 5" size="small" type="primary" :loading="saving" @click="handleNextStep">
             保存并下一步
+            <template #icon>
+              <icon-carbon-arrow-right />
+            </template>
           </NButton>
-        </NSpace>
+        </div>
       </div>
 
-      <NSteps :current="currentStep" size="small">
-        <NStep title="选表与标准属性" description="选取贴源表并完善表级警务属性" />
-        <NStep title="智能数据对标" description="语义推荐、共识防冲突与探查辅助" />
-        <NStep title="可视化建标准表" description="Doris 模型约束校验与一键建表" />
-        <NStep title="清洗 SQL 与调度" description="自动生成脚本、20 条试跑与 Cron" />
-        <NStep title="体检与发布上线" description="门禁核验、版本固化与血缘回写" />
-      </NSteps>
+      <!-- 第二排：轻量紧凑 5 步导航条（支持点击已过步骤回退） -->
+      <nav
+        aria-label="标准化向导步骤"
+        class="flex items-center gap-1 overflow-x-auto bg-slate-50/55 px-4 py-2 dark:bg-neutral-900/40"
+      >
+        <template v-for="(item, idx) in wizardSteps" :key="item.step">
+          <NTooltip trigger="hover">
+            <template #trigger>
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center gap-2 rounded-lg border-0 px-2.5 py-1 text-xs transition-colors"
+                :class="
+                  item.step === currentStep
+                    ? 'cursor-default bg-white text-slate-900 font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/90 dark:bg-neutral-800 dark:text-neutral-100 dark:ring-neutral-700'
+                    : item.step < currentStep
+                      ? 'cursor-pointer bg-transparent text-slate-700 hover:bg-slate-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70'
+                      : 'cursor-default bg-transparent text-slate-400 dark:text-neutral-500'
+                "
+                :disabled="item.step > currentStep"
+                @click="handleJumpStep(item.step)"
+              >
+                <span
+                  class="h-4.5 w-4.5 inline-flex items-center justify-center rounded-full text-[11px] font-mono tabular-nums"
+                  :class="
+                    item.step < currentStep
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : item.step === currentStep
+                        ? 'bg-primary text-white font-semibold'
+                        : 'bg-slate-200/80 text-slate-500 dark:bg-neutral-800 dark:text-neutral-500'
+                  "
+                >
+                  <icon-carbon-checkmark v-if="item.step < currentStep" class="text-12px" />
+                  <template v-else>{{ item.step }}</template>
+                </span>
+                <span>{{ item.title }}</span>
+              </button>
+            </template>
+            {{ item.hint }}{{ item.step < currentStep ? '（点击返回此步）' : '' }}
+          </NTooltip>
+          <icon-carbon-chevron-right
+            v-if="idx < wizardSteps.length - 1"
+            class="shrink-0 text-13px text-slate-300 dark:text-neutral-700"
+          />
+        </template>
+      </nav>
 
-      <NAlert v-if="sourceDsDeleted" type="error" title="绑定的源数据源已被删除" class="mt-3">
-        <div class="text-xs">{{ sourceDsStatusMsg }}</div>
-      </NAlert>
-      <NAlert v-if="targetDsDeleted" type="error" title="绑定的目标数据源已被删除" class="mt-3">
-        <div class="text-xs">{{ targetDsStatusMsg }}</div>
-      </NAlert>
-    </NCard>
+      <!-- 数据源异常提示条（仅异常时出现） -->
+      <div
+        v-if="sourceDsDeleted || targetDsDeleted"
+        class="flex flex-col gap-2 border-t border-rose-100 bg-rose-50/50 px-4 py-2.5 dark:border-rose-900/40 dark:bg-rose-950/20"
+      >
+        <div v-if="sourceDsDeleted" class="flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300">
+          <icon-carbon-warning-alt class="shrink-0 text-14px" />
+          <span>
+            <strong>源数据源已删除：</strong>
+            {{ sourceDsStatusMsg }}
+          </span>
+        </div>
+        <div v-if="targetDsDeleted" class="flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300">
+          <icon-carbon-warning-alt class="shrink-0 text-14px" />
+          <span>
+            <strong>目标数据源已删除：</strong>
+            {{ targetDsStatusMsg }}
+          </span>
+        </div>
+      </div>
+    </header>
 
     <!-- 步骤主体 -->
     <NSpin :show="loading">
@@ -329,6 +425,7 @@ onMounted(() => {
         :pending-approval-count="pendingApprovalCount"
         :last-dry-run="lastDryRun"
         @published="handlePublished"
+        @go-step="step => (currentStep = step)"
       />
     </NSpin>
   </div>

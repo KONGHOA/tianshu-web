@@ -1,6 +1,5 @@
 <script setup lang="tsx">
 import { computed, onMounted, ref, watch } from 'vue';
-import { NTag } from 'naive-ui';
 import type { DataTableColumns, SelectOption } from 'naive-ui';
 import { fetchGetProcSourceTables } from '@/service/api/processing';
 import {
@@ -86,10 +85,14 @@ const defaultUpdateCycles = [
 ];
 
 const effOrgLayers = computed(() => (orgLayerOptions.value.length ? orgLayerOptions.value : defaultOrgLayers));
-const effAcquireModes = computed(() => (acquireModeOptions.value.length ? acquireModeOptions.value : defaultAcquireModes));
+const effAcquireModes = computed(() =>
+  acquireModeOptions.value.length ? acquireModeOptions.value : defaultAcquireModes
+);
 const effShareTypes = computed(() => (shareTypeOptions.value.length ? shareTypeOptions.value : defaultShareTypes));
 const effRetentions = computed(() => (retentionOptions.value.length ? retentionOptions.value : defaultRetentions));
-const effUpdateCycles = computed(() => (updateCycleOptions.value.length ? updateCycleOptions.value : defaultUpdateCycles));
+const effUpdateCycles = computed(() =>
+  updateCycleOptions.value.length ? updateCycleOptions.value : defaultUpdateCycles
+);
 
 const selectedTable = computed(
   () => sourceTables.value.find(t => String(t.tableId) === String(task.value.sourceTableId ?? '')) || null
@@ -116,23 +119,23 @@ const sourceSelectOptions = computed<SelectOption[]>(() => {
 function renderSourceOptionLabel(option: SelectOption) {
   const row = option.raw as Api.Processing.SelectableSourceTable | undefined;
   if (!row) {
-    return <span class="font-mono text-xs">{String(option.label ?? '')}</span>;
+    return <span class="text-xs font-mono">{String(option.label ?? '')}</span>;
   }
   return (
-    <div class="flex w-full items-center justify-between gap-3 py-0.5">
-      <div class="flex min-w-0 items-center gap-2">
-        <span class="font-mono text-xs font-semibold text-slate-800 dark:text-neutral-100">{row.tableName}</span>
+    <div class="w-full flex items-center justify-between gap-3 py-0.5">
+      <div class="min-w-0 flex items-center gap-2">
+        <span class="text-xs text-slate-800 font-semibold font-mono dark:text-neutral-100">{row.tableName}</span>
         {row.displayName && row.displayName !== row.tableName && (
-          <span class="truncate text-xs text-slate-500">{row.displayName}</span>
+          <span class="truncate text-xs text-slate-500 dark:text-neutral-400">{row.displayName}</span>
         )}
       </div>
-      <div class="flex shrink-0 items-center gap-2 text-[11px] text-slate-400">
+      <div class="flex shrink-0 items-center gap-2 text-[11px] text-slate-400 tabular-nums">
         <span>
           {row.dsName || '-'} / {row.dbName || '-'}
         </span>
-        <NTag size="tiny" bordered={false} type="info">
+        <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-mono dark:bg-neutral-800 dark:text-neutral-300">
           {row.columnCount} 列
-        </NTag>
+        </span>
       </div>
     </div>
   );
@@ -142,20 +145,24 @@ const tableColumns = computed<DataTableColumns<Api.Processing.SelectableSourceTa
   {
     title: '源表名称 / 业务中文名',
     key: 'tableName',
-    minWidth: 230,
-    render: row => (
-      <div class="flex flex-col">
-        <div class="flex items-center gap-1.5">
-          <span class="font-mono text-xs font-semibold text-neutral-800 dark:text-neutral-100">{row.tableName}</span>
-          {String(row.tableId) === String(task.value.sourceTableId ?? '') && (
-            <NTag size="tiny" type="primary" bordered={false}>
-              已选中
-            </NTag>
-          )}
+    minWidth: 240,
+    render: row => {
+      const isSelected = String(row.tableId) === String(task.value.sourceTableId ?? '');
+      return (
+        <div class="flex flex-col gap-0.5 py-0.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-800 font-semibold font-mono dark:text-neutral-100">{row.tableName}</span>
+            {isSelected && (
+              <span class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] text-primary font-medium dark:bg-blue-950/60">
+                <span class="h-1.5 w-1.5 rounded-full bg-primary" />
+                当前已选
+              </span>
+            )}
+          </div>
+          <span class="truncate text-xs text-slate-500 dark:text-neutral-400">{row.displayName || '—'}</span>
         </div>
-        <span class="truncate text-xs text-neutral-500">{row.displayName || '-'}</span>
-      </div>
-    )
+      );
+    }
   },
   {
     title: '数据源 / 库名',
@@ -163,21 +170,21 @@ const tableColumns = computed<DataTableColumns<Api.Processing.SelectableSourceTa
     width: 190,
     render: row => (
       <div class="text-xs">
-        <div>{row.dsName || '-'}</div>
-        <div class="text-[11px] text-neutral-400">{row.dbName || '-'}</div>
+        <div class="text-slate-700 dark:text-neutral-200">{row.dsName || '—'}</div>
+        <div class="text-[11px] text-slate-400 font-mono">{row.dbName || '—'}</div>
       </div>
     )
   },
   {
-    title: '接入作业 / 探查',
+    title: '接入来源 / 探查概览',
     key: 'sourceIntJobName',
-    width: 220,
+    width: 230,
     render: row => (
       <div class="flex flex-col gap-0.5 text-xs">
-        <span class="truncate text-neutral-600 dark:text-neutral-300">{row.sourceIntJobName || '元数据目录登记'}</span>
-        <span class="text-[11px] text-neutral-400">
+        <span class="truncate text-slate-600 dark:text-neutral-300">{row.sourceIntJobName || '元数据目录登记'}</span>
+        <span class="text-[11px] text-slate-400 tabular-nums">
           {row.columnCount} 列 · {Number(row.rowCount || 0).toLocaleString('zh-CN')} 行
-          {row.lastProfileDate ? ` · 已探查(${row.lastProfileDate})` : ' · 未探查'}
+          {row.lastProfileDate ? ` · 已探查 (${row.lastProfileDate})` : ' · 未探查'}
         </span>
       </div>
     )
@@ -189,7 +196,7 @@ async function loadSourceTables() {
   try {
     const res = await fetchGetProcSourceTables({
       scope: scope.value,
-      keyword: searchKeyword.value || undefined
+      keyword: searchKeyword.value.trim() || undefined
     });
     if (!res.error && res.data) {
       sourceTables.value = res.data;
@@ -283,39 +290,58 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-[1180px] flex-col gap-4">
-    <!-- 顶部紧凑卡：选择贴源数据表（下拉检索 + 按需目录弹窗，告别左侧长列表占用） -->
-    <NCard size="small" title="选择贴源数据表" :bordered="true" class="rounded-xl">
-      <template #header-extra>
+  <div class="mx-auto max-w-[1120px] w-full flex flex-col gap-3.5">
+    <!-- 区域 1：选择贴源数据表 -->
+    <section
+      class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
+    >
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-neutral-800/80"
+      >
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-slate-900 font-semibold dark:text-neutral-100">贴源数据表</span>
+          <span class="text-xs text-slate-400">选择待标准化的来源物理表</span>
+        </div>
         <NRadioGroup v-model:value="scope" size="small" @update:value="loadSourceTables">
           <NRadioButton value="INGESTED">已接入贴源表</NRadioButton>
           <NRadioButton value="ALL">全部元数据表</NRadioButton>
         </NRadioGroup>
-      </template>
+      </div>
 
-      <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-3 p-4">
         <div class="flex flex-wrap items-center gap-2.5">
           <NSelect
             :value="task.sourceTableId ?? null"
+            size="small"
             filterable
             :loading="loadingTables"
             :options="sourceSelectOptions"
             :render-label="renderSourceOptionLabel"
-            placeholder="输入物理表名、业务中文名或数据源快速检索并选择来源表"
-            class="min-w-[300px] flex-1"
+            placeholder="输入物理表名、业务中文名或数据源快速检索来源表"
+            class="min-w-[280px] flex-1"
             @update:value="handleSelectById"
           />
-          <NButton secondary type="primary" @click="catalogModalShow = true">浏览完整表目录</NButton>
+          <NButton size="small" secondary @click="catalogModalShow = true">
+            <template #icon>
+              <icon-carbon-list />
+            </template>
+            浏览完整目录
+          </NButton>
         </div>
 
         <!-- 已选源表信息概览条 -->
         <div
           v-if="selectedTable || task.sourceTableName"
-          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/50 px-3.5 py-2.5 text-xs dark:border-blue-900/40 dark:bg-blue-950/25"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs dark:border-neutral-800 dark:bg-neutral-900/60"
         >
-          <div class="flex flex-wrap items-center gap-2">
-            <NTag size="small" type="primary" :bordered="false">已选来源表</NTag>
-            <span class="font-mono font-semibold text-slate-800 dark:text-neutral-100">
+          <div class="min-w-0 flex flex-wrap items-center gap-2">
+            <span
+              class="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700 font-medium dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              已选源表
+            </span>
+            <span class="text-slate-900 font-semibold font-mono dark:text-neutral-100">
               {{
                 selectedTable
                   ? `${selectedTable.dbName}.${selectedTable.tableName}`
@@ -324,42 +350,54 @@ onMounted(() => {
             </span>
             <span
               v-if="selectedTable?.displayName && selectedTable.displayName !== selectedTable.tableName"
-              class="text-slate-500"
+              class="text-slate-500 dark:text-neutral-400"
             >
-              （{{ selectedTable.displayName }}）
+              {{ selectedTable.displayName }}
             </span>
           </div>
-          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-neutral-400">
-            <NTag size="tiny" :bordered="false">
+
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 tabular-nums dark:text-neutral-400">
+            <span
+              class="rounded bg-white px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200/80 dark:bg-neutral-800 dark:text-neutral-300 dark:ring-neutral-700"
+            >
               {{ selectedTable?.dsName || task.sourceDsName || '数据源' }}
-            </NTag>
+            </span>
             <template v-if="selectedTable">
               <span>{{ selectedTable.columnCount }} 列</span>
-              <span>·</span>
+              <span class="text-slate-300 dark:text-neutral-700">·</span>
               <span>{{ Number(selectedTable.rowCount || 0).toLocaleString('zh-CN') }} 行</span>
-              <span>·</span>
-              <span>{{ selectedTable.lastProfileDate ? `已探查 (${selectedTable.lastProfileDate})` : '未探查' }}</span>
-              <NTag v-if="selectedTable.sourceIntJobName" size="tiny" type="info" :bordered="false">
-                {{ selectedTable.sourceIntJobName }}
-              </NTag>
+              <span class="text-slate-300 dark:text-neutral-700">·</span>
+              <span>{{ selectedTable.lastProfileDate ? `已探查 ${selectedTable.lastProfileDate}` : '未探查' }}</span>
+              <template v-if="selectedTable.sourceIntJobName">
+                <span class="text-slate-300 dark:text-neutral-700">·</span>
+                <span class="text-slate-600 dark:text-neutral-300">{{ selectedTable.sourceIntJobName }}</span>
+              </template>
             </template>
           </div>
         </div>
       </div>
-    </NCard>
+    </section>
 
-    <!-- 主体卡：全宽分组登记表级标准化属性 -->
-    <NCard size="small" title="填写表级标准化属性" :bordered="true" class="rounded-xl">
-      <template #header-extra>
-        <span class="text-xs text-slate-400">带 * 项将同步回写目标标准表元数据与分级分类台账</span>
-      </template>
+    <!-- 区域 2：表级标准化属性（扁平发丝线分组，避免多层嵌套卡片） -->
+    <section
+      class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
+    >
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-neutral-800/80"
+      >
+        <span class="text-sm text-slate-900 font-semibold dark:text-neutral-100">表级标准化属性</span>
+        <span class="text-xs text-slate-400">带 * 项同步回写目标表元数据与分类分级台账</span>
+      </div>
 
-      <NForm label-placement="top" size="small" :show-feedback="false" class="space-y-4">
-        <!-- 分组一：基础标识与业务定义 -->
-        <div
-          class="rounded-lg border border-slate-200/80 bg-slate-50/40 p-4 dark:border-neutral-800 dark:bg-neutral-900/40"
-        >
-          <div class="mb-3 text-xs font-semibold text-slate-700 dark:text-neutral-200">一、基础标识与业务定义</div>
+      <NForm
+        label-placement="top"
+        size="small"
+        :show-feedback="false"
+        class="divide-y divide-slate-100 dark:divide-neutral-800/80"
+      >
+        <!-- 分组 1：基础定义 -->
+        <div class="p-4">
+          <div class="mb-3 text-xs text-slate-500 font-semibold tracking-wide dark:text-neutral-400">基础定义</div>
           <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
             <NFormItem label="数据处理任务名称" required>
               <NInput v-model:value="task.taskName" placeholder="如：涉案人员信息表标化加工" />
@@ -378,11 +416,11 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- 分组二：数仓组织分层与资源分类 -->
-        <div
-          class="rounded-lg border border-slate-200/80 bg-slate-50/40 p-4 dark:border-neutral-800 dark:bg-neutral-900/40"
-        >
-          <div class="mb-3 text-xs font-semibold text-slate-700 dark:text-neutral-200">二、数仓组织分层与资源分类</div>
+        <!-- 分组 2：分层与分类 -->
+        <div class="p-4">
+          <div class="mb-3 text-xs text-slate-500 font-semibold tracking-wide dark:text-neutral-400">
+            数仓分层与分类
+          </div>
           <div class="grid grid-cols-1 gap-3.5 md:grid-cols-3">
             <NFormItem label="目标组织分层" required>
               <NSelect v-model:value="task.stdOrgLayerCode" :options="effOrgLayers" placeholder="选择分层" />
@@ -412,12 +450,10 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- 分组三：采集手段、安全定级与共享合规 -->
-        <div
-          class="rounded-lg border border-slate-200/80 bg-slate-50/40 p-4 dark:border-neutral-800 dark:bg-neutral-900/40"
-        >
-          <div class="mb-3 text-xs font-semibold text-slate-700 dark:text-neutral-200">
-            三、采集手段、安全定级与共享合规
+        <!-- 分组 3：安全定级与共享 -->
+        <div class="p-4">
+          <div class="mb-3 text-xs text-slate-500 font-semibold tracking-wide dark:text-neutral-400">
+            安全定级与共享合规
           </div>
           <div class="space-y-3.5">
             <div class="grid grid-cols-1 gap-3.5 md:grid-cols-3">
@@ -454,12 +490,10 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- 分组四：存储周期与标准公共列自动注入 -->
-        <div
-          class="rounded-lg border border-slate-200/80 bg-slate-50/40 p-4 dark:border-neutral-800 dark:bg-neutral-900/40"
-        >
-          <div class="mb-3 text-xs font-semibold text-slate-700 dark:text-neutral-200">
-            四、存储周期与标准公共列自动注入
+        <!-- 分组 4：生命周期与伴生列 -->
+        <div class="p-4">
+          <div class="mb-3 text-xs text-slate-500 font-semibold tracking-wide dark:text-neutral-400">
+            生命周期与伴生列
           </div>
           <div class="space-y-3.5">
             <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
@@ -477,26 +511,23 @@ onMounted(() => {
 
             <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div
-                class="flex items-center justify-between gap-3 rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5 dark:border-neutral-800 dark:bg-neutral-900/80"
+                class="flex items-center justify-between gap-3 rounded-lg border border-slate-200/80 bg-slate-50/55 px-3.5 py-2.5 dark:border-neutral-800 dark:bg-neutral-900/50"
               >
-                <div>
-                  <div class="text-xs font-medium text-slate-700 dark:text-neutral-200">
-                    自动注入 6 大标准公共管理列
-                  </div>
-                  <div class="mt-0.5 font-mono text-[11px] text-slate-400">
-                    zjlid、sjlyxtfldm、cjd、xxrksj、sjmgjb、bz
+                <div class="min-w-0">
+                  <div class="text-xs text-slate-800 font-medium dark:text-neutral-200">自动注入公共管理列</div>
+                  <div class="mt-0.5 truncate text-[11px] text-slate-400 font-mono">
+                    zjlid / sjlyxtfldm / cjd / xxrksj / sjmgjb / bz
                   </div>
                 </div>
                 <NSwitch v-model:value="task.includePublicCols" checked-value="1" unchecked-value="0" size="small" />
               </div>
+
               <div
-                class="flex items-center justify-between gap-3 rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5 dark:border-neutral-800 dark:bg-neutral-900/80"
+                class="flex items-center justify-between gap-3 rounded-lg border border-slate-200/80 bg-slate-50/55 px-3.5 py-2.5 dark:border-neutral-800 dark:bg-neutral-900/50"
               >
-                <div>
-                  <div class="text-xs font-medium text-slate-700 dark:text-neutral-200">
-                    开启清洗转码双轨伴生列（_raw）
-                  </div>
-                  <div class="mt-0.5 text-[11px] text-slate-400">保留清洗前原值，便于全链路质量溯源复核</div>
+                <div class="min-w-0">
+                  <div class="text-xs text-slate-800 font-medium dark:text-neutral-200">清洗转码双轨伴生列 (_raw)</div>
+                  <div class="mt-0.5 truncate text-[11px] text-slate-400">保留清洗前原值，便于质量溯源复核</div>
                 </div>
                 <NSwitch v-model:value="task.includeDualTrackCols" checked-value="1" unchecked-value="0" size="small" />
               </div>
@@ -504,21 +535,26 @@ onMounted(() => {
           </div>
         </div>
       </NForm>
-    </NCard>
+    </section>
 
-    <!-- 按需浏览目录弹窗（不影响主界面清爽单栏展示） -->
-    <NModal v-model:show="catalogModalShow" preset="card" title="浏览并选择来源数据表" class="w-[860px] max-w-[94vw]">
+    <!-- 按需浏览目录弹窗 -->
+    <NModal v-model:show="catalogModalShow" preset="card" title="选择来源数据表" class="max-w-[94vw] w-[860px]">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-1 gap-2">
+        <div class="flex items-center gap-2">
           <NInput
             v-model:value="searchKeyword"
             size="small"
             clearable
-            placeholder="输入物理表名、中文名或备注过滤"
-            class="max-w-sm"
+            placeholder="搜索物理表名、中文名或备注"
+            :style="{ width: '280px' }"
+            @clear="loadSourceTables"
             @keyup.enter="loadSourceTables"
-          />
-          <NButton size="small" type="primary" secondary @click="loadSourceTables">搜索</NButton>
+          >
+            <template #prefix>
+              <icon-carbon-search class="text-14px text-slate-400" />
+            </template>
+          </NInput>
+          <NButton size="small" secondary @click="loadSourceTables">搜索</NButton>
         </div>
         <NRadioGroup v-model:value="scope" size="small" @update:value="loadSourceTables">
           <NRadioButton value="INGESTED">已接入贴源表</NRadioButton>
@@ -531,12 +567,13 @@ onMounted(() => {
         :columns="tableColumns"
         :data="sourceTables"
         :row-key="row => row.tableId"
+        :bordered="false"
         size="small"
         :max-height="440"
         :row-props="
           row => ({
             style: 'cursor: pointer;',
-            class: String(row.tableId) === String(task.sourceTableId ?? '') ? 'bg-primary/10' : '',
+            class: String(row.tableId) === String(task.sourceTableId ?? '') ? 'bg-primary/6' : '',
             onClick: () => handleSelectRow(row)
           })
         "

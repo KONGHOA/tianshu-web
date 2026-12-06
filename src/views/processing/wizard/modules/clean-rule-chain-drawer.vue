@@ -131,9 +131,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <NDrawer v-model:show="show" :width="680" placement="right">
-    <NDrawerContent :title="`字段清洗规则链 · ${column?.sourceColName || ''}`" closable>
-      <div class="mb-3 flex items-center gap-2">
+  <NDrawer v-model:show="show" :width="660" placement="right">
+    <NDrawerContent :title="`字段清洗规则链 · ${column?.sourceColName || ''}`" closable :native-scrollbar="false">
+      <!-- 追加规则栏 -->
+      <div class="mb-4 flex items-center gap-2">
         <NSelect
           v-model:value="selectedAddRuleCode"
           size="small"
@@ -142,77 +143,139 @@ onMounted(() => {
           :loading="loadingRules"
           :options="ruleOptions"
           placeholder="从标准清洗规则库选择规则追加至流水线"
-          class="flex-1"
+          class="min-w-0 flex-1"
         />
-        <NButton size="small" type="primary" :disabled="!selectedAddRuleCode" @click="handleAddRule">追加规则</NButton>
+        <NButton size="small" type="primary" :disabled="!selectedAddRuleCode" @click="handleAddRule">
+          <template #icon>
+            <icon-carbon-add />
+          </template>
+          追加
+        </NButton>
       </div>
 
-      <NEmpty
+      <!-- 规则流水线 -->
+      <div
         v-if="!ruleSteps.length"
-        description="暂未绑定清洗规则，可从上方规则库追加或在对标页一键采纳探查建议"
-        class="my-6"
-      />
+        class="my-4 rounded-xl border border-slate-200/80 border-dashed py-8 dark:border-neutral-800"
+      >
+        <NEmpty description="暂未绑定清洗规则，可从上方规则库追加或采纳探查建议" />
+      </div>
 
       <div v-else class="flex flex-col gap-2.5">
-        <NCard v-for="(step, idx) in ruleSteps" :key="`${step.ruleCode}-${idx}`" size="small" :bordered="true">
+        <div
+          v-for="(step, idx) in ruleSteps"
+          :key="`${step.ruleCode}-${idx}`"
+          class="rounded-xl border border-slate-200/90 bg-slate-50/45 p-3 dark:border-neutral-800 dark:bg-neutral-900/45"
+        >
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <NTag size="small" type="primary" :bordered="false">#{{ idx + 1 }}</NTag>
-              <span class="text-sm font-medium">{{ step.ruleName }}</span>
-              <span class="font-mono text-xs text-neutral-400">{{ step.ruleCode }}</span>
+            <div class="min-w-0 flex items-center gap-2">
+              <span
+                class="h-5 w-5 inline-flex shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] text-white font-mono font-semibold dark:bg-neutral-100 dark:text-neutral-900"
+              >
+                {{ idx + 1 }}
+              </span>
+              <span class="truncate text-xs text-slate-900 font-semibold dark:text-neutral-100">
+                {{ step.ruleName }}
+              </span>
+              <span class="truncate text-[11px] text-slate-400 font-mono">{{ step.ruleCode }}</span>
             </div>
-            <NSpace :size="4">
-              <NButton size="tiny" quaternary :disabled="idx === 0" @click="moveStep(idx, -1)">上移</NButton>
-              <NButton size="tiny" quaternary :disabled="idx === ruleSteps.length - 1" @click="moveStep(idx, 1)">
-                下移
+
+            <div class="flex shrink-0 items-center gap-0.5">
+              <NButton size="tiny" quaternary circle aria-label="上移" :disabled="idx === 0" @click="moveStep(idx, -1)">
+                <template #icon>
+                  <icon-mdi-arrow-up-thin class="text-15px" />
+                </template>
               </NButton>
-              <NButton size="tiny" type="error" quaternary @click="removeStep(idx)">移除</NButton>
-            </NSpace>
+              <NButton
+                size="tiny"
+                quaternary
+                circle
+                aria-label="下移"
+                :disabled="idx === ruleSteps.length - 1"
+                @click="moveStep(idx, 1)"
+              >
+                <template #icon>
+                  <icon-mdi-arrow-down-thin class="text-15px" />
+                </template>
+              </NButton>
+              <NButton size="tiny" quaternary circle aria-label="移除规则" @click="removeStep(idx)">
+                <template #icon>
+                  <icon-carbon-trash-can class="text-14px text-slate-400 hover:text-rose-500" />
+                </template>
+              </NButton>
+            </div>
           </div>
-          <div class="mt-2 grid grid-cols-2 gap-2">
+
+          <div class="mt-2.5 grid grid-cols-2 gap-2">
             <NSelect v-model:value="step.triggerStage" size="tiny" :options="stageOptions" />
             <NSelect v-model:value="step.onErrorPolicy" size="tiny" :options="errorPolicyOptions" />
           </div>
-        </NCard>
+        </div>
       </div>
 
-      <NDivider />
-
       <!-- 实时沙盒试算 -->
-      <NCard size="small" title="清洗规则链实时沙盒试算（生成标准 SQL 表达式）">
+      <div class="mt-5 border-t border-slate-100 pt-4 dark:border-neutral-800/80">
+        <div class="mb-2.5 flex items-center justify-between">
+          <span class="text-xs text-slate-700 font-semibold dark:text-neutral-200">规则链实时沙盒试算</span>
+          <span class="text-[11px] text-slate-400">即时预览清洗输出与编译 SQL</span>
+        </div>
+
         <div class="flex gap-2">
           <NInput
             v-model:value="sandboxInput"
             size="small"
-            placeholder="输入测试样本值，如：'  43010219900101123x  ' 或 '2026/05/01'"
+            placeholder="输入样本值，如：'  43010219900101123x  ' 或 '2026/05/01'"
+            class="flex-1"
+            @keyup.enter="runSandboxTest"
           />
-          <NButton size="small" type="info" secondary :loading="sandboxLoading" @click="runSandboxTest">
-            试算验证
+          <NButton size="small" secondary :loading="sandboxLoading" @click="runSandboxTest">
+            <template #icon>
+              <icon-carbon-play />
+            </template>
+            试算
           </NButton>
         </div>
-        <div v-if="sandboxResult" class="mt-3 space-y-2 text-xs">
-          <div>
-            <span class="text-neutral-500">试算输出：</span>
-            <NTag type="success" size="small" :bordered="false">
+
+        <div
+          v-if="sandboxResult"
+          class="mt-3 flex flex-col gap-2.5 rounded-lg border border-slate-200/80 bg-slate-50/70 p-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50"
+        >
+          <div class="flex items-center gap-2">
+            <span class="text-slate-500">试算结果</span>
+            <span
+              class="rounded bg-emerald-50 px-2 py-0.5 text-emerald-700 font-semibold font-mono dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
               {{ sandboxResult.sandboxResult?.cleanedValue ?? sandboxResult.normalizedValue ?? '(空)' }}
-            </NTag>
+            </span>
           </div>
           <div v-if="sandboxResult.compiledChain?.compiledSelectSql">
-            <div class="mb-1 text-neutral-500">编译生成表达式：</div>
-            <pre
-              class="overflow-auto whitespace-pre-wrap rounded bg-neutral-950 p-2 font-mono text-[11px] text-emerald-300"
-              >{{ sandboxResult.compiledChain.compiledSelectSql }}</pre
-            >
+            <div class="mb-1 text-[11px] text-slate-400">编译表达式</div>
+            <pre class="proc-sandbox-sql">{{ sandboxResult.compiledChain.compiledSelectSql }}</pre>
           </div>
         </div>
-      </NCard>
+      </div>
 
       <template #footer>
         <div class="flex justify-end gap-2">
-          <NButton size="small" @click="show = false">取消</NButton>
-          <NButton size="small" type="primary" @click="handleConfirm">应用清洗规则链</NButton>
+          <NButton size="small" quaternary @click="show = false">取消</NButton>
+          <NButton size="small" type="primary" @click="handleConfirm">应用规则链</NButton>
         </div>
       </template>
     </NDrawerContent>
   </NDrawer>
 </template>
+
+<style scoped>
+.proc-sandbox-sql {
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  border-radius: 6px;
+  background-color: rgb(15 23 42);
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  color: rgb(110 231 183);
+}
+</style>

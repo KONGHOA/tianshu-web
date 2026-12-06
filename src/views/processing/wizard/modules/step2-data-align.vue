@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import { computed, onMounted, ref, watch } from 'vue';
-import { NButton, NCheckbox, NSpace, NTag, NTooltip } from 'naive-ui';
+import { NButton, NCheckbox, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
   fetchCheckProcAlignConflict,
@@ -459,7 +459,7 @@ function batchAdoptHighConfidence() {
   } else if (skippedReasons.length) {
     window.$message?.info(`暂无可自动采纳的 ≥85% 未对标字段（${skippedReasons.join('；')}）`);
   } else {
-    window.$message?.info('当前没有未对标且置信度 ≥85% 的推荐项，请先点击「一键智能语义对标」');
+    window.$message?.info('当前没有未对标且置信度 ≥85% 的推荐项，请先点击「智能语义对标」');
   }
 }
 
@@ -592,12 +592,11 @@ async function triggerLiveProfile() {
   }
 }
 
-// 100% 全宽清爽总览表：仅直接呈现高价值指标、对标结果与快捷采纳，全部编辑表单收拢至右侧抽屉
 const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>>(() => [
   {
     title: '入标',
     key: 'included',
-    width: 58,
+    width: 54,
     align: 'center',
     render: row => (
       <div onClick={e => e.stopPropagation()}>
@@ -620,42 +619,42 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
   {
     title: '源字段',
     key: 'sourceColName',
-    width: 165,
+    width: 175,
     render: row => {
       const rec = recommendMap.value[row.sourceColName.toLowerCase()];
       const excluded = row.included === '0';
       return (
         <div class="min-w-0 flex flex-col gap-0.5 overflow-hidden py-0.5">
-          <div class="flex min-w-0 items-center gap-1.5">
+          <div class="min-w-0 flex items-center gap-1.5">
             <span
               class={
                 excluded
-                  ? 'truncate font-mono text-xs text-slate-400 line-through'
-                  : 'truncate font-mono text-xs font-semibold text-slate-800 dark:text-slate-100'
+                  ? 'truncate text-xs text-slate-400 font-mono line-through'
+                  : 'truncate text-xs text-slate-900 font-semibold font-mono dark:text-neutral-100'
               }
               title={row.sourceColName}
             >
               {row.sourceColName}
             </span>
-            <span class="shrink-0 rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] text-slate-500 dark:bg-white/10 dark:text-slate-400">
+            <span class="shrink-0 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-500 font-mono dark:bg-neutral-800 dark:text-neutral-400">
               {row.sourceDataType || '-'}
             </span>
           </div>
-          <div class="flex min-w-0 items-center gap-1.5">
-            {row.sourceColComment ? (
-              <span class="truncate text-[11px] text-slate-500" title={row.sourceColComment}>
-                {row.sourceColComment}
-              </span>
-            ) : (
-              <span class="text-[11px] text-slate-300">—</span>
-            )}
+          <div class="min-w-0 flex items-center gap-1.5">
+            <span
+              class="truncate text-[11px] text-slate-500 dark:text-neutral-400"
+              title={row.sourceColComment || undefined}
+            >
+              {row.sourceColComment || '—'}
+            </span>
             {!excluded && rec?.consensusSummary && (
               <NTooltip trigger="hover">
                 {{
                   trigger: () => (
-                    <NTag size="tiny" type="success" bordered={false} class="shrink-0">
+                    <span class="inline-flex shrink-0 items-center gap-1 text-[10px] text-emerald-600 font-medium dark:text-emerald-400">
+                      <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                       共识
-                    </NTag>
+                    </span>
                   ),
                   default: () => rec.consensusSummary
                 }}
@@ -667,32 +666,32 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
     }
   },
   {
-    title: '探查指标（空值 / 唯一值）',
+    title: '探查指标',
     key: 'profileSummary',
-    width: 195,
+    width: 185,
     render: row => {
       const prof = getColProfile(row);
       if (!prof || !prof.dataDate) {
-        return <span class="text-xs text-slate-400">暂未探查</span>;
+        return <span class="text-xs text-slate-400 dark:text-neutral-500">未探查</span>;
       }
       const nullHigh = (prof.nullRate ?? 0) > 10;
       const blankHigh = (prof.blankRate ?? 0) > 0;
       return (
-        <div class="min-w-0 flex flex-col gap-0.5 overflow-hidden py-0.5 font-mono text-[11.5px] tabular-nums">
+        <div class="min-w-0 flex flex-col gap-0.5 overflow-hidden py-0.5 text-[11.5px] font-mono tabular-nums">
           <div class="flex items-center gap-1.5 whitespace-nowrap">
-            <span class="text-slate-400">空值</span>
-            <span class={nullHigh ? 'font-semibold text-rose-600' : 'text-slate-700 dark:text-slate-200'}>
+            <span class="text-slate-400 font-sans">空值</span>
+            <span class={nullHigh ? 'text-rose-600 font-semibold dark:text-rose-400' : 'text-slate-700 dark:text-neutral-300'}>
               {prof.nullRate ?? 0}%
             </span>
             {blankHigh && (
-              <span class="rounded bg-rose-50 px-1 py-0.5 text-[10px] text-rose-600 dark:bg-rose-950/40">
+              <span class="rounded bg-rose-50 px-1 py-0 text-[10px] text-rose-600 dark:bg-rose-950/50 dark:text-rose-300">
                 空串 {prof.blankRate}%
               </span>
             )}
           </div>
           <div class="flex items-center gap-1.5 whitespace-nowrap">
-            <span class="text-slate-400">唯一</span>
-            <span class="font-semibold text-primary">{prof.distinctRate ?? 0}%</span>
+            <span class="text-slate-400 font-sans">唯一</span>
+            <span class="text-slate-800 font-medium dark:text-neutral-200">{prof.distinctRate ?? 0}%</span>
             <span class="text-[11px] text-slate-400">({Number(prof.distinctCount ?? 0).toLocaleString('zh-CN')})</span>
           </div>
         </div>
@@ -700,20 +699,16 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
     }
   },
   {
-    title: '标准数据元与智能推荐',
+    title: '标准数据元',
     key: 'deSummary',
-    minWidth: 220,
+    minWidth: 225,
     render: row => {
       const rec = recommendMap.value[row.sourceColName.toLowerCase()];
       const top = rec?.candidates?.[0];
       const moreCnt = Math.max(0, (rec?.candidates?.length || 0) - 1);
 
       if (row.included === '0') {
-        return (
-          <NTag size="small" bordered={false}>
-            已剔除（不落标准表）
-          </NTag>
-        );
+        return <span class="text-xs text-slate-400">已剔除</span>;
       }
 
       if (row.stdApprovalStatus === 'PENDING_APPROVAL') {
@@ -721,9 +716,10 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
           <NTooltip trigger="hover">
             {{
               trigger: () => (
-                <NTag size="small" type="warning" bordered={false} class="max-w-full">
-                  <span class="block max-w-[190px] truncate">⏳ 审批中：{row.pendingDeName || '新标准申请'}</span>
-                </NTag>
+                <span class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-amber-50 px-2 py-0.5 text-xs text-amber-700 font-medium dark:bg-amber-950/50 dark:text-amber-300">
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                  <span class="truncate">审批中 · {row.pendingDeName || '新标准申请'}</span>
+                </span>
               ),
               default: () => `审批单号 ${row.pendingDeOrderId || ''} 待管理员终审，通过后自动回填解锁`
             }}
@@ -733,9 +729,10 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
 
       if (row.stdApprovalStatus === 'RETURNED' || row.stdApprovalStatus === 'REJECTED') {
         return (
-          <NTag size="small" type="error" bordered={false} class="max-w-full">
-            <span class="block max-w-[190px] truncate">已退回：{row.pendingRejectReason || '请重新配置'}</span>
-          </NTag>
+          <span class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-rose-50 px-2 py-0.5 text-xs text-rose-700 font-medium dark:bg-rose-950/50 dark:text-rose-300">
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
+            <span class="truncate">已退回 · {row.pendingRejectReason || '请重新配置'}</span>
+          </span>
         );
       }
 
@@ -743,14 +740,14 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
         const deInfo = resolveDeDisplay(row);
         return (
           <div class="min-w-0 flex flex-col gap-0.5 overflow-hidden py-0.5">
-            <div class="flex min-w-0 items-center gap-1.5">
+            <div class="min-w-0 flex items-center gap-1.5">
               <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-              <span class="truncate text-xs font-semibold text-slate-800 dark:text-slate-100" title={deInfo.cnName}>
+              <span class="truncate text-xs text-slate-900 font-semibold dark:text-neutral-100" title={deInfo.cnName}>
                 {deInfo.cnName}
               </span>
             </div>
             {deInfo.internalId && (
-              <span class="truncate pl-3 font-mono text-[11px] text-slate-400">{deInfo.internalId}</span>
+              <span class="truncate pl-3 text-[11px] text-slate-400 font-mono">{deInfo.internalId}</span>
             )}
           </div>
         );
@@ -758,15 +755,23 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
 
       if (top) {
         return (
-          <div class="min-w-0 flex flex-wrap items-center gap-1.5 overflow-hidden py-0.5" onClick={e => e.stopPropagation()}>
+          <div
+            class="min-w-0 flex flex-wrap items-center gap-1.5 overflow-hidden py-0.5"
+            onClick={e => e.stopPropagation()}
+          >
             <NTooltip trigger="hover">
               {{
                 trigger: () => (
-                  <NTag size="small" bordered={false} type={top.confidenceScore >= 85 ? 'info' : 'default'}>
-                    <span class="block max-w-[155px] truncate">
-                      推荐：{top.deCnName} {Math.round(top.confidenceScore)}%
-                    </span>
-                  </NTag>
+                  <span
+                    class={`inline-flex max-w-[165px] items-center gap-1 truncate rounded-md px-2 py-0.5 text-xs font-medium ${
+                      top.confidenceScore >= 85
+                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300'
+                    }`}
+                  >
+                    <span class="truncate">{top.deCnName}</span>
+                    <span class="shrink-0 font-mono text-[11px] opacity-80">{Math.round(top.confidenceScore)}%</span>
+                  </span>
                 ),
                 default: () =>
                   `${top.matchReason}${top.priorConfirmCount ? ` · 历史确认 ${top.priorConfirmCount} 次` : ''}`
@@ -775,12 +780,12 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
             <NButton size="tiny" type="primary" secondary onClick={() => adoptCandidate(row, top)}>
               采纳
             </NButton>
-            {moreCnt > 0 && <span class="text-[11px] text-slate-400">+{moreCnt}</span>}
+            {moreCnt > 0 && <span class="text-[11px] text-slate-400 font-mono">+{moreCnt}</span>}
           </div>
         );
       }
 
-      return <span class="text-xs text-slate-400">待对标</span>;
+      return <span class="text-xs text-slate-400 dark:text-neutral-500">待对标</span>;
     }
   },
   {
@@ -790,28 +795,30 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
     render: row => {
       const names = row.dqNamesJson || [];
       if (row.included === '0' || !names.length) {
-        return <span class="text-xs text-slate-300">—</span>;
+        return <span class="text-xs text-slate-300 dark:text-neutral-700">—</span>;
       }
       return (
         <div class="min-w-0 flex flex-wrap gap-1 overflow-hidden py-0.5">
           {names.map(dq => (
-            <NTag key={dq} size="tiny" bordered={false} type="info" class="max-w-full">
-              <span class="block max-w-[92px] truncate" title={dq}>
-                {dq}
-              </span>
-            </NTag>
+            <span
+              key={dq}
+              title={dq}
+              class="max-w-[96px] truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700 font-medium dark:bg-neutral-800 dark:text-neutral-300"
+            >
+              {dq}
+            </span>
           ))}
         </div>
       );
     }
   },
   {
-    title: '代码集与清洗规则',
+    title: '代码集与清洗',
     key: 'codeAndClean',
-    width: 215,
+    width: 210,
     render: row => {
       if (row.included === '0') {
-        return <span class="text-xs text-slate-300">—</span>;
+        return <span class="text-xs text-slate-300 dark:text-neutral-700">—</span>;
       }
       const ruleCnt = (row.cleanRulesJson || []).length;
       const suggestCnt = recommendMap.value[row.sourceColName.toLowerCase()]?.cleaningSuggestions?.length || 0;
@@ -819,25 +826,25 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
       return (
         <div class="min-w-0 flex flex-col gap-1 overflow-hidden py-0.5">
           {row.codeSetId && (
-            <NTooltip trigger="hover">
-              {{
-                trigger: () => (
-                  <NTag size="tiny" type="info" bordered={false} class="max-w-full self-start">
-                    <span class="block max-w-[180px] truncate">{csLabel}</span>
-                  </NTag>
-                ),
-                default: () => csLabel
-              }}
-            </NTooltip>
+            <span class="truncate text-xs text-slate-700 font-medium dark:text-neutral-200" title={csLabel}>
+              {csLabel}
+            </span>
           )}
-          <div class="flex flex-wrap items-center gap-1.5">
-            <NTag size="tiny" bordered={false} type={ruleCnt > 0 ? 'primary' : 'default'}>
+          <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <span
+              class={
+                ruleCnt > 0
+                  ? 'text-primary font-medium'
+                  : 'text-slate-400 dark:text-neutral-500'
+              }
+            >
               清洗 {ruleCnt} 步
-            </NTag>
+            </span>
             {suggestCnt > 0 && ruleCnt === 0 && (
-              <NTag size="tiny" bordered={false} type="warning">
+              <span class="inline-flex items-center gap-1 text-amber-600 font-medium dark:text-amber-400">
+                <span class="h-1.5 w-1.5 rounded-full bg-amber-500" />
                 建议 +{suggestCnt}
-              </NTag>
+              </span>
             )}
           </div>
         </div>
@@ -845,12 +852,12 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
     }
   },
   {
-    title: '数据项',
+    title: '目标数据项',
     key: 'targetColName',
     width: 190,
     render: row => {
       if (row.included === '0') {
-        return <span class="text-xs text-slate-300">—</span>;
+        return <span class="text-xs text-slate-300 dark:text-neutral-700">—</span>;
       }
       const aligned = row.deId != null && row.stdApprovalStatus === 'APPROVED';
       const subText = row.targetColComment ? `${row.targetColComment} · ${row.targetDataType}` : row.targetDataType;
@@ -859,14 +866,14 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
           <span
             class={
               aligned
-                ? 'truncate font-mono font-semibold text-emerald-700 dark:text-emerald-400'
-                : 'truncate font-mono text-slate-600 dark:text-slate-300'
+                ? 'truncate text-emerald-700 font-semibold font-mono dark:text-emerald-400'
+                : 'truncate text-slate-600 font-mono dark:text-neutral-300'
             }
             title={row.targetColName}
           >
             {row.targetColName}
           </span>
-          <span class="truncate font-mono text-[10.5px] text-slate-400" title={subText}>
+          <span class="truncate text-[10.5px] text-slate-400 font-mono" title={subText}>
             {subText}
           </span>
         </div>
@@ -876,13 +883,13 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
   {
     title: '操作',
     key: 'actions',
-    width: 96,
+    width: 82,
     fixed: 'right',
-    align: 'center',
+    align: 'right',
     render: row => (
       <div onClick={e => e.stopPropagation()}>
-        <NButton size="tiny" type="primary" quaternary onClick={() => openColumnDrawer(row)}>
-          配置 / 详情
+        <NButton size="tiny" secondary onClick={() => openColumnDrawer(row)}>
+          配置
         </NButton>
       </div>
     )
@@ -916,91 +923,133 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col gap-3.5">
-    <!-- 顶部统一智能工作栏 -->
-    <NCard size="small" :bordered="true" class="rounded-xl">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <NSpace align="center" :size="8">
-          <NButton size="small" type="primary" :loading="recommending" @click="runSemanticRecommend">
-            一键智能语义对标
-          </NButton>
-          <NButton size="small" type="success" secondary @click="batchAdoptHighConfidence">
-            一键采纳高置信项 (≥85%)
-          </NButton>
-          <NDivider vertical />
-          <NButton size="small" secondary :loading="profileTriggering" @click="triggerLiveProfile">
-            立即实时探查
-          </NButton>
-          <NButton size="small" quaternary type="primary" @click="sampleModalShow = true">查看源表脱敏样例</NButton>
-        </NSpace>
-
+    <!-- 统一字段对标工作区 -->
+    <section
+      class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
+    >
+      <!-- 主工具栏：左侧进度与状态 · 右侧克制命令组（单一主按钮） -->
+      <header
+        class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 dark:border-neutral-800/80"
+      >
         <div class="flex flex-wrap items-center gap-3">
-          <NRadioGroup v-model:value="alignFilter" size="small">
-            <NRadioButton value="ALL">全部 ({{ businessCols.length }})</NRadioButton>
-            <NRadioButton value="UNALIGNED">
-              未对标 ({{ Math.max(0, alignedStats.total - alignedStats.aligned) }})
-            </NRadioButton>
-            <NRadioButton value="ALIGNED">已对标 ({{ alignedStats.aligned }})</NRadioButton>
-            <NRadioButton value="ATTENTION">需关注 ({{ attentionCount }})</NRadioButton>
-          </NRadioGroup>
+          <span class="text-sm text-slate-900 font-semibold dark:text-neutral-100">字段标准对标</span>
 
           <div
-            class="flex items-center gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1 dark:border-neutral-800 dark:bg-neutral-900/50"
+            class="flex items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50/80 px-2.5 py-0.5 text-xs dark:border-neutral-800 dark:bg-neutral-900/60"
           >
-            <span class="text-xs font-medium text-slate-600 dark:text-slate-300">
-              对标进度
-              <span class="font-mono font-semibold text-primary">
-                {{ alignedStats.aligned }}/{{ alignedStats.total }}
-              </span>
+            <span class="text-slate-500 dark:text-neutral-400">对标进度</span>
+            <span
+              class="font-semibold font-mono tabular-nums"
+              :class="
+                alignedStats.total > 0 && alignedStats.aligned === alignedStats.total
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-900 dark:text-neutral-100'
+              "
+            >
+              {{ alignedStats.aligned }}/{{ alignedStats.total }}
             </span>
-            <div class="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+            <div class="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200 dark:bg-neutral-800">
               <div
-                class="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                class="h-full rounded-full transition-all duration-300"
+                :class="alignedStats.rate === 100 ? 'bg-emerald-500' : 'bg-primary'"
                 :style="{ width: `${alignedStats.rate}%` }"
               />
             </div>
-            <span class="font-mono text-[11px] text-slate-500 tabular-nums">{{ alignedStats.rate }}%</span>
+            <span class="text-[11px] text-slate-400 font-mono tabular-nums">{{ alignedStats.rate }}%</span>
           </div>
 
-          <NTag v-if="alignedStats.pending > 0" size="small" type="warning" :bordered="false">
-            ⏳ {{ alignedStats.pending }} 项待审批
-          </NTag>
+          <span
+            v-if="alignedStats.pending > 0"
+            class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] text-amber-700 font-medium dark:bg-amber-950/60 dark:text-amber-300"
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            待审批 {{ alignedStats.pending }}
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <NButton size="small" quaternary :loading="profileTriggering" @click="triggerLiveProfile">
+            <template #icon>
+              <icon-carbon-renew />
+            </template>
+            实时探查
+          </NButton>
+          <NButton size="small" quaternary @click="sampleModalShow = true">
+            <template #icon>
+              <icon-carbon-list />
+            </template>
+            脱敏样例
+          </NButton>
+          <div class="mx-0.5 h-4 w-px bg-slate-200 dark:bg-neutral-700" />
+          <NButton size="small" secondary @click="batchAdoptHighConfidence">
+            <template #icon>
+              <icon-carbon-checkmark />
+            </template>
+            采纳高置信 (≥85%)
+          </NButton>
+          <NButton size="small" type="primary" :loading="recommending" @click="runSemanticRecommend">
+            <template #icon>
+              <icon-carbon-flash />
+            </template>
+            智能语义对标
+          </NButton>
+        </div>
+      </header>
+
+      <!-- 次级筛选与门禁状态条 -->
+      <div
+        class="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-slate-50/45 px-4 py-2 dark:border-neutral-800/80 dark:bg-neutral-900/35"
+      >
+        <NRadioGroup v-model:value="alignFilter" size="small">
+          <NRadioButton value="ALL">全部 {{ businessCols.length }}</NRadioButton>
+          <NRadioButton value="UNALIGNED">
+            未对标 {{ Math.max(0, alignedStats.total - alignedStats.aligned) }}
+          </NRadioButton>
+          <NRadioButton value="ALIGNED">已对标 {{ alignedStats.aligned }}</NRadioButton>
+          <NRadioButton value="ATTENTION">需关注 {{ attentionCount }}</NRadioButton>
+        </NRadioGroup>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span
+            v-if="alignedStats.total > 0 && alignedStats.aligned === alignedStats.total && alignedStats.pending === 0"
+            class="inline-flex items-center gap-1.5 text-emerald-600 font-medium dark:text-emerald-400"
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            全字段已达标，可进入下一步建表
+          </span>
+          <span v-else class="text-slate-400 dark:text-neutral-500">
+            点击任意行配置详情 · 勾选「入标」字段需全部对标后方可建表
+          </span>
+          <span
+            v-if="alignedStats.excluded > 0"
+            class="rounded bg-slate-200/70 px-1.5 py-0.5 text-[11px] text-slate-500 tabular-nums dark:bg-neutral-800 dark:text-neutral-400"
+          >
+            已剔除 {{ alignedStats.excluded }} 列
+          </span>
         </div>
       </div>
 
-      <NAlert v-if="alignedStats.pending > 0" type="warning" :bordered="false" class="mt-2.5 rounded-lg text-xs">
-        当前有
-        <strong>{{ alignedStats.pending }}</strong>
-        个字段关联了尚未审批通过的新增数据元或限定词。您可以安全保存任务草稿；在管理员完成标准审批前，系统将锁定后续物理建表与正式发布，审批通过后会自动回填解锁。
-      </NAlert>
+      <!-- 待审批阻断提醒（仅存在待审批项时展示） -->
       <div
-        v-else-if="alignedStats.total === 0 || alignedStats.aligned < alignedStats.total"
-        class="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-1.5 text-xs text-slate-600 dark:border-blue-900/40 dark:bg-blue-950/25 dark:text-slate-300"
+        v-if="alignedStats.pending > 0"
+        class="flex items-center gap-2 border-b border-amber-200/70 bg-amber-50/60 px-4 py-2 text-xs text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/25 dark:text-amber-300"
       >
+        <icon-carbon-warning-alt class="shrink-0 text-14px" />
         <span>
-          <strong class="text-primary">全字段标准化门禁：</strong>
-          所有勾选「入标」的字段须 100% 完成数据元对标后才可进入第 3
-          步建表与发布（无需落表的冗余字段可取消左侧勾选剔除，随时支持「暂存草稿」）。
-        </span>
-        <span v-if="alignedStats.excluded > 0" class="shrink-0 text-[11px] text-slate-400">
-          已剔除 {{ alignedStats.excluded }} 列
+          当前有
+          <strong>{{ alignedStats.pending }}</strong>
+          个字段关联了待审批的新数据元或限定词，可先暂存草稿；审批通过后系统将自动回填解锁建表与发布。
         </span>
       </div>
-    </NCard>
 
-    <!-- 100% 全宽清爽总览表：直接透出核心探查指标 + 对标状态 + 快捷采纳 -->
-    <NCard size="small" title="字段对标与质量概览" :bordered="true" class="rounded-xl">
-      <template #header-extra>
-        <span class="text-xs text-slate-400">
-          点击任意字段行或右侧「配置 / 详情」打开配置与深度探查抽屉 · 高置信推荐支持行内一键采纳
-        </span>
-      </template>
-
+      <!-- 全宽对标总览表 -->
       <NSpin :show="profileLoading">
         <NDataTable
           :columns="overviewColumns"
           :data="filteredBusinessCols"
           :row-key="row => row.sourceColName"
-          :scroll-x="1260"
+          :bordered="false"
+          :scroll-x="1200"
           :max-height="600"
           size="small"
           class="align-overview-table"
@@ -1018,24 +1067,28 @@ onMounted(() => {
           "
         />
       </NSpin>
-    </NCard>
+    </section>
 
-    <!-- 右侧滑出式：单字段完整配置 + 深度探查画像抽屉（支持上一列 / 下一列连续核对） -->
+    <!-- 右侧滑出式：单字段完整配置 + 深度探查画像抽屉 -->
     <NDrawer v-model:show="configDrawerShow" :width="640" placement="right">
-      <NDrawerContent v-if="selectedColumn" closable>
+      <NDrawerContent v-if="selectedColumn" closable :native-scrollbar="false">
         <template #header>
-          <div class="flex w-full items-center justify-between gap-3 pr-4">
-            <div class="flex min-w-0 items-center gap-2">
-              <span class="font-mono text-sm font-semibold text-slate-800 dark:text-slate-100">
+          <div class="w-full flex items-center justify-between gap-3 pr-4">
+            <div class="min-w-0 flex items-center gap-2">
+              <span class="text-sm text-slate-900 font-semibold font-mono dark:text-neutral-100">
                 {{ selectedColumn.sourceColName }}
               </span>
-              <NTag size="tiny" :bordered="false" type="info">{{ selectedColumn.sourceDataType }}</NTag>
+              <span
+                class="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500 font-mono dark:bg-neutral-800 dark:text-neutral-400"
+              >
+                {{ selectedColumn.sourceDataType }}
+              </span>
               <span v-if="selectedColumn.sourceColComment" class="truncate text-xs text-slate-400">
                 {{ selectedColumn.sourceColComment }}
               </span>
             </div>
             <div class="flex shrink-0 items-center gap-1.5">
-              <span class="mr-1 font-mono text-xs text-slate-400">
+              <span class="mr-1 text-xs text-slate-400 font-mono tabular-nums">
                 {{ selectedColIndex >= 0 ? selectedColIndex + 1 : 1 }} / {{ filteredBusinessCols.length || 1 }}
               </span>
               <NButton size="tiny" secondary :disabled="selectedColIndex <= 0" @click="stepColumn(-1)">上一列</NButton>
@@ -1052,72 +1105,84 @@ onMounted(() => {
         </template>
 
         <div class="flex flex-col gap-4">
-          <!-- 分区 1：AI Top-3 推荐候选卡片 -->
+          <!-- 分区 1：智能 Top-3 推荐候选 -->
           <div
             v-if="selectedColRecommend?.candidates?.length && selectedColumn.stdApprovalStatus !== 'PENDING_APPROVAL'"
-            class="rounded-lg border border-blue-100 bg-blue-50/40 p-3 dark:border-blue-900/40 dark:bg-blue-950/20"
+            class="rounded-xl border border-slate-200/80 bg-slate-50/55 p-3.5 dark:border-neutral-800 dark:bg-neutral-900/45"
           >
-            <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                智能语义 Top-3 推荐（点选即采纳）
-              </span>
-              <span v-if="selectedColRecommend.consensusSummary" class="text-[11px] text-emerald-600">
+            <div class="mb-2.5 flex items-center justify-between gap-2">
+              <span class="text-xs text-slate-700 font-semibold dark:text-neutral-200">智能语义推荐（点选即采纳）</span>
+              <span
+                v-if="selectedColRecommend.consensusSummary"
+                class="text-[11px] text-emerald-600 dark:text-emerald-400"
+              >
                 {{ selectedColRecommend.consensusSummary }}
               </span>
             </div>
             <div class="grid grid-cols-1 gap-2">
-              <div
+              <button
                 v-for="cand in selectedColRecommend.candidates.slice(0, 3)"
                 :key="String(cand.deId)"
-                class="flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-colors"
+                type="button"
+                class="w-full flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors"
                 :class="
                   String(selectedColumn.deId) === String(cand.deId)
-                    ? 'border-emerald-400 bg-emerald-50/70 dark:border-emerald-700 dark:bg-emerald-950/30'
-                    : 'border-slate-200/80 bg-white hover:border-primary/50 dark:border-neutral-800 dark:bg-neutral-900/70'
+                    ? 'border-emerald-400/90 bg-emerald-50/60 dark:border-emerald-700 dark:bg-emerald-950/30'
+                    : 'border-slate-200/90 bg-white hover:border-primary/50 dark:border-neutral-800 dark:bg-neutral-950'
                 "
                 @click="adoptCandidate(selectedColumn, cand)"
               >
-                <div class="flex min-w-0 flex-col gap-0.5">
+                <div class="min-w-0 flex flex-col gap-0.5">
                   <div class="flex items-center gap-1.5">
-                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                      {{ String(selectedColumn.deId) === String(cand.deId) ? '✓ ' : '' }}{{ cand.deCnName }}
+                    <icon-carbon-checkmark-filled
+                      v-if="String(selectedColumn.deId) === String(cand.deId)"
+                      class="shrink-0 text-13px text-emerald-600 dark:text-emerald-400"
+                    />
+                    <span class="truncate text-xs text-slate-900 font-semibold dark:text-neutral-100">
+                      {{ cand.deCnName }}
                     </span>
-                    <span v-if="cand.deInternalId" class="font-mono text-[11px] text-slate-400">
+                    <span v-if="cand.deInternalId" class="text-[11px] text-slate-400 font-mono">
                       {{ cand.deInternalId }}
                     </span>
                   </div>
-                  <span class="truncate text-[11px] text-slate-500">{{ cand.matchReason }}</span>
+                  <span class="truncate text-[11px] text-slate-500 dark:text-neutral-400">{{ cand.matchReason }}</span>
                 </div>
-                <NTag size="small" :bordered="false" :type="cand.confidenceScore >= 85 ? 'success' : 'default'">
+                <span
+                  class="shrink-0 rounded-md px-2 py-0.5 text-xs font-mono font-semibold tabular-nums"
+                  :class="
+                    cand.confidenceScore >= 85
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300'
+                  "
+                >
                   {{ Math.round(cand.confidenceScore) }}%
-                </NTag>
-              </div>
+                </span>
+              </button>
             </div>
           </div>
 
           <!-- 分区 2：标准对标、代码集与清洗配置表单 -->
-          <div
-            class="rounded-lg border border-slate-200/80 bg-slate-50/40 p-3.5 dark:border-neutral-800 dark:bg-neutral-900/40"
-          >
-            <div class="mb-3 flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">标准化对标与规则绑定</span>
-              <div class="flex items-center gap-2">
-                <NButton size="tiny" quaternary type="primary" @click="openNewDeDrawer(selectedColumn)">
-                  + 申请新数据元
-                </NButton>
-                <NButton size="tiny" quaternary type="primary" @click="openNewDqDrawer(selectedColumn)">
-                  + 申请新限定词
-                </NButton>
+          <div>
+            <div class="mb-2.5 flex items-center justify-between">
+              <span class="text-xs text-slate-700 font-semibold dark:text-neutral-200">标准化对标与规则绑定</span>
+              <div class="flex items-center gap-1.5">
+                <NButton size="tiny" quaternary @click="openNewDeDrawer(selectedColumn)">+ 申请新数据元</NButton>
+                <NButton size="tiny" quaternary @click="openNewDqDrawer(selectedColumn)">+ 申请新限定词</NButton>
               </div>
             </div>
 
             <NForm label-placement="top" size="small" :show-feedback="false" class="space-y-3">
               <NFormItem label="标准数据元（仅已审批生效）">
                 <div v-if="selectedColumn.stdApprovalStatus === 'PENDING_APPROVAL'" class="w-full">
-                  <NAlert type="warning" :bordered="false" class="rounded-lg text-xs">
-                    ⏳ 已提交新数据元「{{ selectedColumn.pendingDeName || '新标准申请' }}」待管理员审批（单号
-                    {{ selectedColumn.pendingDeOrderId || '-' }}），审批通过后将自动回填解锁。
-                  </NAlert>
+                  <div
+                    class="flex items-start gap-2 rounded-lg border border-amber-200/80 bg-amber-50/60 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300"
+                  >
+                    <icon-carbon-time class="mt-0.5 shrink-0 text-14px" />
+                    <span>
+                      已提交新数据元「{{ selectedColumn.pendingDeName || '新标准申请' }}」待审批（单号
+                      {{ selectedColumn.pendingDeOrderId || '-' }}），审批通过后自动回填解锁。
+                    </span>
+                  </div>
                 </div>
                 <NSelect
                   v-else
@@ -1143,7 +1208,7 @@ onMounted(() => {
               </NFormItem>
 
               <NFormItem label="标准代码集与码值映射">
-                <div class="flex w-full items-center gap-2">
+                <div class="w-full flex items-center gap-2">
                   <NSelect
                     filterable
                     clearable
@@ -1157,58 +1222,53 @@ onMounted(() => {
                     v-if="selectedColumn.codeSetId"
                     size="small"
                     secondary
-                    type="info"
                     @click="openCodeMapWorkbench(selectedColumn)"
                   >
-                    码值映射对照
+                    码值映射
                   </NButton>
                 </div>
               </NFormItem>
 
               <NFormItem label="字段清洗规则链">
-                <div class="flex w-full flex-col gap-2">
+                <div class="w-full flex flex-col gap-2">
                   <div
-                    class="flex items-center justify-between gap-2 rounded-md border border-slate-200/80 bg-white px-3 py-2 dark:border-neutral-800 dark:bg-neutral-900/70"
+                    class="flex items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-slate-50/50 px-3 py-2 dark:border-neutral-800 dark:bg-neutral-900/50"
                   >
-                    <div class="flex flex-wrap gap-1">
+                    <div class="flex flex-wrap gap-1.5">
                       <template v-if="(selectedColumn.cleanRulesJson || []).length">
-                        <NTag
+                        <span
                           v-for="(r, idx) in selectedColumn.cleanRulesJson"
                           :key="`${idx}_${r.ruleCode}`"
-                          size="tiny"
-                          type="primary"
-                          :bordered="false"
+                          class="rounded bg-blue-50 px-2 py-0.5 text-[11px] text-primary font-medium dark:bg-blue-950/60"
                         >
                           {{ idx + 1 }}. {{ r.ruleName || r.ruleCode }}
-                        </NTag>
+                        </span>
                       </template>
                       <span v-else class="text-xs text-slate-400">暂未配置清洗规则</span>
                     </div>
-                    <NButton size="tiny" type="primary" secondary @click="openRuleDrawer(selectedColumn)">
-                      配置规则链
-                    </NButton>
+                    <NButton size="tiny" secondary @click="openRuleDrawer(selectedColumn)">配置规则链</NButton>
                   </div>
 
                   <!-- 探查驱动清洗建议 -->
                   <div
                     v-if="selectedColRecommend?.cleaningSuggestions?.length"
-                    class="rounded-md border border-amber-200/80 bg-amber-50/40 p-2.5 dark:border-amber-900/40 dark:bg-amber-950/20"
+                    class="rounded-lg border border-amber-200/80 bg-amber-50/40 p-2.5 dark:border-amber-900/40 dark:bg-amber-950/20"
                   >
-                    <div class="mb-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                      探查驱动清洗建议（一键采纳）
+                    <div class="mb-1.5 text-[11px] text-amber-800 font-semibold dark:text-amber-300">
+                      探查驱动清洗建议
                     </div>
                     <div class="flex flex-col gap-1.5">
                       <div
                         v-for="s in selectedColRecommend.cleaningSuggestions"
                         :key="s.ruleCode"
-                        class="flex items-center justify-between gap-2 rounded bg-white/90 px-2.5 py-1.5 text-xs dark:bg-neutral-900/80"
+                        class="flex items-center justify-between gap-2 rounded-md bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70 dark:bg-neutral-900/80 dark:ring-neutral-800"
                       >
-                        <div class="flex min-w-0 flex-col">
-                          <span class="font-medium text-slate-700 dark:text-slate-200">{{ s.ruleName }}</span>
+                        <div class="min-w-0 flex flex-col">
+                          <span class="text-slate-800 font-medium dark:text-neutral-200">{{ s.ruleName }}</span>
                           <span class="text-[11px] text-slate-400">{{ s.reason }}</span>
                         </div>
                         <NButton size="tiny" type="primary" secondary @click="addCleaningSuggestionToSelected(s)">
-                          一键采纳
+                          采纳
                         </NButton>
                       </div>
                     </div>
@@ -1218,14 +1278,19 @@ onMounted(() => {
 
               <!-- 数据项实时派生结果 -->
               <div
-                class="flex items-center justify-between rounded-md border border-emerald-200/70 bg-emerald-50/50 px-3 py-2 text-xs dark:border-emerald-900/40 dark:bg-emerald-950/25"
+                class="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 py-2 text-xs dark:border-neutral-800 dark:bg-neutral-900/60"
               >
                 <div class="flex items-center gap-2">
-                  <span class="text-slate-500">数据项：</span>
-                  <span class="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span class="text-slate-500">派生数据项</span>
+                  <span class="text-slate-900 font-semibold font-mono dark:text-neutral-100">
                     {{ selectedColumn.targetColName }}
                   </span>
-                  <span class="font-mono text-[11px] text-slate-500">{{ selectedColumn.targetDataType }}</span>
+                  <span
+                    class="rounded bg-white px-1.5 py-0.5 text-[11px] text-slate-500 font-mono ring-1 ring-slate-200/70 dark:bg-neutral-800 dark:text-neutral-400 dark:ring-neutral-700"
+                  >
+                    {{ selectedColumn.targetDataType }}
+                  </span>
                 </div>
                 <span v-if="selectedColumn.targetColComment" class="truncate text-[11px] text-slate-500">
                   {{ selectedColumn.targetColComment }}
@@ -1234,11 +1299,14 @@ onMounted(() => {
             </NForm>
           </div>
 
-          <!-- 分区 3：深度数据探查画像（完整 4 格指标 + Top-8 高频值分布） -->
-          <div>
+          <!-- 分区 3：深度数据探查画像 -->
+          <div class="border-t border-slate-100 pt-3.5 dark:border-neutral-800/80">
             <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">完整数据探查画像</span>
-              <NButton size="tiny" quaternary type="primary" :loading="profileTriggering" @click="triggerLiveProfile">
+              <span class="text-xs text-slate-700 font-semibold dark:text-neutral-200">完整数据探查画像</span>
+              <NButton size="tiny" quaternary :loading="profileTriggering" @click="triggerLiveProfile">
+                <template #icon>
+                  <icon-carbon-renew />
+                </template>
                 刷新探查
               </NButton>
             </div>
@@ -1248,8 +1316,8 @@ onMounted(() => {
       </NDrawerContent>
     </NDrawer>
 
-    <!-- 独立宽屏弹窗：源表脱敏样例（告别窄栏挤压） -->
-    <NModal v-model:show="sampleModalShow" preset="card" title="源表动态脱敏样例预览" class="w-[980px] max-w-[94vw]">
+    <!-- 独立宽屏弹窗：源表脱敏样例 -->
+    <NModal v-model:show="sampleModalShow" preset="card" title="源表动态脱敏样例预览" class="max-w-[94vw] w-[980px]">
       <TableSampleTab v-if="tableDetail" :table-detail="tableDetail" />
       <NEmpty v-else description="请先选择源表以查看动态脱敏样例" class="py-10" />
     </NModal>
@@ -1269,7 +1337,7 @@ onMounted(() => {
     <!-- 复用码值映射工作台抽屉 -->
     <CodeMappingWorkbenchDrawer v-model:show="codeMapDrawerShow" :default-code-set-id="codeMapDefaultCodeSetId" />
 
-    <!-- 复用标准数据元 / 限定词新建申请抽屉（严走审批闭环，自动带出当前聚焦列） -->
+    <!-- 复用标准数据元 / 限定词新建申请抽屉 -->
     <StdDeFormDrawer
       v-model:show="newDeDrawerShow"
       :default-column-id="applyingCol?.sourceColumnId ?? null"
@@ -1280,13 +1348,26 @@ onMounted(() => {
 </template>
 
 <style scoped>
+:deep(.align-overview-table .n-data-table-th) {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgb(100 116 139);
+  background-color: transparent;
+}
+
 :deep(.align-overview-table .n-data-table-td) {
   overflow: hidden;
   vertical-align: middle;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.dark :deep(.align-overview-table .n-data-table-th) {
+  color: rgb(163 163 163);
 }
 
 :deep(.align-active-row td) {
-  background-color: rgba(37, 99, 235, 0.06) !important;
+  background-color: rgba(37, 99, 235, 0.05) !important;
 }
 
 :deep(.align-active-row td:first-child) {
@@ -1294,6 +1375,6 @@ onMounted(() => {
 }
 
 :deep(.align-excluded-row td) {
-  opacity: 0.52;
+  opacity: 0.48;
 }
 </style>
