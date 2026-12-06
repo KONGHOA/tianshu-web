@@ -31,8 +31,8 @@ export function createRouteGuard(router: Router) {
     const hasRole = authStore.userInfo.roles.some(role => routeRoles.includes(role));
     const hasAuth = authStore.isStaticSuper || !routeRoles.length || hasRole;
 
-    // if it is login route when logged in, then switch to the root page
-    if (to.name === loginRoute && isLogin) {
+    // 仅当本地 token 存在且服务端会话已校验通过时，访问登录页才重定向到首页，防止过期 token 锁死 /login
+    if (to.name === loginRoute && isLogin && Boolean(authStore.userInfo.user?.userId)) {
       return { name: rootRoute };
     }
 
@@ -108,7 +108,20 @@ async function initRoute(to: RouteLocationNormalized): Promise<RouteLocationRaw 
 
   if (!routeStore.isInitAuthRoute) {
     // initialize the auth route
-    await routeStore.initAuthRoute();
+    const initialized = await routeStore.initAuthRoute();
+
+    // 若因会话 401 过期导致初始化失败，直接阻断并跳转登录页，杜绝渲染半残业务页
+    if (!initialized) {
+      const loginRoute: RouteKey = 'login';
+      if (to.name === loginRoute) {
+        return null;
+      }
+      const query = getRouteQueryOfLoginRoute(to, routeStore.routeHome);
+      return {
+        name: loginRoute,
+        query
+      };
+    }
 
     // the route is captured by the "not-found" route because the auth route is not initialized
     // after the auth route is initialized, redirect to the original route

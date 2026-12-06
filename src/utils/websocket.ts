@@ -1,5 +1,6 @@
 import { useWebSocket } from '@vueuse/core';
 import { useNoticeStore } from '@/store/modules/notice';
+import { formatNoticeTime } from './sse-message';
 import { localStg } from './storage';
 
 /**
@@ -46,7 +47,7 @@ export const initWebSocket = (url: string) => {
       useNoticeStore().addNotice({
         message: e.data,
         read: false,
-        time: new Date().toLocaleString()
+        time: formatNoticeTime()
       });
 
       window.$notification?.create({
