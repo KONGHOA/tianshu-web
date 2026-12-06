@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import { computed, onActivated, onMounted, ref } from 'vue';
-import { NButton, NSpace, NTag } from 'naive-ui';
+import { NButton, NEllipsis, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
   fetchGetProcReconcileBills,
@@ -43,9 +43,11 @@ const ruleSaving = ref(false);
 const ruleForm = ref<Record<string, any>>({
   procTaskId: null,
   ruleName: '',
-  reconcileLevel: 'L1_ROW_COUNT',
-  toleranceRate: 0,
-  autoRepairEnabled: '0',
+  checkCount: '1',
+  checkFingerprint: '0',
+  toleranceCount: 0,
+  toleranceRatio: 0,
+  autoWriteOff: '1',
   enabled: '1'
 });
 
@@ -70,30 +72,45 @@ const kpiCards = computed(() => [
 ]);
 
 const billColumns = computed<DataTableColumns<Record<string, any>>>(() => [
-  { title: '对账单号', key: 'billNo', width: 170 },
+  {
+    title: '对账单号',
+    key: 'providerBillNo',
+    width: 280,
+    render: row => {
+      const billNo = row.providerBillNo || row.accepterBillNo || '-';
+      return (
+        <div class="text-xs leading-5">
+          <NEllipsis class="max-w-260px font-mono font-medium">{billNo}</NEllipsis>
+          {row.reconcileCondition && (
+            <div class="text-11px text-neutral-400 font-mono">批次：{row.reconcileCondition}</div>
+          )}
+        </div>
+      );
+    }
+  },
   {
     title: '源表 → 目标标准表',
     key: 'tables',
     minWidth: 230,
     render: row => (
-      <div class="text-xs">
-        <div class="text-neutral-600 dark:text-neutral-300">源：{row.sourceTableName || '-'}</div>
-        <div class="text-emerald-700 dark:text-emerald-400">标：{row.targetTableName || '-'}</div>
+      <div class="text-xs leading-5">
+        <div class="text-neutral-600 dark:text-neutral-300">源：{row.sourceName || '-'}</div>
+        <div class="text-emerald-700 dark:text-emerald-400">标：{row.sourceLocation || '-'}</div>
       </div>
     )
   },
   {
     title: '守恒明细（源读入 = 标化入库 + 去重 + 隔离）',
     key: 'conservation',
-    minWidth: 290,
+    minWidth: 300,
     render: row => (
       <div class="flex flex-wrap items-center gap-1.5 text-xs">
         <NTag size="small" bordered={false}>
-          源 {Number(row.sourceCount ?? 0).toLocaleString('zh-CN')}
+          源 {Number(row.providerCount ?? 0).toLocaleString('zh-CN')}
         </NTag>
         <span>=</span>
         <NTag size="small" bordered={false} type="success">
-          入库 {Number(row.targetCount ?? 0).toLocaleString('zh-CN')}
+          入库 {Number(row.accepterCount ?? 0).toLocaleString('zh-CN')}
         </NTag>
         <span>+</span>
         <NTag size="small" bordered={false} type="info">
@@ -109,7 +126,7 @@ const billColumns = computed<DataTableColumns<Record<string, any>>>(() => [
   {
     title: '差异行数',
     key: 'diffCount',
-    width: 100,
+    width: 96,
     render: row => (
       <span class={Number(row.diffCount || 0) !== 0 ? 'font-semibold text-rose-600' : 'text-emerald-600'}>
         {row.diffCount ?? 0}
@@ -119,32 +136,48 @@ const billColumns = computed<DataTableColumns<Record<string, any>>>(() => [
   {
     title: '对账结论',
     key: 'billStatus',
-    width: 110,
+    width: 136,
     render: row => {
-      const m: Record<string, { type: 'success' | 'error' | 'warning' | 'default'; label: string }> = {
-        PASSED: { type: 'success', label: '守恒平账' },
-        FAILED: { type: 'error', label: '差异异常' },
-        WRITTEN_OFF: { type: 'warning', label: '人工核销' }
-      };
-      const c = m[row.billStatus] || { type: 'default', label: row.billStatus || '-' };
+      const isAutoWriteOff = row.writeOffBy === 'AUTO_PROC' || row.writeOffBy === 'AUTO_GA213';
+      let meta: { type: 'success' | 'info' | 'error' | 'warning' | 'default'; label: string };
+      if (row.billStatus === 'WRITTEN_OFF') {
+        meta = isAutoWriteOff
+          ? { type: 'success', label: '守恒平账（已销账）' }
+          : { type: 'warning', label: '人工核销' };
+      } else if (row.billStatus === 'MATCHED') {
+        meta = { type: 'info', label: '守恒平账（待销账）' };
+      } else if (row.billStatus === 'FAILED') {
+        meta = { type: 'error', label: '差异异常' };
+      } else if (row.billStatus === 'SUPERSEDED') {
+        meta = { type: 'warning', label: '已重发替代' };
+      } else if (row.billStatus === 'UNRECONCILED') {
+        meta = { type: 'default', label: '未对账' };
+      } else {
+        meta = { type: 'default', label: row.billStatus || '-' };
+      }
       return (
-        <NTag size="small" bordered={false} type={c.type}>
-          {c.label}
+        <NTag size="small" bordered={false} type={meta.type}>
+          {meta.label}
         </NTag>
       );
     }
   },
-  { title: '核对时间', key: 'createTime', width: 160 },
+  {
+    title: '核对时间',
+    key: 'reconcileTime',
+    width: 165,
+    render: row => <span class="font-mono text-xs">{row.reconcileTime || row.createTime || '-'}</span>
+  },
   {
     title: '操作',
     key: 'actions',
-    width: 170,
+    width: 160,
     fixed: 'right',
     render: row => (
       <NSpace size={4}>
-        {row.billStatus === 'FAILED' && (
+        {(row.billStatus === 'FAILED' || row.billStatus === 'MATCHED') && (
           <NButton size="tiny" type="warning" quaternary onClick={() => openWriteOff(row)}>
-            人工核销
+            {row.billStatus === 'FAILED' ? '人工核销' : '确认销账'}
           </NButton>
         )}
         {row.instanceId && (
@@ -162,27 +195,33 @@ const ruleColumns = computed<DataTableColumns<Record<string, any>>>(() => [
   {
     title: '关联任务',
     key: 'procTaskId',
-    width: 180,
+    width: 220,
     render: row => {
       const hit = taskOptions.value.find(t => String(t.value) === String(row.procTaskId));
-      return hit ? hit.label : row.procTaskId || '全局默认';
+      return hit ? hit.label : row.procTaskId || '-';
     }
   },
   {
     title: '核对级别',
-    key: 'reconcileLevel',
-    width: 140,
+    key: 'checkFingerprint',
+    width: 150,
     render: row => (
       <NTag size="small" bordered={false}>
-        {row.reconcileLevel === 'L2_CHECKSUM' ? '全量行数 + 摘要核验' : '标化行数守恒核验'}
+        {row.checkFingerprint === '1' ? '全量行数 + 摘要核验' : '标化行数守恒核验'}
       </NTag>
     )
   },
   {
+    title: '允许差异行数',
+    key: 'toleranceCount',
+    width: 115,
+    render: row => `${Number(row.toleranceCount ?? 0)} 行`
+  },
+  {
     title: '容差率 (%)',
-    key: 'toleranceRate',
-    width: 110,
-    render: row => `${Number(row.toleranceRate ?? 0)}%`
+    key: 'toleranceRatio',
+    width: 105,
+    render: row => `${Number(row.toleranceRatio ?? 0)}%`
   },
   {
     title: '启用状态',
@@ -278,13 +317,22 @@ async function handleRerunReconcile(instanceId: CommonType.IdType) {
 
 function openRuleModal(existing?: Record<string, any>) {
   ruleForm.value = existing
-    ? { ...existing }
+    ? {
+        ...existing,
+        checkCount: existing.checkCount ?? '1',
+        checkFingerprint: existing.checkFingerprint ?? '0',
+        toleranceCount: Number(existing.toleranceCount ?? 0),
+        toleranceRatio: Number(existing.toleranceRatio ?? 0),
+        autoWriteOff: existing.autoWriteOff ?? '1'
+      }
     : {
         procTaskId: null,
         ruleName: '',
-        reconcileLevel: 'L1_ROW_COUNT',
-        toleranceRate: 0,
-        autoRepairEnabled: '0',
+        checkCount: '1',
+        checkFingerprint: '0',
+        toleranceCount: 0,
+        toleranceRatio: 0,
+        autoWriteOff: '1',
         enabled: '1'
       };
   ruleModalShow.value = true;
@@ -293,6 +341,10 @@ function openRuleModal(existing?: Record<string, any>) {
 async function handleSaveRule() {
   if (!ruleForm.value.ruleName?.trim()) {
     window.$message?.warning('请输入策略名称');
+    return;
+  }
+  if (!ruleForm.value.procTaskId) {
+    window.$message?.warning('请选择关联的数据处理任务');
     return;
   }
   ruleSaving.value = true;
@@ -353,11 +405,12 @@ onActivated(async () => {
                 size="small"
                 clearable
                 placeholder="对账结论"
-                class="w-36"
+                class="w-40"
                 :options="[
-                  { label: '守恒平账', value: 'PASSED' },
+                  { label: '平账已销账', value: 'WRITTEN_OFF' },
+                  { label: '平账待销账', value: 'MATCHED' },
                   { label: '差异异常', value: 'FAILED' },
-                  { label: '人工核销', value: 'WRITTEN_OFF' }
+                  { label: '已重发替代', value: 'SUPERSEDED' }
                 ]"
                 @update:value="
                   () => {
@@ -378,7 +431,7 @@ onActivated(async () => {
             :columns="billColumns"
             :data="billList"
             :row-key="row => row.billId"
-            :scroll-x="1160"
+            :scroll-x="1320"
             size="small"
           />
 
@@ -425,7 +478,9 @@ onActivated(async () => {
     <!-- 人工核销弹窗 -->
     <NModal v-model:show="writeOffShow" preset="card" title="人工核销差异对账单" class="w-[480px]">
       <div class="mb-3 text-xs text-neutral-500">
-        对账单号：{{ writeOffTarget?.billNo }} · 差异行数：{{ writeOffTarget?.diffCount }}
+        对账单号：{{ writeOffTarget?.providerBillNo || writeOffTarget?.accepterBillNo || '-' }} · 差异行数：{{
+          writeOffTarget?.diffCount ?? 0
+        }}
       </div>
       <NInput
         v-model:value="writeOffOpinion"
@@ -447,26 +502,29 @@ onActivated(async () => {
         <NFormItem label="策略名称" required>
           <NInput v-model:value="ruleForm.ruleName" placeholder="如：涉案人员表标化零误差守恒策略" />
         </NFormItem>
-        <NFormItem label="关联任务">
+        <NFormItem label="关联任务" required>
           <NSelect
             v-model:value="ruleForm.procTaskId"
             clearable
             filterable
-            placeholder="留空表示作为数据处理默认策略"
+            placeholder="请选择关联的数据处理任务"
             :options="taskOptions"
           />
         </NFormItem>
         <NFormItem label="核对级别">
           <NSelect
-            v-model:value="ruleForm.reconcileLevel"
+            v-model:value="ruleForm.checkFingerprint"
             :options="[
-              { label: '标化行数守恒核验', value: 'L1_ROW_COUNT' },
-              { label: '全量行数 + 关键列摘要核验', value: 'L2_CHECKSUM' }
+              { label: '标化行数守恒核验', value: '0' },
+              { label: '全量行数 + 关键列摘要核验', value: '1' }
             ]"
           />
         </NFormItem>
+        <NFormItem label="允许差异行数">
+          <NInputNumber v-model:value="ruleForm.toleranceCount" :min="0" :precision="0" class="w-full" />
+        </NFormItem>
         <NFormItem label="允许容差率(%)">
-          <NInputNumber v-model:value="ruleForm.toleranceRate" :min="0" :max="100" :step="0.1" class="w-full" />
+          <NInputNumber v-model:value="ruleForm.toleranceRatio" :min="0" :max="100" :step="0.1" class="w-full" />
         </NFormItem>
         <NFormItem label="启用状态">
           <NSwitch v-model:value="ruleForm.enabled" checked-value="1" unchecked-value="0" />
