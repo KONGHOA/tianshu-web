@@ -47,6 +47,7 @@ declare module "@elegant-router/types" {
     "monitor_online": "/monitor/online";
     "monitor_operlog": "/monitor/operlog";
     "processing": "/processing";
+    "processing_fusion": "/processing/fusion";
     "processing_ops": "/processing/ops";
     "processing_reconcile": "/processing/reconcile";
     "processing_tasks": "/processing/tasks";
@@ -176,6 +177,7 @@ declare module "@elegant-router/types" {
     | "monitor_logininfor"
     | "monitor_online"
     | "monitor_operlog"
+    | "processing_fusion"
     | "processing_ops"
     | "processing_reconcile"
     | "processing_tasks"

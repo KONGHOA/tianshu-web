@@ -264,6 +264,15 @@ export const generatedRoutes: GeneratedRoute[] = [
     },
     children: [
       {
+        name: 'processing_fusion',
+        path: '/processing/fusion',
+        component: 'view.processing_fusion',
+        meta: {
+          title: 'processing_fusion',
+          i18nKey: 'route.processing_fusion'
+        }
+      },
+      {
         name: 'processing_ops',
         path: '/processing/ops',
         component: 'view.processing_ops',

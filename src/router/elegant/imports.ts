@@ -38,6 +38,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   monitor_logininfor: () => import("@/views/monitor/logininfor/index.vue"),
   monitor_online: () => import("@/views/monitor/online/index.vue"),
   monitor_operlog: () => import("@/views/monitor/operlog/index.vue"),
+  processing_fusion: () => import("@/views/processing/fusion/index.vue"),
   processing_ops: () => import("@/views/processing/ops/index.vue"),
   processing_reconcile: () => import("@/views/processing/reconcile/index.vue"),
   processing_tasks: () => import("@/views/processing/tasks/index.vue"),

@@ -327,6 +327,7 @@ const local: App.I18n.Schema = {
     integration_ops: '运维与引擎',
     processing: '数据处理中心',
     processing_tasks: '数据处理任务',
+    processing_fusion: '多表融合建模',
     processing_reconcile: '数据处理对账',
     processing_ops: '数据处理任务运维',
     processing_wizard: '数据处理标准化向导'

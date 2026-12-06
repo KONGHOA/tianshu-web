@@ -1,6 +1,21 @@
 declare namespace Api {
   namespace Processing {
     type ProcessMode = 'OFFLINE' | 'REALTIME';
+    type TaskMode = 'SINGLE_STD' | 'FUSION_MATRIX';
+    type FusionStrategy = 'UNION_ALL_ONLY' | 'ROW_PRIORITY_DEDUP' | 'FIELD_SURVIVORSHIP';
+    type SurvivorshipPolicy =
+      | 'SOURCE_PRIORITY'
+      | 'LATEST_NON_NULL'
+      | 'EARLIEST_NON_NULL'
+      | 'HIGHEST_SECURITY'
+      | 'LONGEST_NON_NULL'
+      | 'AGG_MAX'
+      | 'AGG_MIN'
+      | 'AGG_SUM'
+      | 'AGG_COUNT'
+      | 'AGG_COUNT_DISTINCT'
+      | 'AGG_CONCAT_DISTINCT';
+    type FusionMappingMode = 'MAIN_COL' | 'JOIN_COL' | 'CONSTANT' | 'EXPRESSION' | 'NULL_VAL' | 'UNMAPPED';
     type WriteMode = 'PARTITION_OVERWRITE' | 'INCREMENTAL_APPEND' | 'FULL_OVERWRITE';
     type TaskStatus = 'DRAFT' | 'DRAFT_WAITING_STD' | 'PUBLISHED' | 'ONLINE' | 'OFFLINE';
     type InstanceStatus = 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'STOPPED' | 'CIRCUIT_BROKEN';
@@ -39,8 +54,10 @@ declare namespace Api {
       taskId?: CommonType.IdType | null;
       taskCode?: string;
       taskName: string;
+      taskMode?: TaskMode | string;
       processMode: ProcessMode | string;
       engineType?: string;
+      fusionConfigJson?: Record<string, any>;
       sourceDsId?: CommonType.IdType | null;
       sourceDsName?: string;
       sourceDbName?: string;
@@ -163,6 +180,8 @@ declare namespace Api {
       isBucketCol?: '0' | '1';
       indexType?: string;
       sortOrder?: number;
+      survivorshipPolicy?: string;
+      survivorshipOrderCol?: string;
     }
 
     interface ProcTaskTargetDdl {
@@ -330,6 +349,15 @@ declare namespace Api {
       previewSql: string;
       outputColumns: string[];
       rows: Array<Record<string, any>>;
+      branchStats?: Array<{
+        branchCode: string;
+        branchName: string;
+        mainRawCount?: number;
+        rawCount: number;
+        keptCount: number;
+        inflationRatio?: number;
+        inflationAlert?: boolean;
+      }>;
     }
 
     interface ProcTaskInstance {
@@ -403,6 +431,183 @@ declare namespace Api {
       activePublishedTaskCount: number;
       upsertedCount: number;
       removedCount: number;
+    }
+
+    // ==================== 多表融合矩阵设计器 ====================
+
+    interface FusionJoinCondition {
+      leftAlias: string;
+      leftCol: string;
+      operator: string;
+      rightAlias: string;
+      rightCol: string;
+      leftFunc?: string;
+      rightFunc?: string;
+    }
+
+    interface FusionJoinSpec {
+      alias: string;
+      joinType: 'LEFT' | 'INNER' | 'RIGHT' | 'FULL OUTER' | string;
+      parentAlias: string;
+      dsId?: CommonType.IdType | null;
+      dsName?: string;
+      dbName?: string;
+      schemaName?: string;
+      tableId: CommonType.IdType;
+      tableName: string;
+      onConditions: FusionJoinCondition[];
+      extraOnSql?: string;
+      preDedupEnabled?: boolean;
+      preDedupKeyCols?: string[];
+      preDedupOrderCol?: string;
+      preDedupOrderDir?: 'DESC' | 'ASC';
+      remark?: string;
+    }
+
+    interface FusionWhereCondition {
+      logic: 'AND' | 'OR';
+      tableAlias: string;
+      columnName: string;
+      operator: string;
+      value?: string;
+    }
+
+    interface ProcFusionBranch {
+      branchId?: CommonType.IdType | null;
+      taskId?: CommonType.IdType | null;
+      branchCode: string;
+      branchName: string;
+      priorityOrder: number;
+      enabled: '0' | '1';
+      mainDsId?: CommonType.IdType | null;
+      mainDsName?: string;
+      mainDbName?: string;
+      mainSchemaName?: string;
+      mainTableId: CommonType.IdType;
+      mainTableName: string;
+      mainTableAlias: string;
+      joinsJson: FusionJoinSpec[];
+      whereConditionsJson: FusionWhereCondition[];
+      whereClause?: string;
+      incrementalCol?: string;
+      eventTimeCol?: string;
+      sourceTagValue?: string;
+      remark?: string;
+    }
+
+    interface ProcFusionCell {
+      cellId?: CommonType.IdType | null;
+      taskId?: CommonType.IdType | null;
+      taskColId?: CommonType.IdType | null;
+      branchId?: CommonType.IdType | null;
+      targetColName?: string;
+      branchCode?: string;
+      mappingMode: FusionMappingMode | string;
+      sourceTableAlias?: string;
+      sourceTableId?: CommonType.IdType | null;
+      sourceColumnId?: CommonType.IdType | null;
+      sourceColName?: string;
+      sourceDataType?: string;
+      constantValue?: string;
+      expressionSql?: string;
+      castNeeded?: '0' | '1';
+      validationStatus?: 'OK' | 'WARN' | 'ERROR' | string;
+      validationMsg?: string;
+      remark?: string;
+    }
+
+    interface FusionComplianceFinding {
+      riskType: string;
+      riskLevel: string;
+      riskTitle: string;
+      riskSummary: string;
+      lineagePath?: string[];
+      riskDetail?: Record<string, any>;
+    }
+
+    interface FusionCompliance {
+      recommendedSensitivityLevel: string;
+      recommendedAcquireMode: string;
+      sourceTableCount: number;
+      hasBlockingRisk: boolean;
+      findings: FusionComplianceFinding[];
+    }
+
+    interface FusionJoinSuggestItem {
+      leftAlias: string;
+      leftCol: string;
+      rightCol: string;
+      matchedDeId?: CommonType.IdType | null;
+      matchedDeCode?: string;
+      matchedDeName?: string;
+      confidence: number;
+      reason: string;
+    }
+
+    interface FusionSelectableTable {
+      tableId: CommonType.IdType;
+      dsId: CommonType.IdType;
+      dsName: string;
+      dsType: string;
+      dbName: string;
+      schemaName?: string;
+      tableName: string;
+      displayName?: string;
+      orgLayerCode?: string;
+      rowCount?: number;
+      columnCount?: number;
+      approvedStdColCount: number;
+      sameDorisAsTarget: boolean;
+      recordSensitivityLevel?: string;
+      acquireModeCode?: string;
+    }
+
+    interface FusionTableColumnItem {
+      columnId: CommonType.IdType;
+      columnName: string;
+      comment?: string;
+      dataType?: string;
+      rawDataType?: string;
+      dataLength?: number | null;
+      isNullable?: string;
+      isPk?: string;
+      deId?: CommonType.IdType | null;
+      deInternalId?: string;
+      deCnName?: string;
+      deIdentifier?: string;
+      deDataType?: string;
+      deDataFormat?: string;
+      codeSetId?: CommonType.IdType | null;
+      recommendedDorisType?: string;
+      approvedStd: boolean;
+      publicCol: boolean;
+    }
+
+    interface FusionTableColumnsVo {
+      tableId: CommonType.IdType;
+      dsId: CommonType.IdType;
+      dsName: string;
+      dsType: string;
+      dbName: string;
+      schemaName?: string;
+      tableName: string;
+      displayName?: string;
+      sameDorisAsTarget: boolean;
+      totalColumnCount: number;
+      approvedStdColumnCount: number;
+      columns: FusionTableColumnItem[];
+    }
+
+    interface ProcFusionDetail {
+      task: ProcTask;
+      targetColumns: ProcTaskColumn[];
+      branches: ProcFusionBranch[];
+      cells: ProcFusionCell[];
+      latestDdl?: ProcTaskTargetDdl | null;
+      versions: ProcTaskVersion[];
+      compliance?: FusionCompliance | null;
+      targetDsDeleted?: boolean;
+      targetDsStatusMsg?: string;
     }
   }
 }

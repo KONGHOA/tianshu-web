@@ -193,6 +193,7 @@ const routeMap: RouteMap = {
   "monitor_online": "/monitor/online",
   "monitor_operlog": "/monitor/operlog",
   "processing": "/processing",
+  "processing_fusion": "/processing/fusion",
   "processing_ops": "/processing/ops",
   "processing_reconcile": "/processing/reconcile",
   "processing_tasks": "/processing/tasks",

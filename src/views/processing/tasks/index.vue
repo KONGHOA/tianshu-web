@@ -34,6 +34,7 @@ const syncingLineageTaskId = ref<CommonType.IdType | null>(null);
 
 const keyword = ref('');
 const statusFilter = ref<string | null>(null);
+const taskModeFilter = ref<string | null>(null);
 const pageNum = ref(1);
 const pageSize = ref(15);
 const total = ref(0);
@@ -62,6 +63,12 @@ const versionLoading = ref(false);
 const versionTaskName = ref('');
 const versionList = ref<Api.Processing.ProcTaskVersion[]>([]);
 const activeVersionSql = ref('');
+
+const taskModeOptions = [
+  { label: '全部模式', value: '' },
+  { label: '单表标准化', value: 'SINGLE_STD' },
+  { label: '多表融合建模', value: 'FUSION_MATRIX' }
+];
 
 const statusOptions = [
   { label: '全部状态', value: '' },
@@ -156,15 +163,24 @@ const columns = computed<DataTableColumns<Api.Processing.ProcTask>>(() => [
   {
     title: '任务名称 / 编码',
     key: 'taskName',
-    minWidth: 210,
+    minWidth: 230,
     render: row => (
       <div class="flex flex-col gap-0.5">
-        <span
-          class="cursor-pointer font-medium text-primary hover:underline"
-          onClick={() => openWizard(row.taskId)}
-        >
-          {row.taskName}
-        </span>
+        <div class="flex items-center gap-1.5">
+          <NTag
+            size="tiny"
+            bordered={false}
+            type={row.taskMode === 'FUSION_MATRIX' ? 'primary' : 'default'}
+          >
+            {row.taskMode === 'FUSION_MATRIX' ? '多表融合' : '单表标化'}
+          </NTag>
+          <span
+            class="cursor-pointer font-medium text-primary hover:underline"
+            onClick={() => openTaskEditor(row)}
+          >
+            {row.taskName}
+          </span>
+        </div>
         <span class="text-xs text-neutral-400">{row.taskCode || '-'}</span>
       </div>
     )
@@ -271,12 +287,12 @@ const columns = computed<DataTableColumns<Api.Processing.ProcTask>>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: 295,
+    width: 330,
     fixed: 'right',
     render: row => (
-      <NSpace size={4}>
-        <NButton size="tiny" type="primary" quaternary onClick={() => openWizard(row.taskId)}>
-          配置向导
+      <NSpace size={4} wrap={false}>
+        <NButton size="tiny" type="primary" quaternary onClick={() => openTaskEditor(row)}>
+          {row.taskMode === 'FUSION_MATRIX' ? '融合设计器' : '配置向导'}
         </NButton>
         {canRun.value && (
           <NTooltip trigger="hover">
@@ -449,6 +465,7 @@ async function loadData() {
       fetchGetProcTasks({
         keyword: keyword.value || undefined,
         status: statusFilter.value || undefined,
+        taskMode: taskModeFilter.value || undefined,
         pageNum: pageNum.value,
         pageSize: pageSize.value
       }),
@@ -471,6 +488,22 @@ function openWizard(taskId?: CommonType.IdType | null) {
     router.push({ name: 'processing_wizard', query: { taskId: String(taskId) } });
   } else {
     router.push({ name: 'processing_wizard' });
+  }
+}
+
+function openFusionDesigner(taskId?: CommonType.IdType | null) {
+  if (taskId) {
+    router.push({ name: 'processing_fusion', query: { taskId: String(taskId) } });
+  } else {
+    router.push({ name: 'processing_fusion', query: { mode: 'new' } });
+  }
+}
+
+function openTaskEditor(row: Api.Processing.ProcTask) {
+  if (row.taskMode === 'FUSION_MATRIX') {
+    openFusionDesigner(row.taskId);
+  } else {
+    openWizard(row.taskId);
   }
 }
 
@@ -627,7 +660,10 @@ onActivated(() => {
       <template #header-extra>
         <NSpace>
           <NButton v-if="canPublish" size="small" secondary @click="openSynonymDrawer">语义词林与共识库管理</NButton>
-          <NButton v-if="canAdd" size="small" type="primary" @click="openWizard()">新建数据处理任务</NButton>
+          <NButton v-if="canAdd" size="small" type="info" secondary @click="openFusionDesigner()">
+            新建多表融合建模
+          </NButton>
+          <NButton v-if="canAdd" size="small" type="primary" @click="openWizard()">新建单表标准化任务</NButton>
         </NSpace>
       </template>
 
@@ -640,6 +676,15 @@ onActivated(() => {
             placeholder="搜索任务名、编码、源表或目标表"
             class="w-64"
             @keyup.enter="handleSearch"
+          />
+          <NSelect
+            v-model:value="taskModeFilter"
+            size="small"
+            clearable
+            placeholder="任务模式"
+            :options="taskModeOptions"
+            class="w-36"
+            @update:value="handleSearch"
           />
           <NSelect
             v-model:value="statusFilter"

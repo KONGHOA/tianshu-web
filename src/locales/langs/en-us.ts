@@ -331,6 +331,7 @@ const local: App.I18n.Schema = {
     integration_ops: 'Ops & Engines',
     processing: 'Data Processing Center',
     processing_tasks: 'Processing Tasks',
+    processing_fusion: 'Multi-Table Fusion',
     processing_reconcile: 'Processing Reconciliation',
     processing_ops: 'Processing Ops',
     processing_wizard: 'Processing Wizard'

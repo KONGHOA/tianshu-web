@@ -6,6 +6,7 @@ export function fetchGetProcTasks(params?: {
   keyword?: string;
   status?: string | null;
   processMode?: string | null;
+  taskMode?: string | null;
   pageNum?: number;
   pageSize?: number;
 }) {
@@ -325,5 +326,163 @@ export function fetchSyncProcTaskLineage(taskId: CommonType.IdType, instanceId?:
     url: `/processing/ops/task/${taskId}/sync-lineage`,
     method: 'post',
     params: instanceId != null ? { instanceId } : undefined
+  });
+}
+
+// ==================== 5. 多表融合矩阵设计器（Fusion Matrix Designer） ====================
+
+export function fetchListFusionTables(params?: {
+  targetDsId?: CommonType.IdType | null;
+  keyword?: string;
+  onlyStandardized?: boolean;
+}) {
+  return request<Api.Processing.FusionSelectableTable[]>({
+    url: '/processing/fusion/tables',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchGetFusionTableColumns(
+  tableId: CommonType.IdType,
+  params?: { targetDsId?: CommonType.IdType | null; onlyApprovedStd?: boolean }
+) {
+  return request<Api.Processing.FusionTableColumnsVo>({
+    url: `/processing/fusion/table/${tableId}/columns`,
+    method: 'get',
+    params
+  });
+}
+
+export function fetchGetFusionLogicalModelFields(modelId: CommonType.IdType) {
+  return request<{
+    fields: Array<{
+      deId: CommonType.IdType;
+      deInternalId: string;
+      deCnName: string;
+      targetColName: string;
+      targetColComment: string;
+      targetDataType: string;
+      targetNullable: '0' | '1';
+      codeSetId?: CommonType.IdType | null;
+      sjxbh?: string;
+    }>;
+    skippedUnapprovedCount: number;
+  }>({
+    url: `/processing/fusion/logical-model/${modelId}/approved-fields`,
+    method: 'get'
+  });
+}
+
+export function fetchGetFusionDetail(taskId: CommonType.IdType) {
+  return request<Api.Processing.ProcFusionDetail>({
+    url: `/processing/fusion/${taskId}`,
+    method: 'get'
+  });
+}
+
+export function fetchSaveFusionDraft(data: {
+  task: Api.Processing.ProcTask;
+  targetColumns: Api.Processing.ProcTaskColumn[];
+  branches: Api.Processing.ProcFusionBranch[];
+  cells: Api.Processing.ProcFusionCell[];
+  targetDdl?: Api.Processing.ProcTaskTargetDdl | null;
+}) {
+  return request<Api.Processing.ProcFusionDetail>({
+    url: '/processing/fusion/draft',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchSuggestFusionJoins(data: {
+  leftTableId: CommonType.IdType;
+  leftAlias?: string;
+  rightTableId: CommonType.IdType;
+}) {
+  return request<Api.Processing.FusionJoinSuggestItem[]>({
+    url: '/processing/fusion/suggest-joins',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchAutoMapFusionBranch(data: {
+  targetColumns: Api.Processing.ProcTaskColumn[];
+  branch: Api.Processing.ProcFusionBranch;
+  existingCells?: Api.Processing.ProcFusionCell[];
+  overwriteExisting?: boolean;
+}) {
+  return request<Api.Processing.ProcFusionCell[]>({
+    url: '/processing/fusion/auto-map-branch',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchCheckFusionCompliance(data: {
+  task: Api.Processing.ProcTask;
+  targetColumns: Api.Processing.ProcTaskColumn[];
+  branches: Api.Processing.ProcFusionBranch[];
+}) {
+  return request<Api.Processing.FusionCompliance>({
+    url: '/processing/fusion/check-compliance',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchCompileFusionSql(taskId: CommonType.IdType) {
+  return request<Api.Processing.CompiledSqlResult>({
+    url: `/processing/fusion/${taskId}/compile-sql`,
+    method: 'post'
+  });
+}
+
+export function fetchDryRunFusion(taskId: CommonType.IdType, branchId?: CommonType.IdType | null) {
+  return request<Api.Processing.DryRunResult>({
+    url: `/processing/fusion/${taskId}/dry-run`,
+    method: 'post',
+    params: branchId != null ? { branchId } : undefined
+  });
+}
+
+export function fetchCompileFusionDdl(taskId: CommonType.IdType, ddlCfg?: Api.Processing.ProcTaskTargetDdl) {
+  return request<Api.Processing.DorisDdlCompileResult>({
+    url: `/processing/fusion/${taskId}/compile-ddl`,
+    method: 'post',
+    data: ddlCfg
+  });
+}
+
+export function fetchExecuteFusionDdl(
+  taskId: CommonType.IdType,
+  ddlCfg: Api.Processing.ProcTaskTargetDdl,
+  saveAsLogicalModel = true
+) {
+  return request<Api.Processing.ProcTaskTargetDdl>({
+    url: `/processing/fusion/${taskId}/execute-ddl`,
+    method: 'post',
+    params: { saveAsLogicalModel },
+    data: ddlCfg
+  });
+}
+
+export function fetchPublishFusionTask(taskId: CommonType.IdType, publishRemark?: string, enableSchedule = false) {
+  return request<Api.Processing.ProcTaskVersion>({
+    url: `/processing/fusion/${taskId}/publish`,
+    method: 'post',
+    params: { publishRemark, enableSchedule }
+  });
+}
+
+export function fetchRunFusionTaskNow(
+  taskId: CommonType.IdType,
+  params?: { watermarkStart?: string; watermarkEnd?: string; partitionSpec?: string }
+) {
+  return request<Api.Processing.ProcTaskInstance>({
+    url: `/processing/fusion/${taskId}/run`,
+    method: 'post',
+    params
   });
 }
