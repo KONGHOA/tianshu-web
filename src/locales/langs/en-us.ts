@@ -293,16 +293,10 @@ const local: App.I18n.Schema = {
     monitor_online: 'Online User',
     'user-center': 'User Center',
     'social-callback': 'Social Callback',
-    demo: 'Demo',
-    demo_demo: 'Demo Table',
-    demo_tree: 'Demo Tree',
     exception: 'Exception',
     exception_403: '403',
     exception_404: '404',
     exception_500: '500',
-    tool: 'System Tools',
-    tool_gen: 'Code Generation',
-    about: 'About',
     workflow: 'Workflow',
     workflow_category: 'Workflow Category',
     workflow_design: 'Process Design',
@@ -311,7 +305,6 @@ const local: App.I18n.Schema = {
     'workflow_process-instance': 'Process Instance',
     workflow_task: 'Task',
     'workflow_task_all-task-waiting': 'All Task Waiting',
-    workflow_leave: 'Leave Apply',
     'workflow_task_my-document': 'My Document',
     'workflow_task_task-waiting': 'My Task Waiting',
     'workflow_task_task-finish': 'My Task Finish',
@@ -1247,20 +1240,6 @@ const local: App.I18n.Schema = {
         importSuccess: 'Import successful',
         statusChangeSuccess: 'Status modified successfully'
       }
-    },
-    about: {
-      title: 'About',
-      introduction: `TianShu-Web is a modern, enterprise-level multi-tenant management system. It combines the powerful backend capabilities of TianShu with the modern frontend features of Soybean Admin, providing developers with a complete enterprise management solution.`,
-      projectInfo: {
-        title: 'Project Info',
-        version: 'Version',
-        latestBuildTime: 'Latest Build Time',
-        documentLink: 'Document Link',
-        previewLink: 'Preview Link',
-        repositoryLink: 'Repository Link'
-      },
-      prdDep: 'Production Dependency',
-      devDep: 'Development Dependency'
     }
   },
   form: {

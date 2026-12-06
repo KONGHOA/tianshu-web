@@ -24,10 +24,6 @@ declare module "@elegant-router/types" {
     "403": "/403";
     "404": "/404";
     "500": "/500";
-    "about": "/about";
-    "demo": "/demo";
-    "demo_demo": "/demo/demo";
-    "demo_tree": "/demo/tree";
     "governance": "/governance";
     "governance_classification": "/governance/classification";
     "governance_lineage": "/governance/lineage";
@@ -76,13 +72,10 @@ declare module "@elegant-router/types" {
     "system_tenant": "/system/tenant";
     "system_tenant-package": "/system/tenant-package";
     "system_user": "/system/user";
-    "tool": "/tool";
-    "tool_gen": "/tool/gen";
     "user-center": "/user-center";
     "workflow": "/workflow";
     "workflow_category": "/workflow/category";
     "workflow_design": "/workflow/design";
-    "workflow_leave": "/workflow/leave";
     "workflow_process-definition": "/workflow/process-definition";
     "workflow_process-instance": "/workflow/process-instance";
     "workflow_spel": "/workflow/spel";
@@ -130,8 +123,6 @@ declare module "@elegant-router/types" {
     | "403"
     | "404"
     | "500"
-    | "about"
-    | "demo"
     | "governance"
     | "home"
     | "iframe-page"
@@ -143,7 +134,6 @@ declare module "@elegant-router/types" {
     | "social-callback"
     | "standard"
     | "system"
-    | "tool"
     | "user-center"
     | "workflow"
   >;
@@ -170,9 +160,6 @@ declare module "@elegant-router/types" {
     | "login"
     | "social-callback"
     | "user-center"
-    | "about"
-    | "demo_demo"
-    | "demo_tree"
     | "governance_classification"
     | "governance_lineage"
     | "governance_standard"
@@ -211,10 +198,8 @@ declare module "@elegant-router/types" {
     | "system_tenant-package"
     | "system_tenant"
     | "system_user"
-    | "tool_gen"
     | "workflow_category"
     | "workflow_design"
-    | "workflow_leave"
     | "workflow_process-definition"
     | "workflow_process-instance"
     | "workflow_spel"

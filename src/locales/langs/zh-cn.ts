@@ -289,16 +289,10 @@ const local: App.I18n.Schema = {
     monitor_online: '在线用户',
     'social-callback': '单点登录回调',
     'user-center': '个人中心',
-    demo: '测试',
-    demo_demo: '测试单表',
-    demo_tree: '测试树表',
     exception: '异常页',
     exception_403: '403',
     exception_404: '404',
     exception_500: '500',
-    tool: '系统工具',
-    tool_gen: '代码生成',
-    about: '关于',
     workflow: '流程管理',
     workflow_category: '流程分类',
     workflow_design: '流程设计',
@@ -307,7 +301,6 @@ const local: App.I18n.Schema = {
     'workflow_process-instance': '流程实例',
     workflow_task: '任务',
     'workflow_task_all-task-waiting': '待办任务',
-    workflow_leave: '请假申请',
     'workflow_task_my-document': '我发起的',
     'workflow_task_task-waiting': '我的待办',
     'workflow_task_task-finish': '我的已办',
@@ -1238,20 +1231,6 @@ const local: App.I18n.Schema = {
         importSuccess: '导入成功',
         statusChangeSuccess: '状态修改成功'
       }
-    },
-    about: {
-      title: '关于',
-      introduction: `TianShu-Web 是一个现代化的企业级多租户管理系统，它结合了 TianShu 的强大后端功能和 Soybean Admin 的现代化前端特性，为开发者提供了完整的企业管理解决方案。`,
-      projectInfo: {
-        title: '项目信息',
-        version: '版本',
-        latestBuildTime: '最新构建时间',
-        documentLink: '文档地址',
-        previewLink: '预览地址',
-        repositoryLink: '仓库地址'
-      },
-      prdDep: '生产依赖',
-      devDep: '开发依赖'
     }
   },
   form: {

@@ -40,46 +40,6 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
-    name: 'about',
-    path: '/about',
-    component: 'layout.base$view.about',
-    meta: {
-      title: 'about',
-      i18nKey: 'route.about',
-      icon: 'fluent:book-information-24-regular',
-      order: 99
-    }
-  },
-  {
-    name: 'demo',
-    path: '/demo',
-    component: 'layout.base',
-    meta: {
-      title: 'demo',
-      i18nKey: 'route.demo'
-    },
-    children: [
-      {
-        name: 'demo_demo',
-        path: '/demo/demo',
-        component: 'view.demo_demo',
-        meta: {
-          title: 'demo_demo',
-          i18nKey: 'route.demo_demo'
-        }
-      },
-      {
-        name: 'demo_tree',
-        path: '/demo/tree',
-        component: 'view.demo_tree',
-        meta: {
-          title: 'demo_tree',
-          i18nKey: 'route.demo_tree'
-        }
-      }
-    ]
-  },
-  {
     name: 'governance',
     path: '/governance',
     component: 'layout.base',
@@ -544,30 +504,6 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
-    name: 'tool',
-    path: '/tool',
-    component: 'layout.base',
-    meta: {
-      title: 'tool',
-      i18nKey: 'route.tool',
-      localIcon: 'menu-tool',
-      order: 4
-    },
-    children: [
-      {
-        name: 'tool_gen',
-        path: '/tool/gen',
-        component: 'view.tool_gen',
-        meta: {
-          title: 'tool_gen',
-          i18nKey: 'route.tool_gen',
-          localIcon: 'menu-code',
-          order: 2
-        }
-      }
-    ]
-  },
-  {
     name: 'user-center',
     path: '/user-center',
     component: 'layout.base$view.user-center',
@@ -603,15 +539,6 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'workflow_design',
           i18nKey: 'route.workflow_design'
-        }
-      },
-      {
-        name: 'workflow_leave',
-        path: '/workflow/leave',
-        component: 'view.workflow_leave',
-        meta: {
-          title: 'workflow_leave',
-          i18nKey: 'route.workflow_leave'
         }
       },
       {
