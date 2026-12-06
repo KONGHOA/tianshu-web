@@ -43,7 +43,6 @@ const router = useRouter();
 const { hasAuth } = useAuth();
 const themeStore = useThemeStore();
 const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode', true);
-useDict('meta_ga_sensitivity_level', true);
 useDict('gov_national_tier', true);
 useDict('gov_grading_status', true);
 
@@ -103,10 +102,71 @@ const categoryNameMap = computed(() => {
   return map;
 });
 
-const currentSecurityLevel = computed(() => {
+// 与后端 SecurityLevelMappingHelper / GovTableGradingService.resolveTableEffectiveLevel 保持同源映射
+function parseGaLevelInt(raw?: string | null): number | null {
+  if (!raw) return null;
+  const digits = raw.trim().replace(/[^0-9]/g, '');
+  if (!digits) return null;
+  const parsed = Number.parseInt(digits, 10);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function mapGaLevelToLevelCode(gaLevel?: string | null): string {
+  const lv = parseGaLevelInt(gaLevel);
+  if (lv === null) return '';
+  if (lv <= 1) return 'L5';
+  if (lv === 2) return 'L4';
+  if (lv === 3 || lv === 4) return 'L3';
+  if (lv === 5) return 'L2';
+  if (lv <= 9) return 'L1';
+  if (lv <= 29) return 'L4';
+  if (lv <= 59) return 'L3';
+  if (lv <= 89) return 'L2';
+  return 'L1';
+}
+
+const effectiveSecurityLevelState = computed<{
+  level: Api.GovernanceClassification.SecurityLevel | null;
+  derivedFromRecord: boolean;
+}>(() => {
   const id = props.tableDetail.securityLevelId;
-  return id !== null && id !== undefined ? levelMap.value[String(id)] || null : null;
+  if (id !== null && id !== undefined && levelMap.value[String(id)]) {
+    return { level: levelMap.value[String(id)], derivedFromRecord: false };
+  }
+  const gaLevel = (props.tableDetail.recordSensitivityLevel || '').trim();
+  if (!gaLevel || levelList.value.length === 0) {
+    return { level: null, derivedFromRecord: false };
+  }
+  const mappedCode = mapGaLevelToLevelCode(gaLevel);
+  if (mappedCode) {
+    const byCode = levelList.value.find(item => item.levelCode?.toUpperCase() === mappedCode);
+    if (byCode) {
+      return { level: byCode, derivedFromRecord: true };
+    }
+  }
+  const lvInt = parseGaLevelInt(gaLevel);
+  if (lvInt !== null) {
+    const byRange = levelList.value
+      .filter(
+        item =>
+          item.gaLevelMin !== undefined &&
+          item.gaLevelMax !== undefined &&
+          lvInt >= item.gaLevelMin &&
+          lvInt <= item.gaLevelMax
+      )
+      .sort((a, b) => (b.levelRank ?? 0) - (a.levelRank ?? 0))[0];
+    if (byRange) {
+      return { level: byRange, derivedFromRecord: true };
+    }
+  }
+  return { level: null, derivedFromRecord: false };
 });
+
+const currentSecurityLevel = computed(() => effectiveSecurityLevelState.value.level);
+const isDerivedSecurityLevel = computed(() => effectiveSecurityLevelState.value.derivedFromRecord);
+const effectiveNationalTier = computed(
+  () => props.tableDetail.nationalTier || currentSecurityLevel.value?.nationalTier || ''
+);
 
 const currentCategoryName = computed(() => {
   const id = props.tableDetail.categoryId;
@@ -156,7 +216,7 @@ async function loadGovernanceRefs() {
 
 function openGradingModal() {
   gradingForm.categoryId = props.tableDetail.categoryId ?? null;
-  gradingForm.securityLevelId = props.tableDetail.securityLevelId ?? null;
+  gradingForm.securityLevelId = props.tableDetail.securityLevelId ?? currentSecurityLevel.value?.levelId ?? null;
   gradingForm.acquireModeCode = props.tableDetail.acquireModeCode || null;
   gradingForm.gradingBasis = props.tableDetail.gradingBasis || '';
   gradingForm.lock = props.tableDetail.gradingStatus === 'LOCKED';
@@ -842,19 +902,21 @@ watch(
               />
               {{ currentSecurityLevel.levelCode }} {{ currentSecurityLevel.levelName }}
             </span>
-            <DictTag
-              v-else-if="tableDetail.recordSensitivityLevel"
+            <NTag v-if="isDerivedSecurityLevel" size="tiny" :bordered="false" type="warning">记录级派生</NTag>
+            <NTag
+              v-if="!currentSecurityLevel && tableDetail.recordSensitivityLevel"
               size="tiny"
               :bordered="false"
-              :value="tableDetail.recordSensitivityLevel"
-              dict-code="meta_ga_sensitivity_level"
-            />
-            <span v-else class="text-slate-400">未定级</span>
+              type="warning"
+            >
+              记录敏感级 {{ tableDetail.recordSensitivityLevel }}
+            </NTag>
+            <span v-else-if="!currentSecurityLevel" class="text-slate-400">未定级</span>
             <DictTag
-              v-if="tableDetail.nationalTier"
+              v-if="effectiveNationalTier"
               size="tiny"
               :bordered="false"
-              :value="tableDetail.nationalTier"
+              :value="effectiveNationalTier"
               dict-code="gov_national_tier"
             />
           </div>

@@ -325,7 +325,21 @@ async function deleteTableRule(row: Api.GovernanceClassification.TableGradingRul
 
 const tblRuleColumns = computed<DataTableColumns<Api.GovernanceClassification.TableGradingRule>>(() => [
   { key: 'priority', title: '优先级', width: 72, align: 'center' },
-  { key: 'ruleName', title: '规则名称', width: 240 },
+  {
+    key: 'ruleName',
+    title: '规则名称',
+    width: 240,
+    render: row => (
+      <div class="flex items-center gap-6px">
+        <span class="truncate">{row.ruleName}</span>
+        {row.isBuiltin === '1' && (
+          <NTag size="tiny" bordered={false} type="info">
+            预置
+          </NTag>
+        )}
+      </div>
+    )
+  },
   {
     key: 'targetLevelId',
     title: '命中赋予级别',
@@ -383,16 +397,18 @@ const tblRuleColumns = computed<DataTableColumns<Api.GovernanceClassification.Ta
           <NButton text size="tiny" type="primary" onClick={() => openTableRuleModal(row)}>
             编辑
           </NButton>
-          <NPopconfirm onPositiveClick={() => deleteTableRule(row)}>
-            {{
-              trigger: () => (
-                <NButton text size="tiny" type="error">
-                  删除
-                </NButton>
-              ),
-              default: () => '确认删除该规则？'
-            }}
-          </NPopconfirm>
+          {row.isBuiltin !== '1' && (
+            <NPopconfirm onPositiveClick={() => deleteTableRule(row)}>
+              {{
+                trigger: () => (
+                  <NButton text size="tiny" type="error">
+                    删除
+                  </NButton>
+                ),
+                default: () => '确认删除该规则？'
+              }}
+            </NPopconfirm>
+          )}
         </div>
       ) : (
         '-'
@@ -507,7 +523,21 @@ async function runRecordSandbox() {
 
 const recRuleColumns = computed<DataTableColumns<Api.GovernanceClassification.RecordGradingRule>>(() => [
   { key: 'priority', title: '优先级', width: 72, align: 'center' },
-  { key: 'ruleName', title: '规则名称', width: 220 },
+  {
+    key: 'ruleName',
+    title: '规则名称',
+    width: 230,
+    render: row => (
+      <div class="flex items-center gap-6px">
+        <span class="truncate">{row.ruleName}</span>
+        {row.isBuiltin === '1' && (
+          <NTag size="tiny" bordered={false} type="info">
+            预置
+          </NTag>
+        )}
+      </div>
+    )
+  },
   {
     key: 'ruleType',
     title: '规则类型',
@@ -552,22 +582,27 @@ const recRuleColumns = computed<DataTableColumns<Api.GovernanceClassification.Re
           <NButton text size="tiny" type="primary" onClick={() => openRecordRuleModal(row)}>
             编辑
           </NButton>
-          <NPopconfirm
-            onPositiveClick={async () => {
-              if (!row.ruleId) return;
-              const { error } = await fetchDeleteRecordGradingRule(row.ruleId);
-              if (!error) await loadRecordRules();
-            }}
-          >
-            {{
-              trigger: () => (
-                <NButton text size="tiny" type="error">
-                  删除
-                </NButton>
-              ),
-              default: () => '确认删除该行级定级规则？'
-            }}
-          </NPopconfirm>
+          {row.isBuiltin !== '1' && (
+            <NPopconfirm
+              onPositiveClick={async () => {
+                if (!row.ruleId) return;
+                const { error } = await fetchDeleteRecordGradingRule(row.ruleId);
+                if (!error) {
+                  window.$message?.success('已删除行级定级规则');
+                  await loadRecordRules();
+                }
+              }}
+            >
+              {{
+                trigger: () => (
+                  <NButton text size="tiny" type="error">
+                    删除
+                  </NButton>
+                ),
+                default: () => '确认删除该行级定级规则？'
+              }}
+            </NPopconfirm>
+          )}
         </div>
       ) : (
         '-'

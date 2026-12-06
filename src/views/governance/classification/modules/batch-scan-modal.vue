@@ -34,6 +34,7 @@ const tableOptions = ref<Array<{ label: string; value: string }>>([]);
 
 const scanMode = ref<Api.Metadata.ClassificationScanMode>('SAMPLE');
 const sampleRowsLimit = ref(2000);
+const autoGradeTable = ref(true);
 const submitting = ref(false);
 const activeExec = ref<Api.Metadata.ClassificationExecution | null>(null);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -129,7 +130,8 @@ async function handleTrigger() {
       tableId: scopeType.value === 'TABLE' ? selectedTableId.value || undefined : undefined,
       scanMode: scanMode.value,
       sampleRowsLimit: scanMode.value === 'SAMPLE' ? sampleRowsLimit.value : 2000,
-      async: true
+      async: true,
+      autoGradeTable: autoGradeTable.value
     });
     if (!error && data) {
       activeExec.value = data;
@@ -198,7 +200,7 @@ onBeforeUnmount(() => {
     <div class="flex-col-stretch gap-14px">
       <NAlert type="info" size="small">
         支持按数据源 / 数据库 / 模式 / 单表 4 级范围触发：可选择「智能抽样（内容校验 +
-        语义）」或「仅列名/注释（零扫表）」，完成后自动联动漂移检测与表级定级初判。
+        语义）」或「仅列名/注释（零扫表）」，完成后自动联动漂移检测，并按开关决定是否执行表级定级初判。
       </NAlert>
 
       <NForm label-placement="left" :label-width="96" size="small">
@@ -259,6 +261,13 @@ onBeforeUnmount(() => {
           <div class="w-full flex items-center gap-8px">
             <NInputNumber v-model:value="sampleRowsLimit" :min="200" :max="20000" :step="500" class="w-150px" />
             <span class="text-12px text-slate-400">行（范围 200 ~ 20,000，推荐 2,000 行）</span>
+          </div>
+        </NFormItem>
+
+        <NFormItem label="自动表级定级">
+          <div class="flex items-center gap-8px">
+            <NSwitch v-model:value="autoGradeTable" size="small" />
+            <span class="text-12px text-slate-400">扫描完成后自动联动涉敏表的表级定级初判与跃升比对</span>
           </div>
         </NFormItem>
       </NForm>

@@ -1136,6 +1136,7 @@ declare namespace Api {
       scanMode: ClassificationScanMode;
       sampleRowsLimit?: number;
       async?: boolean;
+      autoGradeTable?: boolean;
     }
 
     interface ClassificationExecution {

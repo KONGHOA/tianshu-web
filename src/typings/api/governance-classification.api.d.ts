@@ -131,6 +131,7 @@ declare namespace Api {
       minRowCount?: number;
       priority?: number;
       enabled?: '0' | '1';
+      isBuiltin?: '0' | '1';
       remark?: string;
     }
 
@@ -145,6 +146,7 @@ declare namespace Api {
       targetLevelId?: CommonType.IdType | null;
       priority?: number;
       enabled?: '0' | '1';
+      isBuiltin?: '0' | '1';
       remark?: string;
     }
 
