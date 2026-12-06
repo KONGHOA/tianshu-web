@@ -334,7 +334,12 @@ const local: App.I18n.Schema = {
     processing_fusion: 'Multi-Table Fusion',
     processing_reconcile: 'Processing Reconciliation',
     processing_ops: 'Processing Ops',
-    processing_wizard: 'Processing Wizard'
+    processing_wizard: 'Processing Wizard',
+    catalog: 'Data Resource Catalog',
+    catalog_marketplace: 'Resource Marketplace',
+    catalog_workbench: 'Catalog Workbench',
+    catalog_governance: 'Review Center',
+    catalog_monitor: 'Catalog Monitor'
   },
   menu: {
     system_tenant: 'Tenant Management',

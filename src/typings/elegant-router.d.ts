@@ -24,6 +24,11 @@ declare module "@elegant-router/types" {
     "403": "/403";
     "404": "/404";
     "500": "/500";
+    "catalog": "/catalog";
+    "catalog_governance": "/catalog/governance";
+    "catalog_marketplace": "/catalog/marketplace";
+    "catalog_monitor": "/catalog/monitor";
+    "catalog_workbench": "/catalog/workbench";
     "governance": "/governance";
     "governance_classification": "/governance/classification";
     "governance_lineage": "/governance/lineage";
@@ -124,6 +129,7 @@ declare module "@elegant-router/types" {
     | "403"
     | "404"
     | "500"
+    | "catalog"
     | "governance"
     | "home"
     | "iframe-page"
@@ -161,6 +167,10 @@ declare module "@elegant-router/types" {
     | "login"
     | "social-callback"
     | "user-center"
+    | "catalog_governance"
+    | "catalog_marketplace"
+    | "catalog_monitor"
+    | "catalog_workbench"
     | "governance_classification"
     | "governance_lineage"
     | "governance_standard"

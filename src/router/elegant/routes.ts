@@ -40,6 +40,53 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'catalog',
+    path: '/catalog',
+    component: 'layout.base',
+    meta: {
+      title: 'catalog',
+      i18nKey: 'route.catalog'
+    },
+    children: [
+      {
+        name: 'catalog_governance',
+        path: '/catalog/governance',
+        component: 'view.catalog_governance',
+        meta: {
+          title: 'catalog_governance',
+          i18nKey: 'route.catalog_governance'
+        }
+      },
+      {
+        name: 'catalog_marketplace',
+        path: '/catalog/marketplace',
+        component: 'view.catalog_marketplace',
+        meta: {
+          title: 'catalog_marketplace',
+          i18nKey: 'route.catalog_marketplace'
+        }
+      },
+      {
+        name: 'catalog_monitor',
+        path: '/catalog/monitor',
+        component: 'view.catalog_monitor',
+        meta: {
+          title: 'catalog_monitor',
+          i18nKey: 'route.catalog_monitor'
+        }
+      },
+      {
+        name: 'catalog_workbench',
+        path: '/catalog/workbench',
+        component: 'view.catalog_workbench',
+        meta: {
+          title: 'catalog_workbench',
+          i18nKey: 'route.catalog_workbench'
+        }
+      }
+    ]
+  },
+  {
     name: 'governance',
     path: '/governance',
     component: 'layout.base',

@@ -6,8 +6,10 @@ import {
   fetchBindEntityTags,
   fetchConfirmTableGrading,
   fetchGetAssetTagList,
+  fetchGetCatalogSummaryByTable,
   fetchGetDataCategoryTree,
   fetchGetSecurityLevelList,
+  fetchPreCatalogFromTables,
   fetchTriggerClassificationScan
 } from '@/service/api/governance';
 import {
@@ -45,6 +47,10 @@ const themeStore = useThemeStore();
 const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode', true);
 useDict('gov_national_tier', true);
 useDict('gov_grading_status', true);
+useDict('meta_share_type', true);
+useDict('meta_retention_period', true);
+useDict('meta_ga_update_cycle', true);
+useDict('gov_catalog_lifecycle', true);
 
 const savingComment = ref(false);
 const savingMeaning = ref(false);
@@ -59,6 +65,8 @@ const tagList = ref<Api.GovernanceClassification.AssetTag[]>([]);
 const scanningTable = ref(false);
 const gradingModalVisible = ref(false);
 const gradingSaving = ref(false);
+const catalogSummary = ref<Api.GovernanceCatalog.CatalogTableSummary | null>(null);
+const preCatalogLoading = ref(false);
 
 const gradingForm = reactive<{
   categoryId: CommonType.IdType | null;
@@ -599,11 +607,50 @@ const dailyColumns = computed<DataTableColumns<Api.Metadata.TableDailyVolumePoin
   }
 ]);
 
+async function loadCatalogSummary() {
+  const tableId = props.tableDetail?.tableId;
+  if (!tableId) {
+    catalogSummary.value = null;
+    return;
+  }
+  const { data, error } = await fetchGetCatalogSummaryByTable(tableId);
+  if (!error && data) {
+    catalogSummary.value = data;
+  } else {
+    catalogSummary.value = null;
+  }
+}
+
+async function handleOneClickPreCatalog() {
+  if (!props.tableDetail?.tableId) return;
+  preCatalogLoading.value = true;
+  try {
+    const { data, error } = await fetchPreCatalogFromTables([props.tableDetail.tableId]);
+    if (!error && data) {
+      window.$message?.success(
+        data.createdCount > 0 ? '已生成数据资源目录草稿，可在编目工作台完善并提交注册' : '该表已存在关联的数据资源目录'
+      );
+      await loadCatalogSummary();
+    }
+  } finally {
+    preCatalogLoading.value = false;
+  }
+}
+
+function goCatalogPortal() {
+  if (catalogSummary.value?.cataloged && catalogSummary.value.lifecycleStatus === 'ENABLED') {
+    router.push('/catalog/marketplace');
+  } else {
+    router.push('/catalog/workbench');
+  }
+}
+
 watch(
   () => props.tableDetail?.tableId,
   val => {
     if (val) {
       loadTableVolume();
+      loadCatalogSummary();
     }
   },
   { immediate: true }
@@ -882,6 +929,25 @@ watch(
             <NButton v-if="canEditGovernance" size="tiny" type="primary" ghost @click="openGradingModal">
               编辑分类分级
             </NButton>
+            <NButton
+              v-if="!catalogSummary?.cataloged && hasAuth('governance:catalog:edit')"
+              size="tiny"
+              type="success"
+              ghost
+              :loading="preCatalogLoading"
+              @click="handleOneClickPreCatalog"
+            >
+              一键预编目
+            </NButton>
+            <NButton
+              v-else-if="catalogSummary?.cataloged"
+              size="tiny"
+              quaternary
+              type="primary"
+              @click="goCatalogPortal"
+            >
+              {{ catalogSummary.lifecycleStatus === 'ENABLED' ? '查看资源超市' : '前往编目工作台' }}
+            </NButton>
             <NButton size="tiny" quaternary type="info" @click="goClassificationWorkbench">前往数据分类分级</NButton>
           </div>
         </div>
@@ -957,6 +1023,65 @@ watch(
             </NTag>
           </div>
           <span v-else class="text-slate-400">暂无标签</span>
+        </div>
+
+        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
+          <span class="text-11px text-slate-400">数据资源目录</span>
+          <div v-if="catalogSummary?.cataloged" class="flex flex-wrap items-center gap-6px">
+            <DictTag
+              v-if="catalogSummary.lifecycleStatus"
+              size="tiny"
+              :bordered="false"
+              :value="catalogSummary.lifecycleStatus"
+              dict-code="gov_catalog_lifecycle"
+            />
+            <span class="truncate text-12px font-mono text-slate-700 dark:text-slate-200">
+              {{ catalogSummary.resourceBsf || '-' }}
+            </span>
+          </div>
+          <span v-else class="text-slate-400">未编目</span>
+        </div>
+
+        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
+          <span class="text-11px text-slate-400">共享属性</span>
+          <div class="flex items-center">
+            <DictTag
+              v-if="tableDetail.shareType"
+              size="tiny"
+              :bordered="false"
+              :value="tableDetail.shareType"
+              dict-code="meta_share_type"
+            />
+            <span v-else class="text-slate-400">未标注</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
+          <span class="text-11px text-slate-400">保存期限</span>
+          <div class="flex items-center">
+            <DictTag
+              v-if="tableDetail.retentionPeriod"
+              size="tiny"
+              :bordered="false"
+              :value="tableDetail.retentionPeriod"
+              dict-code="meta_retention_period"
+            />
+            <span v-else class="text-slate-400">未标注</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
+          <span class="text-11px text-slate-400">更新周期</span>
+          <div class="flex items-center">
+            <DictTag
+              v-if="tableDetail.updateCycleCode"
+              size="tiny"
+              :bordered="false"
+              :value="tableDetail.updateCycleCode"
+              dict-code="meta_ga_update_cycle"
+            />
+            <span v-else class="text-slate-400">未标注</span>
+          </div>
         </div>
       </div>
 

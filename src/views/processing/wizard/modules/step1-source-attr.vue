@@ -25,7 +25,7 @@ const catalogModalShow = ref(false);
 // 公安表级标准字典与目录
 const { options: orgLayerOptions } = useDict('meta_org_layer');
 const { options: acquireModeOptions } = useDict('meta_acquire_mode');
-const { options: shareTypeOptions } = useDict('proc_share_type');
+const { options: shareTypeOptions } = useDict('meta_share_type');
 const { options: retentionOptions } = useDict('proc_retention_period');
 const { options: updateCycleOptions } = useDict('meta_update_cycle');
 

@@ -482,6 +482,11 @@ declare namespace Api {
       gradingStatus?: string;
       gradingSource?: string;
       gradingBasis?: string;
+      shareType?: string;
+      shareCondition?: string;
+      retentionPeriod?: string;
+      updateCycleCode?: string;
+      usageRestriction?: string;
       commentUpdatedBy?: CommonType.IdType;
       commentUpdatedByName?: string;
       commentUpdatedTime?: string;

@@ -330,7 +330,12 @@ const local: App.I18n.Schema = {
     processing_fusion: '多表融合建模',
     processing_reconcile: '数据处理对账',
     processing_ops: '数据处理任务运维',
-    processing_wizard: '数据处理标准化向导'
+    processing_wizard: '数据处理标准化向导',
+    catalog: '数据资源目录',
+    catalog_marketplace: '数据资源超市',
+    catalog_workbench: '目录编目工作台',
+    catalog_governance: '目录审核中心',
+    catalog_monitor: '目录运营监控'
   },
   menu: {
     system_tenant: '租户管理',
