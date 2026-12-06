@@ -44,11 +44,17 @@ const backfillSubmitting = ref(false);
 const backfillErrorMsg = ref('');
 const backfillTaskId = ref<CommonType.IdType | null>(null);
 const backfillTaskName = ref('');
+const backfillWriteMode = ref('');
 const backfillForm = ref({
   watermarkStart: '',
   watermarkEnd: '',
   partitionSpec: ''
 });
+const backfillWatermarkStartPlaceholder = computed(() =>
+  backfillWriteMode.value === 'FULL_OVERWRITE'
+    ? '如：2026-01-01 00:00:00（留空按默认全量水位）'
+    : '如：2026-01-01 00:00:00（留空按默认增量）'
+);
 
 // Tab 2: 调度与水位管理
 const taskLoading = ref(false);
@@ -276,7 +282,7 @@ const scheduleColumns = computed<DataTableColumns<Api.Processing.ProcTask>>(() =
             type="primary"
             quaternary
             disabled={!row.currentVersion}
-            onClick={() => openBackfill(row.taskId!, row.taskName)}
+            onClick={() => openBackfill(row.taskId!, row.taskName, row.writeMode)}
           >
             历史补数
           </NButton>
@@ -331,7 +337,7 @@ async function openInstanceDetail(instanceId: CommonType.IdType) {
   }
 }
 
-function openBackfill(taskId: CommonType.IdType, taskName: string) {
+function openBackfill(taskId: CommonType.IdType, taskName: string, writeMode?: string) {
   if (!canOpsControl.value) {
     window.$message?.error('没有访问权限，请联系管理员授权', {
       duration: 6000,
@@ -340,9 +346,11 @@ function openBackfill(taskId: CommonType.IdType, taskName: string) {
     });
     return;
   }
+  const matchedTask = taskList.value.find(t => String(t.taskId) === String(taskId));
   backfillErrorMsg.value = '';
   backfillTaskId.value = taskId;
   backfillTaskName.value = taskName;
+  backfillWriteMode.value = writeMode || matchedTask?.writeMode || '';
   backfillForm.value = { watermarkStart: '', watermarkEnd: '', partitionSpec: '' };
   backfillShow.value = true;
 }
@@ -653,7 +661,7 @@ onActivated(() => {
     >
       <NForm label-placement="left" label-width="100" size="small">
         <NFormItem label="起始水位">
-          <NInput v-model:value="backfillForm.watermarkStart" placeholder="如：2026-01-01 00:00:00（留空按默认增量）" />
+          <NInput v-model:value="backfillForm.watermarkStart" :placeholder="backfillWatermarkStartPlaceholder" />
         </NFormItem>
         <NFormItem label="结束水位">
           <NInput v-model:value="backfillForm.watermarkEnd" placeholder="如：2026-01-31 23:59:59（可选）" />

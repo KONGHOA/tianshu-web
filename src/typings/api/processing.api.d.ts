@@ -493,6 +493,8 @@ declare namespace Api {
       eventTimeCol?: string;
       sourceTagValue?: string;
       remark?: string;
+      /** 后端按归一化物理端点计算的同库下推标识 */
+      sameDorisAsTarget?: boolean;
     }
 
     interface ProcFusionCell {

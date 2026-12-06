@@ -410,7 +410,9 @@ function getBranchCoverage(br: Api.Processing.ProcFusionBranch) {
 
 function isBranchSameDoris(br: Api.Processing.ProcFusionBranch): boolean {
   const found = availableTables.value.find(t => String(t.tableId) === String(br.mainTableId));
-  return found ? found.sameDorisAsTarget : true;
+  if (found) return Boolean(found.sameDorisAsTarget);
+  if (typeof br.sameDorisAsTarget === 'boolean') return br.sameDorisAsTarget;
+  return Boolean(br.mainDsId && task.value.targetDsId && String(br.mainDsId) === String(task.value.targetDsId));
 }
 
 // ==================== 数据加载与初始化 ====================
@@ -461,6 +463,13 @@ async function loadAvailableTables() {
   if (!res.error && res.data) {
     availableTables.value = res.data;
   }
+}
+
+async function handleTargetDsChange(val: CommonType.IdType | null) {
+  ddlCfg.value.targetDsId = val;
+  // 切换目标数据源后清除旧的分支同库快照，待新表列表刷新后按目标实例重新判定
+  branches.value = branches.value.map(b => ({ ...b, sameDorisAsTarget: undefined }));
+  await Promise.all([val ? loadDorisDatabases(val) : Promise.resolve(), loadAvailableTables()]);
 }
 
 async function loadFusionTask(taskId: CommonType.IdType) {
@@ -1899,7 +1908,7 @@ onMounted(async () => {
               v-model:value="task.targetDsId"
               filterable
               :options="dorisDsSelectOptions"
-              @update:value="val => loadDorisDatabases(val)"
+              @update:value="handleTargetDsChange"
             />
           </NFormItem>
           <NFormItem label="目标 Doris 数据库" required>

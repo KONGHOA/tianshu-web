@@ -2,6 +2,7 @@
 import { computed, onActivated, onMounted, ref } from 'vue';
 import { NButton, NEllipsis, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
+import { useAuth } from '@/hooks/business/auth';
 import {
   fetchGetProcReconcileBills,
   fetchGetProcReconcileSummary,
@@ -14,6 +15,10 @@ import {
 import DirtyQuarantinePanel from '@/views/governance/standard/modules/dirty-quarantine-panel.vue';
 
 defineOptions({ name: 'ProcessingReconcilePage' });
+
+const { hasAuth } = useAuth();
+const canReconcileRun = computed(() => hasAuth('processing:reconcile:run'));
+const canReconcileFix = computed(() => hasAuth('processing:reconcile:fix'));
 
 const activeTab = ref<'bills' | 'quarantine' | 'rules'>('bills');
 
@@ -175,16 +180,17 @@ const billColumns = computed<DataTableColumns<Record<string, any>>>(() => [
     fixed: 'right',
     render: row => (
       <NSpace size={4}>
-        {(row.billStatus === 'FAILED' || row.billStatus === 'MATCHED') && (
+        {canReconcileFix.value && (row.billStatus === 'FAILED' || row.billStatus === 'MATCHED') && (
           <NButton size="tiny" type="warning" quaternary onClick={() => openWriteOff(row)}>
             {row.billStatus === 'FAILED' ? '人工核销' : '确认销账'}
           </NButton>
         )}
-        {row.instanceId && (
+        {canReconcileRun.value && row.instanceId && (
           <NButton size="tiny" type="primary" quaternary onClick={() => handleRerunReconcile(row.instanceId)}>
             复核重算
           </NButton>
         )}
+        {!canReconcileFix.value && !canReconcileRun.value && <span class="text-xs text-neutral-400">仅查看</span>}
       </NSpace>
     )
   }
@@ -237,11 +243,14 @@ const ruleColumns = computed<DataTableColumns<Record<string, any>>>(() => [
     title: '操作',
     key: 'action',
     width: 100,
-    render: row => (
-      <NButton size="tiny" type="primary" quaternary onClick={() => openRuleModal(row)}>
-        编辑
-      </NButton>
-    )
+    render: row =>
+      canReconcileRun.value ? (
+        <NButton size="tiny" type="primary" quaternary onClick={() => openRuleModal(row)}>
+          编辑
+        </NButton>
+      ) : (
+        <span class="text-xs text-neutral-400">仅查看</span>
+      )
   }
 ]);
 
@@ -287,12 +296,28 @@ async function loadRules() {
 }
 
 function openWriteOff(row: Record<string, any>) {
+  if (!canReconcileFix.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
   writeOffTarget.value = row;
   writeOffOpinion.value = '';
   writeOffShow.value = true;
 }
 
 async function submitWriteOff() {
+  if (!canReconcileFix.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
   if (!writeOffTarget.value?.billId) return;
   writeOffSubmitting.value = true;
   try {
@@ -308,6 +333,14 @@ async function submitWriteOff() {
 }
 
 async function handleRerunReconcile(instanceId: CommonType.IdType) {
+  if (!canReconcileRun.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
   const res = await fetchRunProcReconcileForInstance(instanceId);
   if (!res.error) {
     window.$message?.success('已重新生成守恒对账单');
@@ -316,6 +349,14 @@ async function handleRerunReconcile(instanceId: CommonType.IdType) {
 }
 
 function openRuleModal(existing?: Record<string, any>) {
+  if (!canReconcileRun.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
   ruleForm.value = existing
     ? {
         ...existing,
@@ -339,6 +380,14 @@ function openRuleModal(existing?: Record<string, any>) {
 }
 
 async function handleSaveRule() {
+  if (!canReconcileRun.value) {
+    window.$message?.error('没有访问权限，请联系管理员授权', {
+      duration: 6000,
+      closable: true,
+      keepAliveOnHover: true
+    });
+    return;
+  }
   if (!ruleForm.value.ruleName?.trim()) {
     window.$message?.warning('请输入策略名称');
     return;
@@ -462,7 +511,7 @@ onActivated(async () => {
             <span class="text-xs text-neutral-500">
               配置各数据处理任务的对账核验级别与差异容差阈值，复用平台统一对账引擎执行。
             </span>
-            <NButton size="small" type="primary" @click="openRuleModal()">新增对账策略</NButton>
+            <NButton v-if="canReconcileRun" size="small" type="primary" @click="openRuleModal()">新增对账策略</NButton>
           </div>
           <NDataTable
             :loading="ruleLoading"
@@ -491,7 +540,15 @@ onActivated(async () => {
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="writeOffShow = false">取消</NButton>
-          <NButton size="small" type="primary" :loading="writeOffSubmitting" @click="submitWriteOff">确认核销</NButton>
+          <NButton
+            v-if="canReconcileFix"
+            size="small"
+            type="primary"
+            :loading="writeOffSubmitting"
+            @click="submitWriteOff"
+          >
+            确认核销
+          </NButton>
         </div>
       </template>
     </NModal>
@@ -533,7 +590,9 @@ onActivated(async () => {
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="ruleModalShow = false">取消</NButton>
-          <NButton size="small" type="primary" :loading="ruleSaving" @click="handleSaveRule">保存策略</NButton>
+          <NButton v-if="canReconcileRun" size="small" type="primary" :loading="ruleSaving" @click="handleSaveRule">
+            保存策略
+          </NButton>
         </div>
       </template>
     </NModal>
