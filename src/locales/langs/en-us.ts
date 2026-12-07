@@ -339,7 +339,13 @@ const local: App.I18n.Schema = {
     catalog_marketplace: 'Resource Marketplace',
     catalog_workbench: 'Catalog Workbench',
     catalog_governance: 'Review Center',
-    catalog_monitor: 'Catalog Monitor'
+    catalog_monitor: 'Catalog Monitor',
+    service: 'Data Service Center',
+    service_studio: 'Service Studio',
+    service_consumer: 'Consumer Apps & Grants',
+    service_security: 'Security Policy & Masking',
+    service_monitor: 'Service Monitor & Audit',
+    service_exchange: 'Batch Exchange & Push'
   },
   menu: {
     system_tenant: 'Tenant Management',

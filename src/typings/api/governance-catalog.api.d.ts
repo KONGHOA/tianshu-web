@@ -394,6 +394,10 @@ declare namespace Api {
       applicantDeptName?: string;
       applyScene: string;
       accessChannel: AccessChannel | string;
+      consumerAppId?: CommonType.IdType | null;
+      consumerAppCode?: string;
+      targetServiceId?: CommonType.IdType | null;
+      linkedGrantId?: CommonType.IdType | null;
       expireDate?: string | null;
       maskRequirement?: string;
       applyStatus: ApplyStatus | string;
@@ -409,6 +413,9 @@ declare namespace Api {
       resourceId: CommonType.IdType;
       applyScene: string;
       accessChannel: AccessChannel | string;
+      consumerAppId?: CommonType.IdType | null;
+      consumerAppCode?: string;
+      targetServiceId?: CommonType.IdType | null;
       expireDate?: string | null;
       maskRequirement?: string;
     }

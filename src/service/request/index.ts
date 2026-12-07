@@ -13,13 +13,16 @@ const encryptHeader = import.meta.env.VITE_HEADER_FLAG || 'encrypt-key';
 const isHttpProxy = import.meta.env.DEV && import.meta.env.VITE_HTTP_PROXY === 'Y';
 const { baseURL } = getServiceBaseURL(import.meta.env, isHttpProxy);
 
-/** 独立会话失效处理锁（避免与通用 errMsgStack 耦合造成 401 永久静默死锁） */
+/** 独立会话失效处理锁（避免重复跳转或永久死锁） */
 let isHandlingAuthExpired = false;
 
-async function handleSessionExpired(options: { preferModal: boolean; wasLoggedIn: boolean }) {
+/**
+ * 统一会话过期处理：立即清理本地凭证、取消在途请求、显式弹出提示并跳转至登录页
+ * （同时供 Axios 拦截器与 fetch 二进制下载共用）
+ */
+export async function notifySessionExpired(message = '登录状态已过期，请重新登录') {
   const authStore = useAuthStore();
 
-  // 立即清理本地过期凭证，彻底防止路由守卫在用户刷新或访问 /login 时强行踢回 /home
   clearAuthStorage();
   request.cancelAllRequest();
 
@@ -28,45 +31,24 @@ async function handleSessionExpired(options: { preferModal: boolean; wasLoggedIn
   }
 
   const isOnLoginPage = window.location.pathname?.startsWith('/login');
-  const canShowModal = options.preferModal && options.wasLoggedIn && !isOnLoginPage && Boolean(window.$dialog);
-
   isHandlingAuthExpired = true;
 
-  if (!canShowModal) {
-    try {
-      await authStore.resetStore();
-    } finally {
-      isHandlingAuthExpired = false;
+  try {
+    if (!isOnLoginPage) {
+      window.$message?.warning(message, { duration: 3500 });
     }
-    return;
+    await authStore.resetStore();
+    if (!window.location.pathname?.startsWith('/login')) {
+      const redirect = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
+      window.location.assign(`/login?redirect=${redirect}`);
+    }
+  } finally {
+    isHandlingAuthExpired = false;
   }
+}
 
-  let finished = false;
-  async function finalizeLogout() {
-    if (finished) return;
-    finished = true;
-    window.removeEventListener('beforeunload', clearAuthStorage);
-    try {
-      await authStore.resetStore();
-    } finally {
-      isHandlingAuthExpired = false;
-    }
-  }
-
-  window.addEventListener('beforeunload', clearAuthStorage);
-  window.$dialog?.warning({
-    title: '系统提示',
-    content: '登录状态已过期，请重新登录',
-    positiveText: '重新登录',
-    maskClosable: false,
-    closeOnEsc: false,
-    onPositiveClick() {
-      finalizeLogout();
-    },
-    onClose() {
-      finalizeLogout();
-    }
-  });
+async function handleSessionExpired(_options: { preferModal: boolean; wasLoggedIn: boolean }) {
+  await notifySessionExpired('登录状态已过期，请重新登录');
 }
 
 export const request = createFlatRequest(

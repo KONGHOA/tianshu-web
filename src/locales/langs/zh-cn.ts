@@ -335,7 +335,13 @@ const local: App.I18n.Schema = {
     catalog_marketplace: '数据资源超市',
     catalog_workbench: '目录编目工作台',
     catalog_governance: '目录审核中心',
-    catalog_monitor: '目录运营监控'
+    catalog_monitor: '目录运营监控',
+    service: '数据服务中心',
+    service_studio: '服务开发与发布',
+    service_consumer: '应用接入与授权',
+    service_security: '安全策略与脱敏',
+    service_monitor: '运行监控与审计',
+    service_exchange: '批量交换与推送'
   },
   menu: {
     system_tenant: '租户管理',

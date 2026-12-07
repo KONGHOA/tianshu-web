@@ -1139,6 +1139,22 @@ onMounted(() => {
                 <div>申请部门：{{ activeApply.applicantDeptName || '-' }}</div>
                 <div>期望通道：{{ channelLabel(activeApply.accessChannel) }}</div>
                 <div class="tabular-nums">有效期至：{{ activeApply.expireDate || '按年度周期' }}</div>
+                <div>
+                  消费方应用：
+                  <span class="font-600 text-slate-800 dark:text-slate-100">
+                    {{
+                      activeApply.consumerAppCode ||
+                      (activeApply.consumerAppId ? `ID:${activeApply.consumerAppId}` : '-')
+                    }}
+                  </span>
+                </div>
+                <div>
+                  联动服务授权：
+                  <span v-if="activeApply.linkedGrantId" class="font-600 font-mono text-emerald-600">
+                    已开通 #{{ activeApply.linkedGrantId }}
+                  </span>
+                  <span v-else class="text-slate-400">待审批开通</span>
+                </div>
                 <div class="tabular-nums">申请时间：{{ activeApply.createTime || '-' }}</div>
                 <div>
                   当前状态：

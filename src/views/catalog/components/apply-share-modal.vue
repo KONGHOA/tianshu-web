@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { fetchSubmitCatalogApply } from '@/service/api/governance';
+import { fetchGetActiveConsumerOptions, fetchGetPublishedServiceOptions } from '@/service/api/data-service';
 
 defineOptions({ name: 'CatalogApplyShareModal' });
 
@@ -29,18 +30,57 @@ const emit = defineEmits<{
 const visible = defineModel<boolean>('visible', { default: false });
 
 const submitting = ref(false);
+const loadingOptions = ref(false);
+const consumerOptions = ref<Api.DataService.AppCredential[]>([]);
+const serviceOptions = ref<Api.DataService.ApiService[]>([]);
 
 const form = reactive<{
   accessChannel: Api.GovernanceCatalog.AccessChannel;
+  consumerAppId: CommonType.IdType | null;
+  targetServiceId: CommonType.IdType | null;
   expireDate: string | null;
   applyScene: string;
   maskRequirement: string;
 }>({
   accessChannel: 'API',
+  consumerAppId: null,
+  targetServiceId: null,
   expireDate: null,
   applyScene: '',
   maskRequirement: ''
 });
+
+const consumerSelectOptions = computed(() =>
+  consumerOptions.value.map(item => ({
+    label: `${item.appName || item.appCode || item.appId} (${item.appCode || item.appKey})`,
+    value: item.appId as CommonType.IdType
+  }))
+);
+
+const matchedServiceSelectOptions = computed(() => {
+  const resId = props.target?.resourceId ? String(props.target.resourceId) : '';
+  const list = serviceOptions.value.filter(s => !resId || !s.resourceId || String(s.resourceId) === resId);
+  const effective = list.length > 0 ? list : serviceOptions.value;
+  return effective.map(s => ({
+    label: `${s.serviceName} (${s.httpMethod} ${s.apiPath})`,
+    value: s.serviceId as CommonType.IdType
+  }));
+});
+
+async function loadBindingOptions() {
+  loadingOptions.value = true;
+  try {
+    const [consRes, svcRes] = await Promise.all([fetchGetActiveConsumerOptions(), fetchGetPublishedServiceOptions()]);
+    if (!consRes.error && consRes.data) {
+      consumerOptions.value = consRes.data;
+    }
+    if (!svcRes.error && svcRes.data) {
+      serviceOptions.value = svcRes.data;
+    }
+  } finally {
+    loadingOptions.value = false;
+  }
+}
 
 const channelOptions: Array<{
   value: Api.GovernanceCatalog.AccessChannel;
@@ -68,6 +108,10 @@ function disablePastDate(ts: number) {
 
 async function handleSubmit() {
   if (!props.target?.resourceId) return;
+  if (form.accessChannel === 'API' && !form.consumerAppId) {
+    window.$message?.warning('API 服务调用通道必须选择消费方应用，以便审批通过后自动开通网关调用授权');
+    return;
+  }
   if (!form.applyScene.trim()) {
     window.$message?.warning('请填写业务使用场景与用途说明');
     return;
@@ -78,9 +122,13 @@ async function handleSubmit() {
   }
   submitting.value = true;
   try {
+    const selectedConsumer = consumerOptions.value.find(c => String(c.appId) === String(form.consumerAppId));
     const { data, error } = await fetchSubmitCatalogApply({
       resourceId: props.target.resourceId,
       accessChannel: form.accessChannel,
+      consumerAppId: form.consumerAppId || undefined,
+      consumerAppCode: selectedConsumer?.appCode || undefined,
+      targetServiceId: form.targetServiceId || undefined,
       expireDate: form.expireDate || undefined,
       applyScene: form.applyScene.trim(),
       maskRequirement: form.maskRequirement.trim() || undefined
@@ -102,11 +150,14 @@ async function handleSubmit() {
 watch(visible, show => {
   if (show) {
     form.accessChannel = 'API';
+    form.consumerAppId = null;
+    form.targetServiceId = null;
     form.expireDate = null;
     form.applyScene = '';
     form.maskRequirement = isHighSensitive.value
       ? '身份证号、手机号、住址等敏感字段强制掩码脱敏展示，禁止明文导出'
       : '';
+    loadBindingOptions();
   }
 });
 </script>
@@ -183,6 +234,35 @@ watch(visible, show => {
             </div>
             <div class="mt-3px text-11px leading-snug text-slate-500 dark:text-slate-400">{{ ch.desc }}</div>
           </button>
+        </div>
+      </div>
+
+      <!-- Consumer App & Target Service Binding -->
+      <div class="grid grid-cols-1 gap-10px sm:grid-cols-2">
+        <div>
+          <div class="mb-6px text-13px font-600 text-slate-800 dark:text-slate-200">
+            消费方应用
+            <span v-if="form.accessChannel === 'API'" class="text-rose-500">*</span>
+          </div>
+          <NSelect
+            v-model:value="form.consumerAppId"
+            :options="consumerSelectOptions"
+            :loading="loadingOptions"
+            filterable
+            clearable
+            placeholder="选择需开通授权的消费应用"
+          />
+        </div>
+        <div>
+          <div class="mb-6px text-13px font-600 text-slate-800 dark:text-slate-200">目标数据服务（可选）</div>
+          <NSelect
+            v-model:value="form.targetServiceId"
+            :options="matchedServiceSelectOptions"
+            :loading="loadingOptions"
+            filterable
+            clearable
+            placeholder="留空则审批后自动匹配目录已发布服务"
+          />
         </div>
       </div>
 

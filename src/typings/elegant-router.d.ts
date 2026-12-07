@@ -57,6 +57,12 @@ declare module "@elegant-router/types" {
     "processing_reconcile": "/processing/reconcile";
     "processing_tasks": "/processing/tasks";
     "processing_wizard": "/processing/wizard";
+    "service": "/service";
+    "service_consumer": "/service/consumer";
+    "service_exchange": "/service/exchange";
+    "service_monitor": "/service/monitor";
+    "service_security": "/service/security";
+    "service_studio": "/service/studio";
     "social-callback": "/social-callback";
     "standard": "/standard";
     "standard_approval": "/standard/approval";
@@ -138,6 +144,7 @@ declare module "@elegant-router/types" {
     | "metadata"
     | "monitor"
     | "processing"
+    | "service"
     | "social-callback"
     | "standard"
     | "system"
@@ -192,6 +199,11 @@ declare module "@elegant-router/types" {
     | "processing_reconcile"
     | "processing_tasks"
     | "processing_wizard"
+    | "service_consumer"
+    | "service_exchange"
+    | "service_monitor"
+    | "service_security"
+    | "service_studio"
     | "standard_approval"
     | "standard_assets"
     | "standard_compliance"

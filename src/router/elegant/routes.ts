@@ -358,6 +358,62 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
+    name: 'service',
+    path: '/service',
+    component: 'layout.base',
+    meta: {
+      title: 'service',
+      i18nKey: 'route.service'
+    },
+    children: [
+      {
+        name: 'service_consumer',
+        path: '/service/consumer',
+        component: 'view.service_consumer',
+        meta: {
+          title: 'service_consumer',
+          i18nKey: 'route.service_consumer'
+        }
+      },
+      {
+        name: 'service_exchange',
+        path: '/service/exchange',
+        component: 'view.service_exchange',
+        meta: {
+          title: 'service_exchange',
+          i18nKey: 'route.service_exchange'
+        }
+      },
+      {
+        name: 'service_monitor',
+        path: '/service/monitor',
+        component: 'view.service_monitor',
+        meta: {
+          title: 'service_monitor',
+          i18nKey: 'route.service_monitor'
+        }
+      },
+      {
+        name: 'service_security',
+        path: '/service/security',
+        component: 'view.service_security',
+        meta: {
+          title: 'service_security',
+          i18nKey: 'route.service_security'
+        }
+      },
+      {
+        name: 'service_studio',
+        path: '/service/studio',
+        component: 'view.service_studio',
+        meta: {
+          title: 'service_studio',
+          i18nKey: 'route.service_studio'
+        }
+      }
+    ]
+  },
+  {
     name: 'social-callback',
     path: '/social-callback',
     component: 'layout.blank$view.social-callback',
