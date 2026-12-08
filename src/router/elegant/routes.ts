@@ -105,12 +105,48 @@ export const generatedRoutes: GeneratedRoute[] = [
         }
       },
       {
+        name: 'governance_incident',
+        path: '/governance/incident',
+        component: 'view.governance_incident',
+        meta: {
+          title: 'governance_incident',
+          i18nKey: 'route.governance_incident'
+        }
+      },
+      {
+        name: 'governance_lifecycle',
+        path: '/governance/lifecycle',
+        component: 'view.governance_lifecycle',
+        meta: {
+          title: 'governance_lifecycle',
+          i18nKey: 'route.governance_lifecycle'
+        }
+      },
+      {
         name: 'governance_lineage',
         path: '/governance/lineage',
         component: 'view.governance_lineage',
         meta: {
           title: 'governance_lineage',
           i18nKey: 'route.governance_lineage'
+        }
+      },
+      {
+        name: 'governance_overview',
+        path: '/governance/overview',
+        component: 'view.governance_overview',
+        meta: {
+          title: 'governance_overview',
+          i18nKey: 'route.governance_overview'
+        }
+      },
+      {
+        name: 'governance_quality',
+        path: '/governance/quality',
+        component: 'view.governance_quality',
+        meta: {
+          title: 'governance_quality',
+          i18nKey: 'route.governance_quality'
         }
       },
       {

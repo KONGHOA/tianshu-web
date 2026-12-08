@@ -31,7 +31,11 @@ declare module "@elegant-router/types" {
     "catalog_workbench": "/catalog/workbench";
     "governance": "/governance";
     "governance_classification": "/governance/classification";
+    "governance_incident": "/governance/incident";
+    "governance_lifecycle": "/governance/lifecycle";
     "governance_lineage": "/governance/lineage";
+    "governance_overview": "/governance/overview";
+    "governance_quality": "/governance/quality";
     "governance_standard": "/governance/standard";
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
@@ -179,7 +183,11 @@ declare module "@elegant-router/types" {
     | "catalog_monitor"
     | "catalog_workbench"
     | "governance_classification"
+    | "governance_incident"
+    | "governance_lifecycle"
     | "governance_lineage"
+    | "governance_overview"
+    | "governance_quality"
     | "governance_standard"
     | "home"
     | "integration_canvas"

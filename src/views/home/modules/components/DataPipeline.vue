@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { useThemeStore } from '@/store/modules/theme';
 
 defineOptions({
   name: 'DataPipeline'
 });
 
+const props = defineProps<{
+  nodeMetrics?: Record<string, string>;
+}>();
+
+const router = useRouter();
 const themeStore = useThemeStore();
 
 interface PipelineNode {
@@ -14,6 +20,7 @@ interface PipelineNode {
   title: string;
   sub: string;
   metric: string;
+  route: string;
   x: number;
   y: number;
   w: number;
@@ -34,14 +41,14 @@ const stages = [
   { index: 3, label: '数据服务', en: 'SERVE', x: 658, w: 178, color: '#6366F1' }
 ];
 
-const nodes: PipelineNode[] = [
+const baseNodes: Omit<PipelineNode, 'metric'>[] = [
   // 数据接入
   {
     id: 'n1',
     stage: 0,
     title: '数据探查',
     sub: '源端嗅探',
-    metric: '24 源在线',
+    route: '/metadata/datasource',
     x: 34,
     y: 58,
     w: 142,
@@ -53,7 +60,7 @@ const nodes: PipelineNode[] = [
     stage: 0,
     title: '数据定义',
     sub: '元模型注册',
-    metric: '1,842 表',
+    route: '/metadata/catalog',
     x: 34,
     y: 120,
     w: 142,
@@ -65,7 +72,7 @@ const nodes: PipelineNode[] = [
     stage: 0,
     title: '数据读取',
     sub: '批流同步',
-    metric: '1.8万/秒',
+    route: '/integration/job',
     x: 34,
     y: 182,
     w: 142,
@@ -76,22 +83,21 @@ const nodes: PipelineNode[] = [
     id: 'n4',
     stage: 0,
     title: '数据对账',
-    sub: '稽核校验',
-    metric: '99.94%',
+    sub: '数据核对稽核',
+    route: '/integration/reconcile',
     x: 34,
     y: 244,
     w: 142,
     h: 46,
     color: '#2563EB'
   },
-
   // 数据处理
   {
     id: 'n5',
     stage: 1,
     title: '数据清洗',
     sub: '去重 / 过滤 / 转换',
-    metric: '拦截 1,240',
+    route: '/processing/task',
     x: 240,
     y: 74,
     w: 150,
@@ -102,8 +108,8 @@ const nodes: PipelineNode[] = [
     id: 'n6',
     stage: 1,
     title: '数据标识',
-    sub: '打标 / 编目 / 归档',
-    metric: '386 标签',
+    sub: '贯标 / 分级 / 打标',
+    route: '/governance/standard',
     x: 240,
     y: 154,
     w: 150,
@@ -115,21 +121,20 @@ const nodes: PipelineNode[] = [
     stage: 1,
     title: '数据分发',
     sub: '路由 / 脱敏 / 推送',
-    metric: '42 通道',
+    route: '/processing/task',
     x: 240,
     y: 234,
     w: 150,
     h: 56,
     color: '#06B6D4'
   },
-
   // 数据组织（四库）
   {
     id: 'n8',
     stage: 2,
     title: '原始库',
     sub: 'ODS 贴源留存',
-    metric: '412 张表',
+    route: '/metadata/catalog',
     x: 454,
     y: 58,
     w: 150,
@@ -141,7 +146,7 @@ const nodes: PipelineNode[] = [
     stage: 2,
     title: '资源库',
     sub: 'DWD 清洗明细',
-    metric: '628 张表',
+    route: '/metadata/catalog',
     x: 454,
     y: 120,
     w: 150,
@@ -153,7 +158,7 @@ const nodes: PipelineNode[] = [
     stage: 2,
     title: '主题库',
     sub: 'DWS 人案车物',
-    metric: '496 张表',
+    route: '/metadata/catalog',
     x: 454,
     y: 182,
     w: 150,
@@ -165,21 +170,20 @@ const nodes: PipelineNode[] = [
     stage: 2,
     title: '业务库',
     sub: 'ADS 实战专题',
-    metric: '306 张表',
+    route: '/metadata/catalog',
     x: 454,
     y: 244,
     w: 150,
     h: 46,
     color: '#10B981'
   },
-
   // 数据服务
   {
     id: 'n12',
     stage: 3,
     title: '查询检索',
     sub: '开放通用 API 网关',
-    metric: '52 接口',
+    route: '/service/develop',
     x: 668,
     y: 74,
     w: 158,
@@ -190,8 +194,8 @@ const nodes: PipelineNode[] = [
     id: 'n13',
     stage: 3,
     title: '业务协同',
-    sub: '实时消息与订阅',
-    metric: '22 主题',
+    sub: '订阅比对与交换',
+    route: '/service/exchange',
     x: 668,
     y: 154,
     w: 158,
@@ -201,9 +205,9 @@ const nodes: PipelineNode[] = [
   {
     id: 'n14',
     stage: 3,
-    title: '实战分析',
-    sub: '研判模型集群',
-    metric: '12 模型',
+    title: '目录共享',
+    sub: '数据资源超市',
+    route: '/catalog/resource',
     x: 668,
     y: 234,
     w: 158,
@@ -211,6 +215,13 @@ const nodes: PipelineNode[] = [
     color: '#6366F1'
   }
 ];
+
+const nodes = computed<PipelineNode[]>(() =>
+  baseNodes.map(n => ({
+    ...n,
+    metric: props.nodeMetrics?.[n.id] || '—'
+  }))
+);
 
 const edges: PipelineEdge[] = [
   { from: 'n1', to: 'n5' },
@@ -227,7 +238,7 @@ const edges: PipelineEdge[] = [
   { from: 'n11', to: 'n14' }
 ];
 
-const nodeMap = new Map(nodes.map(n => [n.id, n]));
+const nodeMap = computed(() => new Map(nodes.value.map(n => [n.id, n])));
 const activeNodeId = ref<string | null>(null);
 
 const activeRelated = computed(() => {
@@ -264,11 +275,11 @@ const activeRelated = computed(() => {
   return visited;
 });
 
-const activeNode = computed(() => (activeNodeId.value ? nodeMap.get(activeNodeId.value) : null));
+const activeNode = computed(() => (activeNodeId.value ? nodeMap.value.get(activeNodeId.value) : null));
 
 function getEdgePath(edge: PipelineEdge) {
-  const s = nodeMap.get(edge.from)!;
-  const t = nodeMap.get(edge.to)!;
+  const s = nodeMap.value.get(edge.from)!;
+  const t = nodeMap.value.get(edge.to)!;
   const x1 = s.x + s.w;
   const y1 = s.y + s.h / 2;
   const x2 = t.x;
@@ -403,6 +414,7 @@ function isNodeActive(id: string) {
           :opacity="isNodeActive(node.id) ? 1 : 0.28"
           @mouseenter="activeNodeId = node.id"
           @mouseleave="activeNodeId = null"
+          @click="router.push(node.route)"
         >
           <rect
             :x="node.x"
