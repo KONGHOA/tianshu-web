@@ -7,7 +7,7 @@ import { fetchGetCopyTask } from '@/service/api/workflow/task';
 import { useAppStore } from '@/store/modules/app';
 import { defaultTransform, useNaivePaginatedTable, useTableOperate } from '@/hooks/common/table';
 import { useDict } from '@/hooks/business/dict';
-import { loadDynamicComponent } from '@/utils/common';
+import { loadWorkflowFormComponent } from '@/utils/common';
 import DictTag from '@/components/custom/dict-tag.vue';
 import ButtonIcon from '@/components/custom/button-icon.vue';
 import { $t } from '@/locales';
@@ -175,7 +175,6 @@ function handleResetSearch() {
   getDataByPage();
 }
 
-const modules = import.meta.glob('@/components/workflow/**/*.vue');
 const businessId = ref<CommonType.IdType>();
 const taskId = ref<CommonType.IdType>();
 
@@ -186,7 +185,7 @@ async function handleView(row: Api.Workflow.Task) {
   taskId.value = row.id;
   const formPath = row.formPath;
   if (!formPath) return;
-  dynamicComponent.value = await loadDynamicComponent(modules, formPath);
+  dynamicComponent.value = await loadWorkflowFormComponent(formPath);
   setTimeout(() => {
     showViewDrawer();
   }, 300);

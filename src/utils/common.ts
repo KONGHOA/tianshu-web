@@ -78,6 +78,16 @@ export function humpToLine(str: string, line: string = '-') {
   return temp;
 }
 
+const workflowFormModules = import.meta.glob('@/components/workflow/form/**/*.vue');
+
+/** 获取工作流动态表单路径选项 */
+export function getWorkflowFormOptions() {
+  return Object.keys(workflowFormModules).map(key => ({
+    label: key.replace('/src/components/workflow/form/', ''),
+    value: key.replace('/src/components/workflow/form', '/workflow').replace('.vue', '')
+  }));
+}
+
 /** 动态加载组件 */
 export async function loadDynamicComponent(
   modules: Record<string, () => Promise<any>>,
@@ -100,6 +110,11 @@ export async function loadDynamicComponent(
       timeout
     })
   );
+}
+
+/** 加载工作流动态表单组件 */
+export function loadWorkflowFormComponent(formPath: string, options?: { delay?: number; timeout?: number }) {
+  return loadDynamicComponent(workflowFormModules, formPath, options);
 }
 
 /** 判断是否为空 */

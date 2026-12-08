@@ -6,6 +6,7 @@ import { definitionDesignerModeOptions } from '@/constants/workflow';
 import { fetchCreateDefinition, fetchUpdateDefinition } from '@/service/api/workflow/definition';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
 import { useDict } from '@/hooks/business/dict';
+import { getWorkflowFormOptions } from '@/utils/common';
 import { $t } from '@/locales';
 
 defineOptions({
@@ -43,13 +44,7 @@ const title = computed(() => {
   return titles[props.operateType];
 });
 
-const formPaths = ref<SelectOption[]>([]);
-const modules = import.meta.glob('@/components/workflow/form/**/*.vue');
-Object.keys(modules).forEach(key => {
-  const label = key.replace('/src/components/workflow/form/', '');
-  const value = key.replace('/src/components/workflow/form', '/workflow').replace('.vue', '');
-  formPaths.value.push({ label, value });
-});
+const formPaths = ref<SelectOption[]>(getWorkflowFormOptions());
 
 type Model = Api.Workflow.DefinitionOperateParams;
 
