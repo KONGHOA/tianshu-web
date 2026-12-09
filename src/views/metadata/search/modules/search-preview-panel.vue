@@ -14,6 +14,7 @@ interface Props {
   item: Api.Metadata.GlobalSearchItem | null;
   tokens: string[];
   preferredTab?: 'overview' | 'columns' | 'lineage';
+  inDrawer?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -43,6 +44,18 @@ const pathSegments = computed(() => (props.item ? buildTablePathSegments(props.i
 
 const matchedColumnIdSet = computed(() => new Set((props.item?.matchedColumns || []).map(c => String(c.columnId))));
 
+const inspectorTabs = computed(() => {
+  const colCount = tableDetail.value?.columns?.length ?? props.item?.columnCount ?? 0;
+  const list: Array<{ label: string; value: 'overview' | 'columns' | 'lineage' }> = [
+    { label: '概览', value: 'overview' },
+    { label: `字段 (${colCount})`, value: 'columns' }
+  ];
+  if (canViewLineage.value) {
+    list.push({ label: '1跳血缘', value: 'lineage' });
+  }
+  return list;
+});
+
 const displayColumns = computed(() => {
   const cols = tableDetail.value?.columns || [];
   const kw = columnSearch.value.trim().toLowerCase();
@@ -55,7 +68,6 @@ const displayColumns = computed(() => {
       })
     : cols;
 
-  // 若全局搜索带关键词，将命中列自动置顶方便一眼确认
   if (!props.tokens.length) return filtered;
   return [...filtered].sort((a, b) => {
     const aHit = isColumnTokenHit(a) ? 1 : 0;
@@ -74,7 +86,6 @@ function isColumnTokenHit(col: Api.Metadata.MetaColumn): boolean {
 }
 
 const upstreamNodes = computed(() => (lineageGraph.value?.nodes || []).filter(n => n.direction === 'UPSTREAM'));
-
 const downstreamNodes = computed(() => (lineageGraph.value?.nodes || []).filter(n => n.direction === 'DOWNSTREAM'));
 
 async function loadTableDetail(tableId: CommonType.IdType) {
@@ -150,39 +161,52 @@ watch(activeTab, tab => {
 <template>
   <aside
     v-if="item"
-    class="h-full w-400px flex shrink-0 flex-col overflow-hidden rd-8px border border-slate-200/80 bg-white dark:border-white/10 dark:bg-#18181c"
+    aria-label="资产速览检查器"
+    class="inspector-pane h-full flex shrink-0 flex-col overflow-hidden"
+    :class="inDrawer ? 'w-full' : 'w-408px inspector-bordered'"
   >
-    <!-- 顶部固定身份头与主操作 -->
-    <div class="shrink-0 border-b border-slate-100 px-14px py-12px dark:border-white/8">
-      <div class="flex items-start justify-between gap-8px">
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-6px text-11.5px text-slate-500">
-            <DatasourceTypeIcon :type="item.dsType || 'postgresql'" :size="16" class="shrink-0" />
-            <span class="truncate">{{ pathSegments.join(' / ') }}</span>
-          </div>
+    <!-- 顶部身份头与唯一主按钮（遵循 Apple Color Budget：仅主操作着品牌填充色） -->
+    <div class="inspector-head shrink-0 px-16px pb-12px pt-14px">
+      <div class="flex items-start justify-between gap-10px">
+        <div class="min-w-0 flex flex-1 items-start gap-10px">
           <div
-            class="mt-4px truncate text-15px text-slate-900 font-700 font-mono dark:text-slate-50"
-            :title="item.tableName"
+            class="inspector-icon-well h-36px w-36px flex shrink-0 items-center justify-center rd-10px"
+            aria-hidden="true"
           >
-            {{ item.tableName }}
+            <DatasourceTypeIcon :type="item.dsType || 'postgresql'" :size="22" />
           </div>
-          <div v-if="item.displayName" class="mt-2px truncate text-12.5px text-slate-500">
-            {{ item.displayName }}
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-11.5px text-#5A6577 dark:text-#94A3B8" :title="pathSegments.join(' / ')">
+              {{ pathSegments.join(' / ') }}
+            </div>
+            <div
+              class="mt-2px truncate text-15px text-#111827 font-600 font-mono tracking--0.01em dark:text-#F3F4F6"
+              :title="item.tableName"
+            >
+              {{ item.tableName }}
+            </div>
+            <div v-if="item.displayName" class="mt-2px truncate text-12.5px text-#475569 dark:text-#B0BAC9">
+              {{ item.displayName }}
+            </div>
           </div>
         </div>
+
         <NTooltip trigger="hover">
           <template #trigger>
-            <NButton size="tiny" quaternary circle aria-label="关闭预览面板" @click="emit('close')">
-              <template #icon>
-                <icon-carbon-close class="text-15px" />
-              </template>
-            </NButton>
+            <button
+              type="button"
+              class="inspector-close-btn h-28px w-28px inline-flex shrink-0 cursor-pointer items-center justify-center rd-7px border-0 bg-transparent transition-colors"
+              aria-label="关闭速览检查器"
+              @click="emit('close')"
+            >
+              <icon-carbon-close class="text-16px" />
+            </button>
           </template>
-          关闭预览 (Esc)
+          关闭检查器 (Esc)
         </NTooltip>
       </div>
 
-      <div class="mt-8px flex flex-wrap items-center gap-6px">
+      <div class="mt-10px flex flex-wrap items-center gap-6px">
         <OrgCategoryBadge
           v-if="item.orgCategoryId || item.orgCategoryCode"
           size="xs"
@@ -193,22 +217,28 @@ watch(activeTab, tab => {
         />
         <span
           v-if="item.securityLevelName"
-          class="inline-flex items-center rd-4px border px-6px py-1px text-11px font-500"
+          class="inline-flex items-center rd-5px border px-7px py-2px text-11.5px font-500"
           :style="{
-            borderColor: `${item.securityLevelColor || '#64748b'}44`,
-            backgroundColor: `${item.securityLevelColor || '#64748b'}14`,
-            color: item.securityLevelColor || '#475569'
+            borderColor: `${item.securityLevelColor || '#475569'}40`,
+            backgroundColor: `${item.securityLevelColor || '#475569'}12`,
+            color: item.securityLevelColor || '#334155'
           }"
         >
           {{
             item.securityLevelCode ? `${item.securityLevelCode} · ${item.securityLevelName}` : item.securityLevelName
           }}
         </span>
-        <NTag v-else size="tiny" :bordered="false">未定级</NTag>
+        <span
+          v-else
+          class="inline-flex items-center rd-5px bg-slate-100 px-7px py-2px text-11.5px text-#5A6577 font-500 dark:bg-white/8 dark:text-#94A3B8"
+        >
+          未定级
+        </span>
       </div>
 
-      <div class="mt-10px flex items-center gap-6px">
-        <NButton type="primary" size="small" class="flex-1" @click="emit('openExplorer', item, activeTab)">
+      <!-- 主操作 + 静默快捷操作 -->
+      <div class="mt-12px flex items-center gap-8px">
+        <NButton type="primary" size="small" class="flex-1 font-500" @click="emit('openExplorer', item, activeTab)">
           <template #icon>
             <icon-carbon-arrow-up-right class="text-14px" />
           </template>
@@ -217,122 +247,139 @@ watch(activeTab, tab => {
         <NButton size="small" secondary @click="emit('openExplorer', item, 'ddl')">DDL</NButton>
         <NButton size="small" secondary @click="emit('openExplorer', item, 'profile')">画像</NButton>
       </div>
+
+      <!-- macOS 分段页签切换 -->
+      <div
+        role="tablist"
+        aria-label="检查器视角"
+        class="inspector-segmented mt-12px grid gap-3px rd-8px p-3px"
+        :style="{ gridTemplateColumns: `repeat(${inspectorTabs.length}, minmax(0, 1fr))` }"
+      >
+        <button
+          v-for="tab in inspectorTabs"
+          :key="tab.value"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab.value"
+          class="inspector-seg-btn h-26px cursor-pointer rd-6px border-0 text-12px font-500 transition-all"
+          :class="{ 'is-selected': activeTab === tab.value }"
+          @click="activeTab = tab.value"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
     </div>
 
-    <!-- 3 轻量预览页签（不直查远端样本数据，保证秒开） -->
-    <NTabs
-      v-model:value="activeTab"
-      type="line"
-      size="small"
-      pane-wrapper-class="flex-1 min-h-0 overflow-hidden"
-      pane-class="h-full overflow-y-auto !p-12px"
-      class="min-h-0 flex flex-1 flex-col"
-      :tabs-padding="14"
-    >
-      <!-- Tab 1: 概览 -->
-      <NTabPane name="overview" tab="概览">
-        <NSpin :show="detailLoading">
-          <div class="flex flex-col gap-12px">
-            <!-- 4 项轻量核心指标 -->
-            <div class="grid grid-cols-2 gap-8px">
-              <div class="rd-6px bg-slate-50 px-10px py-8px dark:bg-white/5">
-                <div class="text-11px text-slate-400">字段数</div>
-                <div class="mt-2px text-16px text-slate-800 font-700 tabular-nums dark:text-slate-100">
+    <!-- 独立悬浮细滚动内容区 -->
+    <div class="min-h-0 flex-1 overflow-hidden">
+      <NScrollbar class="h-full" content-class="px-16px py-14px">
+        <!-- Tab 1: 概览 -->
+        <NSpin v-if="activeTab === 'overview'" :show="detailLoading">
+          <div class="flex flex-col gap-14px">
+            <!-- 2×2 组合指标面板（单容器细线切分，无繁杂多框） -->
+            <div class="inspector-card grid grid-cols-2 overflow-hidden rd-10px">
+              <div class="inspector-metric-cell border-b border-r">
+                <div class="text-11.5px text-#5A6577 dark:text-#94A3B8">字段数</div>
+                <div class="mt-3px text-17px text-#111827 font-600 tabular-nums dark:text-#F3F4F6">
                   {{ tableDetail?.columns?.length ?? item.columnCount ?? 0 }}
                 </div>
               </div>
-              <div class="rd-6px bg-slate-50 px-10px py-8px dark:bg-white/5">
-                <div class="text-11px text-slate-400">行数估算</div>
-                <div class="mt-2px text-16px text-slate-800 font-700 tabular-nums dark:text-slate-100">
+              <div class="inspector-metric-cell border-b">
+                <div class="text-11.5px text-#5A6577 dark:text-#94A3B8">行数估算</div>
+                <div class="mt-3px text-17px text-#111827 font-600 tabular-nums dark:text-#F3F4F6">
                   {{ formatCount(tableDetail?.rowCount ?? item.rowCount) }}
                 </div>
               </div>
-              <div class="rd-6px bg-slate-50 px-10px py-8px dark:bg-white/5">
-                <div class="text-11px text-slate-400">存储容量</div>
-                <div class="mt-2px text-14px text-slate-800 font-600 tabular-nums dark:text-slate-100">
+              <div class="inspector-metric-cell border-r">
+                <div class="text-11.5px text-#5A6577 dark:text-#94A3B8">存储容量</div>
+                <div class="mt-3px text-14.5px text-#111827 font-600 tabular-nums dark:text-#F3F4F6">
                   {{ formatBytes(tableDetail?.storageBytes ?? item.storageBytes) }}
                 </div>
               </div>
-              <div class="rd-6px bg-slate-50 px-10px py-8px dark:bg-white/5">
-                <div class="text-11px text-slate-400">结构版本</div>
-                <div class="mt-2px text-14px text-slate-800 font-600 font-mono dark:text-slate-100">
+              <div class="inspector-metric-cell">
+                <div class="text-11.5px text-#5A6577 dark:text-#94A3B8">结构版本</div>
+                <div class="mt-3px text-14.5px text-#111827 font-600 font-mono dark:text-#F3F4F6">
                   v{{ tableDetail?.versionLabel || '1.0' }}
                 </div>
               </div>
             </div>
 
-            <!-- 业务注释与含义 -->
-            <div class="rd-6px border border-slate-100 p-10px dark:border-white/8">
-              <div class="text-11.5px text-slate-400 font-600">注释与业务含义</div>
-              <div class="mt-4px text-12.5px text-slate-700 leading-relaxed dark:text-slate-200">
-                {{
-                  tableDetail?.businessComment || tableDetail?.sourceComment || item.effectiveComment || '暂无表注释'
-                }}
-              </div>
-              <div
-                v-if="tableDetail?.businessMeaning || item.businessMeaning"
-                class="mt-6px border-t border-slate-100 pt-6px text-12px text-slate-500 leading-relaxed dark:border-white/8 dark:text-slate-400"
-              >
-                {{ tableDetail?.businessMeaning || item.businessMeaning }}
+            <!-- 注释与业务含义 -->
+            <div>
+              <div class="mb-6px px-2px text-11.5px text-#475569 font-600 dark:text-#B0BAC9">注释与业务含义</div>
+              <div class="inspector-card rd-10px px-12px py-10px">
+                <div class="text-12.5px text-#1F2937 leading-relaxed dark:text-#E5E7EB">
+                  {{
+                    tableDetail?.businessComment || tableDetail?.sourceComment || item.effectiveComment || '暂无表注释'
+                  }}
+                </div>
+                <div
+                  v-if="tableDetail?.businessMeaning || item.businessMeaning"
+                  class="inspector-divider mt-8px pt-8px text-12px text-#475569 leading-relaxed dark:text-#B0BAC9"
+                >
+                  {{ tableDetail?.businessMeaning || item.businessMeaning }}
+                </div>
               </div>
             </div>
 
-            <!-- 治理状态属性清单 -->
-            <div class="rd-6px border border-slate-100 p-10px dark:border-white/8">
-              <div class="mb-6px text-11.5px text-slate-400 font-600">治理属性</div>
-              <div class="flex flex-col gap-6px text-12px">
-                <div class="flex items-center justify-between gap-8px">
-                  <span class="text-slate-400">主业务分类</span>
-                  <span class="truncate text-slate-700 font-500 dark:text-slate-200">
+            <!-- 治理属性（macOS 键值列表） -->
+            <div>
+              <div class="mb-6px px-2px text-11.5px text-#475569 font-600 dark:text-#B0BAC9">治理属性</div>
+              <div class="inspector-card overflow-hidden rd-10px">
+                <div class="inspector-kv-row">
+                  <span class="text-#5A6577 dark:text-#94A3B8">主业务分类</span>
+                  <span class="truncate text-#111827 font-500 dark:text-#F3F4F6">
                     {{ item.dataCategoryName || '未分类' }}
                   </span>
                 </div>
-                <div class="flex items-center justify-between gap-8px">
-                  <span class="text-slate-400">法定层级</span>
-                  <span class="text-slate-700 font-500 dark:text-slate-200">
+                <div class="inspector-kv-row">
+                  <span class="text-#5A6577 dark:text-#94A3B8">法定层级</span>
+                  <span class="text-#111827 font-500 dark:text-#F3F4F6">
                     {{ (item.nationalTier && NATIONAL_TIER_LABELS[item.nationalTier]) || '未标注' }}
                   </span>
                 </div>
-                <div class="flex items-center justify-between gap-8px">
-                  <span class="text-slate-400">编目状态</span>
-                  <span class="text-slate-700 font-500 dark:text-slate-200">
+                <div class="inspector-kv-row">
+                  <span class="text-#5A6577 dark:text-#94A3B8">编目状态</span>
+                  <span class="text-#111827 font-500 dark:text-#F3F4F6">
                     {{ item.cataloged ? CATALOG_STATUS_LABELS[item.catalogStatus || ''] || '已编目' : '未编目' }}
                   </span>
                 </div>
-                <div class="flex items-center justify-between gap-8px">
-                  <span class="text-slate-400">数据探查</span>
-                  <span class="text-slate-700 font-500 dark:text-slate-200">
+                <div class="inspector-kv-row">
+                  <span class="text-#5A6577 dark:text-#94A3B8">数据探查</span>
+                  <span class="text-#111827 font-500 dark:text-#F3F4F6">
                     {{ item.profiled ? '已生成画像' : '未探查' }}
                   </span>
                 </div>
-                <div class="flex items-center justify-between gap-8px">
-                  <span class="text-slate-400">最近同步</span>
-                  <span class="text-slate-600 tabular-nums dark:text-slate-300">
-                    {{ tableDetail?.lastSyncTime || item.lastSyncTime || '-' }}
+                <div class="inspector-kv-row">
+                  <span class="text-#5A6577 dark:text-#94A3B8">最近同步</span>
+                  <span class="text-#475569 tabular-nums dark:text-#B0BAC9">
+                    {{ tableDetail?.lastSyncTime || item.lastSyncTime || '—' }}
                   </span>
                 </div>
               </div>
             </div>
 
             <!-- 治理标签 -->
-            <div v-if="(item.tags || []).length > 0" class="rd-6px border border-slate-100 p-10px dark:border-white/8">
-              <div class="mb-6px text-11.5px text-slate-400 font-600">治理标签</div>
+            <div v-if="(item.tags || []).length > 0">
+              <div class="mb-6px px-2px text-11.5px text-#475569 font-600 dark:text-#B0BAC9">治理标签</div>
               <div class="flex flex-wrap gap-6px">
-                <NTag v-for="t in item.tags" :key="String(t.tagId)" size="small" :bordered="false">
+                <span
+                  v-for="t in item.tags"
+                  :key="String(t.tagId)"
+                  class="inspector-card inline-flex items-center rd-999px px-10px py-3px text-12px text-#334155 dark:text-#E5E7EB"
+                >
                   #{{ t.tagName }}
-                </NTag>
+                </span>
               </div>
             </div>
           </div>
         </NSpin>
-      </NTabPane>
 
-      <!-- Tab 2: 字段结构（内置页内快搜 + 命中字段自动置顶高亮） -->
-      <NTabPane name="columns" :tab="`字段 (${tableDetail?.columns?.length ?? item.columnCount ?? 0})`">
-        <div class="flex flex-col gap-8px">
+        <!-- Tab 2: 字段结构（内联搜索 + 命中列自动置顶高亮） -->
+        <div v-else-if="activeTab === 'columns'" class="flex flex-col gap-10px">
           <NInput v-model:value="columnSearch" size="small" clearable placeholder="在当前表内快筛字段名或注释...">
             <template #prefix>
-              <icon-carbon-search class="text-13px text-slate-400" />
+              <icon-carbon-search class="text-13px text-#5A6577 dark:text-#94A3B8" />
             </template>
           </NInput>
 
@@ -341,42 +388,35 @@ watch(activeTab, tab => {
               v-if="!detailLoading && displayColumns.length === 0"
               description="无匹配字段"
               size="small"
-              class="py-24px"
+              class="py-32px"
             />
-            <div v-else class="flex flex-col gap-6px">
+            <div v-else class="inspector-card overflow-hidden rd-10px">
               <div
                 v-for="col in displayColumns"
                 :key="String(col.columnId)"
-                class="rd-6px border px-10px py-7px transition-colors"
-                :class="
-                  isColumnTokenHit(col)
-                    ? 'border-amber-300/80 bg-amber-50/70 dark:border-amber-400/35 dark:bg-amber-500/12'
-                    : 'border-slate-100 bg-slate-50/50 dark:border-white/8 dark:bg-white/3'
-                "
+                class="inspector-col-row px-12px py-9px"
+                :class="{ 'is-hit': isColumnTokenHit(col) }"
               >
-                <div class="flex items-center justify-between gap-6px">
-                  <div class="min-w-0 flex items-center gap-5px">
+                <div class="flex items-center justify-between gap-8px">
+                  <div class="min-w-0 flex items-center gap-6px">
                     <span
                       v-if="col.isPk === '1'"
-                      class="shrink-0 rd-3px bg-amber-500/15 px-4px py-1px text-10px text-amber-700 font-700 dark:text-amber-300"
+                      class="shrink-0 rd-4px bg-amber-500/15 px-5px py-1px text-10.5px text-amber-800 font-700 dark:text-amber-300"
                     >
                       PK
                     </span>
-                    <span class="truncate text-12.5px text-slate-800 font-600 font-mono dark:text-slate-100">
+                    <span class="truncate text-12.5px text-#111827 font-600 font-mono dark:text-#F3F4F6">
                       <template v-for="(seg, idx) in splitHighlightSegments(col.columnName, tokens)" :key="idx">
-                        <mark
-                          v-if="seg.hit"
-                          class="rd-2px bg-amber-200/90 px-1px text-slate-900 dark:bg-amber-500/40 dark:text-amber-100"
-                        >
-                          {{ seg.text }}
-                        </mark>
+                        <mark v-if="seg.hit" class="inspector-mark">{{ seg.text }}</mark>
                         <template v-else>{{ seg.text }}</template>
                       </template>
                     </span>
                   </div>
-                  <span class="shrink-0 text-11px text-slate-400 font-mono">{{ formatColumnType(col) }}</span>
+                  <span class="shrink-0 text-11.5px text-#5A6577 font-mono dark:text-#94A3B8">
+                    {{ formatColumnType(col) }}
+                  </span>
                 </div>
-                <div class="mt-3px text-11.5px text-slate-500 leading-snug dark:text-slate-400">
+                <div class="mt-3px text-12px text-#475569 leading-snug dark:text-#B0BAC9">
                   <template v-if="col.businessComment || col.sourceComment || col.displayName">
                     <template
                       v-for="(seg, idx) in splitHighlightSegments(
@@ -385,86 +425,85 @@ watch(activeTab, tab => {
                       )"
                       :key="idx"
                     >
-                      <mark
-                        v-if="seg.hit"
-                        class="rd-2px bg-amber-200/90 px-1px text-slate-900 dark:bg-amber-500/40 dark:text-amber-100"
-                      >
-                        {{ seg.text }}
-                      </mark>
+                      <mark v-if="seg.hit" class="inspector-mark">{{ seg.text }}</mark>
                       <template v-else>{{ seg.text }}</template>
                     </template>
                   </template>
-                  <span v-else class="text-slate-400/80 italic">暂无字段注释</span>
+                  <span v-else class="text-#5A6577/75 dark:text-#94A3B8/75">暂无字段注释</span>
                 </div>
               </div>
             </div>
           </NSpin>
         </div>
-      </NTabPane>
 
-      <!-- Tab 3: 1 跳血缘速览（懒加载） -->
-      <NTabPane v-if="canViewLineage" name="lineage" tab="1跳血缘">
-        <NSpin :show="lineageLoading">
-          <div class="flex flex-col gap-12px">
-            <!-- 上游来源 -->
+        <!-- Tab 3: 1 跳血缘速览 -->
+        <NSpin v-else-if="activeTab === 'lineage' && canViewLineage" :show="lineageLoading">
+          <div class="flex flex-col gap-14px">
             <div>
-              <div class="mb-6px flex items-center justify-between text-12px text-slate-500 font-600">
-                <span>直接上游来源 ({{ upstreamNodes.length }})</span>
+              <div class="mb-6px px-2px text-11.5px text-#475569 font-600 dark:text-#B0BAC9">
+                直接上游来源 ({{ upstreamNodes.length }})
               </div>
               <div
                 v-if="upstreamNodes.length === 0"
-                class="rd-6px bg-slate-50 px-10px py-10px text-12px text-slate-400 dark:bg-white/4"
+                class="inspector-card rd-10px px-12px py-12px text-12px text-#5A6577 dark:text-#94A3B8"
               >
                 暂无直接上游血缘记录
               </div>
-              <div v-else class="flex flex-col gap-6px">
-                <div
+              <div v-else class="inspector-card overflow-hidden rd-10px">
+                <button
                   v-for="node in upstreamNodes"
                   :key="node.nodeId"
-                  class="cursor-pointer rd-6px border border-slate-100 px-10px py-7px transition-colors hover:border-primary/40 hover:bg-primary/4 dark:border-white/8"
+                  type="button"
+                  class="inspector-lineage-row"
                   @click="emit('openLineageNode', node)"
                 >
-                  <div class="flex items-center gap-6px">
-                    <DatasourceTypeIcon :type="node.dsType || 'postgresql'" :size="14" class="shrink-0" />
-                    <span class="truncate text-12.5px text-slate-800 font-600 font-mono dark:text-slate-100">
-                      {{ node.name }}
-                    </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-6px">
+                      <DatasourceTypeIcon :type="node.dsType || 'postgresql'" :size="14" class="shrink-0" />
+                      <span class="truncate text-12.5px text-#111827 font-600 font-mono dark:text-#F3F4F6">
+                        {{ node.name }}
+                      </span>
+                    </div>
+                    <div class="mt-2px truncate text-11.5px text-#5A6577 dark:text-#94A3B8">
+                      {{ [node.dsName, node.schemaName].filter(Boolean).join(' / ') }}
+                    </div>
                   </div>
-                  <div class="mt-2px truncate text-11px text-slate-400">
-                    {{ [node.dsName, node.schemaName].filter(Boolean).join(' / ') }}
-                  </div>
-                </div>
+                  <icon-carbon-chevron-right class="shrink-0 text-14px text-#5A6577 dark:text-#94A3B8" />
+                </button>
               </div>
             </div>
 
-            <!-- 下游去向 -->
             <div>
-              <div class="mb-6px flex items-center justify-between text-12px text-slate-500 font-600">
-                <span>直接下游去向 ({{ downstreamNodes.length }})</span>
+              <div class="mb-6px px-2px text-11.5px text-#475569 font-600 dark:text-#B0BAC9">
+                直接下游去向 ({{ downstreamNodes.length }})
               </div>
               <div
                 v-if="downstreamNodes.length === 0"
-                class="rd-6px bg-slate-50 px-10px py-10px text-12px text-slate-400 dark:bg-white/4"
+                class="inspector-card rd-10px px-12px py-12px text-12px text-#5A6577 dark:text-#94A3B8"
               >
                 暂无直接下游血缘记录
               </div>
-              <div v-else class="flex flex-col gap-6px">
-                <div
+              <div v-else class="inspector-card overflow-hidden rd-10px">
+                <button
                   v-for="node in downstreamNodes"
                   :key="node.nodeId"
-                  class="cursor-pointer rd-6px border border-slate-100 px-10px py-7px transition-colors hover:border-primary/40 hover:bg-primary/4 dark:border-white/8"
+                  type="button"
+                  class="inspector-lineage-row"
                   @click="emit('openLineageNode', node)"
                 >
-                  <div class="flex items-center gap-6px">
-                    <DatasourceTypeIcon :type="node.dsType || 'postgresql'" :size="14" class="shrink-0" />
-                    <span class="truncate text-12.5px text-slate-800 font-600 font-mono dark:text-slate-100">
-                      {{ node.name }}
-                    </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-6px">
+                      <DatasourceTypeIcon :type="node.dsType || 'postgresql'" :size="14" class="shrink-0" />
+                      <span class="truncate text-12.5px text-#111827 font-600 font-mono dark:text-#F3F4F6">
+                        {{ node.name }}
+                      </span>
+                    </div>
+                    <div class="mt-2px truncate text-11.5px text-#5A6577 dark:text-#94A3B8">
+                      {{ [node.dsName, node.schemaName].filter(Boolean).join(' / ') }}
+                    </div>
                   </div>
-                  <div class="mt-2px truncate text-11px text-slate-400">
-                    {{ [node.dsName, node.schemaName].filter(Boolean).join(' / ') }}
-                  </div>
-                </div>
+                  <icon-carbon-chevron-right class="shrink-0 text-14px text-#5A6577 dark:text-#94A3B8" />
+                </button>
               </div>
             </div>
 
@@ -473,7 +512,216 @@ watch(activeTab, tab => {
             </NButton>
           </div>
         </NSpin>
-      </NTabPane>
-    </NTabs>
+      </NScrollbar>
+    </div>
   </aside>
 </template>
+
+<style scoped>
+.inspector-pane {
+  background-color: #fafbfd;
+}
+
+.dark .inspector-pane {
+  background-color: #17171a;
+}
+
+.inspector-bordered {
+  border-left: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.dark .inspector-bordered {
+  border-left-color: rgba(255, 255, 255, 0.09);
+}
+
+.inspector-head {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .inspector-head {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.inspector-icon-well {
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.dark .inspector-icon-well {
+  background-color: #242428;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.inspector-close-btn {
+  color: #5a6577;
+}
+
+.dark .inspector-close-btn {
+  color: #94a3b8;
+}
+
+.inspector-close-btn:hover {
+  background-color: rgba(15, 23, 42, 0.06);
+  color: #111827;
+}
+
+.dark .inspector-close-btn:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.inspector-segmented {
+  background-color: #eef2f6;
+}
+
+.dark .inspector-segmented {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.inspector-seg-btn {
+  background: transparent;
+  color: #475569;
+}
+
+.dark .inspector-seg-btn {
+  color: #b0bac9;
+}
+
+.inspector-seg-btn.is-selected {
+  background-color: #ffffff;
+  color: #111827;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.dark .inspector-seg-btn.is-selected {
+  background-color: #323236;
+  color: #ffffff;
+}
+
+.inspector-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.dark .inspector-card {
+  background-color: #1f1f23;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.inspector-metric-cell {
+  padding: 10px 12px;
+  border-color: rgba(15, 23, 42, 0.06);
+}
+
+.dark .inspector-metric-cell {
+  border-color: rgba(255, 255, 255, 0.07);
+}
+
+.inspector-divider {
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.dark .inspector-divider {
+  border-top-color: rgba(255, 255, 255, 0.07);
+}
+
+.inspector-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.dark .inspector-kv-row {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+.inspector-kv-row:last-child {
+  border-bottom: 0;
+}
+
+.inspector-col-row {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.dark .inspector-col-row {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+.inspector-col-row:last-child {
+  border-bottom: 0;
+}
+
+.inspector-col-row.is-hit {
+  background-color: #fffbeb;
+  box-shadow: inset 3px 0 0 #d97706;
+}
+
+.dark .inspector-col-row.is-hit {
+  background-color: rgba(245, 158, 11, 0.11);
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+.inspector-mark {
+  background-color: #fef08a;
+  color: #111827;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.dark .inspector-mark {
+  background-color: rgba(250, 204, 21, 0.28);
+  color: #fef9c3;
+}
+
+.inspector-lineage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.dark .inspector-lineage-row {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+.inspector-lineage-row:last-child {
+  border-bottom: 0;
+}
+
+.inspector-lineage-row:hover {
+  background-color: #f6f8fb;
+}
+
+.dark .inspector-lineage-row:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.inspector-close-btn:focus-visible,
+.inspector-seg-btn:focus-visible,
+.inspector-lineage-row:focus-visible {
+  outline: 2px solid rgb(var(--primary-color));
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspector-seg-btn,
+  .inspector-close-btn,
+  .inspector-lineage-row {
+    transition: none !important;
+  }
+}
+</style>

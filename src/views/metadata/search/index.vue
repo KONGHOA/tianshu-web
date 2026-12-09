@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import type { InputInst } from 'naive-ui';
 import { fetchGlobalSearchTables } from '@/service/api/metadata';
 import SearchFacetSidebar from './modules/search-facet-sidebar.vue';
 import SearchPreviewPanel from './modules/search-preview-panel.vue';
@@ -43,20 +44,44 @@ const selectedItem = ref<Api.Metadata.GlobalSearchItem | null>(null);
 const previewPreferredTab = ref<'overview' | 'columns' | 'lineage'>('overview');
 const sidebarVisible = ref(true);
 const previewClosedByUser = ref(false);
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1440);
+const searchInputRef = ref<InputInst | null>(null);
+const searchFocused = ref(false);
 
 let latestRequestId = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+const isCompactInspector = computed(() => viewportWidth.value < 1240);
+const showInlineInspector = computed(() => !isCompactInspector.value && Boolean(selectedItem.value));
+const showDrawerInspector = computed({
+  get: () => isCompactInspector.value && Boolean(selectedItem.value),
+  set: (val: boolean) => {
+    if (!val) handleClosePreview();
+  }
+});
+
 const keywordTokens = computed(() => tokenizeKeyword(keyword.value));
 
-const sortOptions = [
-  { label: '按相关度排序', value: 'RELEVANCE:DESC' },
-  { label: '按行数从高到低', value: 'ROW_COUNT:DESC' },
-  { label: '按存储从大到小', value: 'STORAGE_BYTES:DESC' },
-  { label: '按字段数从多到少', value: 'COLUMN_COUNT:DESC' },
-  { label: '按最近同步时间', value: 'LAST_SYNC_TIME:DESC' },
-  { label: '按表名 A-Z', value: 'TABLE_NAME:ASC' }
+const scopeSegments: Array<{ label: string; value: Api.Metadata.GlobalSearchScope }> = [
+  { label: '全部', value: 'ALL' },
+  { label: '搜表', value: 'TABLE' },
+  { label: '搜字段', value: 'COLUMN' }
 ];
+
+const sortOptions = [
+  { label: '相关度优先', value: 'RELEVANCE:DESC' },
+  { label: '行数从高到低', value: 'ROW_COUNT:DESC' },
+  { label: '存储从大到小', value: 'STORAGE_BYTES:DESC' },
+  { label: '字段数从多到少', value: 'COLUMN_COUNT:DESC' },
+  { label: '最近同步时间', value: 'LAST_SYNC_TIME:DESC' },
+  { label: '表名 A–Z', value: 'TABLE_NAME:ASC' }
+];
+
+const searchPlaceholder = computed(() => {
+  if (searchScope.value === 'TABLE') return '搜索全平台表名、中文展示名、注释或业务含义（空格分隔多词）';
+  if (searchScope.value === 'COLUMN') return '反查包含指定字段名或字段注释的数据表（空格分隔多词）';
+  return '搜索全平台表名、注释、业务含义或字段名（按 / 聚焦，空格分隔多词）';
+});
 
 interface ActiveChip {
   key: string;
@@ -243,10 +268,9 @@ async function executeSearch(includeFacets = true) {
         facets.value = data.facets;
       }
 
-      // 桌面宽屏自动选中首条或保持当前选中项，实现类似 OpenMetadata 的无感右侧速览
       if (rows.value.length === 0) {
         selectedItem.value = null;
-      } else if (!previewClosedByUser.value && window.innerWidth >= 1200) {
+      } else if (!previewClosedByUser.value && !isCompactInspector.value) {
         const keep = selectedItem.value
           ? rows.value.find(r => String(r.tableId) === String(selectedItem.value?.tableId))
           : null;
@@ -269,11 +293,17 @@ function triggerSearch(resetPage = true, includeFacets = true) {
   executeSearch(includeFacets);
 }
 
+function handleScopeChange(nextScope: Api.Metadata.GlobalSearchScope) {
+  if (searchScope.value === nextScope) return;
+  searchScope.value = nextScope;
+  triggerSearch(true, true);
+}
+
 function handleKeywordInput() {
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     triggerSearch(true, true);
-  }, 280);
+  }, 260);
 }
 
 function handleImmediateSearch() {
@@ -342,6 +372,14 @@ function handleSelectCardColumns(item: Api.Metadata.GlobalSearchItem) {
   selectedItem.value = item;
 }
 
+function handleToggleInspector() {
+  if (selectedItem.value) {
+    handleClosePreview();
+  } else if (rows.value.length > 0) {
+    handleSelectCard(rows.value[0]);
+  }
+}
+
 function handleClosePreview() {
   previewClosedByUser.value = true;
   selectedItem.value = null;
@@ -383,125 +421,219 @@ function handlePageSizeChange(nextSize: number) {
   executeSearch(false);
 }
 
+function moveSelection(delta: number) {
+  if (!rows.value.length) return;
+  const currIdx = selectedItem.value
+    ? rows.value.findIndex(r => String(r.tableId) === String(selectedItem.value?.tableId))
+    : -1;
+  const nextIdx = currIdx < 0 ? 0 : Math.max(0, Math.min(rows.value.length - 1, currIdx + delta));
+  previewClosedByUser.value = false;
+  selectedItem.value = rows.value[nextIdx];
+  const el = document.getElementById(`search-row-${rows.value[nextIdx].tableId}`);
+  el?.scrollIntoView({ block: 'nearest' });
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+}
+
 function onKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && selectedItem.value) {
-    handleClosePreview();
+  if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditableTarget(e.target)) {
+    e.preventDefault();
+    searchInputRef.value?.focus();
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (searchFocused.value) {
+      searchInputRef.value?.blur();
+      return;
+    }
+    if (selectedItem.value) {
+      handleClosePreview();
+    }
+    return;
+  }
+  if (!isEditableTarget(e.target) && rows.value.length > 0) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      moveSelection(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveSelection(-1);
+    }
+  }
+}
+
+function onResize() {
+  viewportWidth.value = window.innerWidth;
+  if (viewportWidth.value < 960) {
+    sidebarVisible.value = false;
   }
 }
 
 onMounted(() => {
   hydrateFromUrlQuery();
+  onResize();
   executeSearch(true);
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('resize', onResize);
 });
 
 onBeforeUnmount(() => {
   if (debounceTimer) clearTimeout(debounceTimer);
   window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('resize', onResize);
 });
 </script>
 
 <template>
-  <div class="h-[calc(100vh-124px)] min-h-580px flex flex-col gap-10px overflow-hidden">
-    <!-- 顶部检索控制条：大搜索框 + 范围切换 + 排序 + 已选筛选胶囊 -->
-    <NCard size="small" :bordered="false" class="card-wrapper shrink-0" content-class="!px-14px !py-10px">
+  <div class="search-shell h-[calc(100vh-124px)] min-h-580px flex flex-col overflow-hidden rd-12px">
+    <!-- 顶部统一功能工具栏（Regular 轻磨砂层，与内容区以 1px 细线分隔） -->
+    <header class="search-toolbar shrink-0 px-16px py-11px">
       <div class="flex flex-wrap items-center gap-10px">
+        <!-- 左侧边栏切换按钮 -->
         <NTooltip trigger="hover">
           <template #trigger>
-            <NButton
-              size="small"
-              :type="sidebarVisible ? 'primary' : 'default'"
-              secondary
+            <button
+              type="button"
+              class="search-icon-btn h-34px w-34px inline-flex shrink-0 cursor-pointer items-center justify-center rd-8px border-0 transition-colors"
+              :class="sidebarVisible ? 'is-active' : ''"
+              :aria-pressed="sidebarVisible"
+              :aria-label="sidebarVisible ? '收起分面筛选侧栏' : '展开分面筛选侧栏'"
               @click="sidebarVisible = !sidebarVisible"
             >
-              <template #icon>
-                <icon-carbon-filter class="text-14px" />
-              </template>
-              筛选
-            </NButton>
+              <icon-carbon-filter class="text-16px" />
+            </button>
           </template>
-          {{ sidebarVisible ? '收起左侧分面筛选栏' : '展开左侧分面筛选栏' }}
+          {{ sidebarVisible ? '收起分面筛选栏' : '展开分面筛选栏' }}
         </NTooltip>
 
-        <NInput
-          v-model:value="keyword"
-          size="small"
-          clearable
-          placeholder="搜索全平台表名、中文展示名、注释、业务含义或字段名（空格分隔多词联合检索）..."
-          class="min-w-280px flex-1"
-          @input="handleKeywordInput"
-          @keyup.enter="handleImmediateSearch"
-          @clear="handleImmediateSearch"
+        <!-- Spotlight 风格核心搜索框 -->
+        <div
+          class="search-field-wrap min-w-260px flex flex-1 items-center rd-10px px-10px transition-all"
+          :class="{ 'is-focused': searchFocused }"
         >
-          <template #prefix>
-            <icon-carbon-search class="text-15px text-slate-400" />
-          </template>
-          <template #suffix>
-            <NButton text size="tiny" type="primary" :loading="loading" @click="handleImmediateSearch">检索</NButton>
-          </template>
-        </NInput>
+          <icon-carbon-search class="mr-8px shrink-0 text-16px text-#5A6577 dark:text-#94A3B8" />
+          <NInput
+            ref="searchInputRef"
+            v-model:value="keyword"
+            size="medium"
+            :bordered="false"
+            clearable
+            :placeholder="searchPlaceholder"
+            class="search-bare-input flex-1"
+            @focus="searchFocused = true"
+            @blur="searchFocused = false"
+            @input="handleKeywordInput"
+            @keyup.enter="handleImmediateSearch"
+            @clear="handleImmediateSearch"
+          />
+          <kbd
+            v-if="!keyword && !searchFocused"
+            class="ml-6px hidden shrink-0 select-none rd-5px border border-slate-300/80 bg-white/80 px-6px py-1px text-11px text-#5A6577 font-mono sm:inline-block dark:border-white/15 dark:bg-white/8 dark:text-#94A3B8"
+          >
+            /
+          </kbd>
+        </div>
 
-        <NRadioGroup v-model:value="searchScope" size="small" @update:value="triggerSearch(true, true)">
-          <NRadioButton value="ALL">全部</NRadioButton>
-          <NRadioButton value="TABLE">搜表</NRadioButton>
-          <NRadioButton value="COLUMN">搜字段</NRadioButton>
-        </NRadioGroup>
+        <!-- Apple 风格分段范围控件（全部 | 搜表 | 搜字段） -->
+        <div
+          role="radiogroup"
+          aria-label="检索范围"
+          class="search-segmented inline-flex shrink-0 items-center rd-9px p-3px"
+        >
+          <button
+            v-for="seg in scopeSegments"
+            :key="seg.value"
+            type="button"
+            role="radio"
+            :aria-checked="searchScope === seg.value"
+            class="search-seg-btn h-28px cursor-pointer rd-7px border-0 px-12px text-12.5px font-500 transition-all"
+            :class="searchScope === seg.value ? 'is-selected' : ''"
+            @click="handleScopeChange(seg.value)"
+          >
+            {{ seg.label }}
+          </button>
+        </div>
 
+        <!-- 排序下拉 -->
         <NSelect
           v-model:value="sortCombo"
           size="small"
           :options="sortOptions"
-          class="!w-152px"
+          aria-label="结果排序方式"
+          class="shrink-0 !w-142px"
           @update:value="triggerSearch(true, false)"
         />
+
+        <!-- 右侧检查器切换按钮 -->
+        <NTooltip trigger="hover">
+          <template #trigger>
+            <button
+              type="button"
+              class="search-icon-btn h-34px w-34px inline-flex shrink-0 cursor-pointer items-center justify-center rd-8px border-0 transition-colors"
+              :class="selectedItem ? 'is-active' : ''"
+              :disabled="!rows.length && !selectedItem"
+              :aria-pressed="Boolean(selectedItem)"
+              :aria-label="selectedItem ? '关闭右侧速览检查器' : '打开右侧速览检查器'"
+              @click="handleToggleInspector"
+            >
+              <icon-carbon-information class="text-16px" />
+            </button>
+          </template>
+          {{ selectedItem ? '收起速览检查器 (Esc)' : '打开速览检查器' }}
+        </NTooltip>
       </div>
 
-      <!-- 结果摘要与已选条件胶囊行 -->
-      <div class="mt-8px flex flex-wrap items-center justify-between gap-8px">
+      <!-- 次级状态与已选筛选 Token 条 -->
+      <div class="mt-9px flex flex-wrap items-center justify-between gap-x-12px gap-y-6px">
         <div class="flex flex-wrap items-center gap-6px">
-          <span class="text-12px text-slate-500">
-            共匹配
-            <strong class="mx-2px text-13px text-slate-800 tabular-nums dark:text-slate-100">{{ total }}</strong>
-            张数据资产表
+          <span class="text-12px text-#5A6577 dark:text-#94A3B8">
+            共找到
+            <strong class="mx-3px text-13px text-#111827 font-600 tabular-nums dark:text-#F3F4F6">{{ total }}</strong>
+            张资产表
           </span>
+
           <template v-if="activeChips.length > 0">
-            <NDivider vertical class="!mx-2px" />
-            <NTag
+            <span class="mx-2px h-12px w-1px bg-slate-200 dark:bg-white/12" aria-hidden="true" />
+            <span
               v-for="chip in activeChips"
               :key="chip.key"
-              size="small"
-              closable
-              :bordered="false"
-              type="primary"
-              @close="chip.remove()"
+              class="search-token inline-flex items-center gap-4px rd-999px px-9px py-2px text-12px"
             >
-              <span class="opacity-70">{{ chip.groupLabel }}：</span>
-              <span>{{ chip.valueLabel }}</span>
-            </NTag>
-            <NButton text size="tiny" type="primary" @click="handleClearFilters">清空筛选</NButton>
+              <span class="text-#5A6577 dark:text-#94A3B8">{{ chip.groupLabel }}</span>
+              <span class="text-#111827 font-500 dark:text-#F3F4F6">{{ chip.valueLabel }}</span>
+              <button
+                type="button"
+                class="ml-1px h-16px w-16px inline-flex cursor-pointer items-center justify-center rd-full border-0 bg-transparent text-#5A6577 transition-colors hover:bg-black/8 hover:text-#111827 dark:text-#94A3B8 dark:hover:bg-white/12 dark:hover:text-white"
+                :aria-label="`移除筛选：${chip.groupLabel} ${chip.valueLabel}`"
+                @click="chip.remove()"
+              >
+                <icon-carbon-close class="text-11px" />
+              </button>
+            </span>
           </template>
         </div>
 
-        <div class="flex items-center gap-8px">
-          <NButton
-            v-if="!selectedItem && rows.length > 0"
-            text
-            size="tiny"
-            type="primary"
-            @click="handleSelectCard(rows[0])"
+        <div class="flex items-center gap-12px">
+          <span class="hidden text-11.5px text-#5A6577 xl:inline dark:text-#94A3B8">↑↓ 切换预览 · Esc 关闭</span>
+          <button
+            v-if="keyword.trim() || activeChips.length > 0"
+            type="button"
+            class="cursor-pointer border-0 bg-transparent px-4px py-2px text-12px text-primary font-500 transition-opacity hover:opacity-75"
+            @click="handleResetAll"
           >
-            打开右侧速览面板
-          </NButton>
-          <NButton v-if="keyword.trim() || activeChips.length > 0" text size="tiny" @click="handleResetAll">
             重置全部
-          </NButton>
+          </button>
         </div>
       </div>
-    </NCard>
+    </header>
 
-    <!-- 主工作区：左分面筛选 | 中命中列表 | 右速览抽屉（三栏独立滚动） -->
-    <div class="min-h-0 flex flex-1 gap-10px overflow-hidden">
-      <!-- 左栏：8 维自排除分面 -->
+    <!-- 三栏一体 Split View（以 1px 细线分隔，零冗余嵌套外框） -->
+    <div class="min-h-0 flex flex-1 overflow-hidden">
+      <!-- 左栏：8 维自排除分面侧栏 -->
       <SearchFacetSidebar
         v-if="sidebarVisible"
         :facets="facets"
@@ -527,42 +659,57 @@ onBeforeUnmount(() => {
         @clear-all="handleClearFilters"
       />
 
-      <!-- 中栏：命中卡片列表 + 底部分页条 -->
-      <section
-        class="min-w-0 flex flex-1 flex-col overflow-hidden rd-8px border border-slate-200/80 bg-slate-50/40 dark:border-white/10 dark:bg-#141418"
-      >
-        <NSpin :show="loading" class="min-h-0 flex-1" content-class="h-full flex flex-col">
-          <div class="flex-1 overflow-y-auto p-10px">
-            <NEmpty v-if="!loading && rows.length === 0" description="未检索到符合条件的表或字段资产" class="py-80px">
-              <template #extra>
-                <NButton v-if="keyword.trim() || activeChips.length > 0" size="small" @click="handleResetAll">
+      <!-- 中栏：纯白高对比资产结果流 -->
+      <main class="search-results-pane min-w-0 flex flex-1 flex-col overflow-hidden">
+        <NSpin :show="loading" class="min-h-0 flex-1 overflow-hidden" content-class="h-full flex flex-col">
+          <NScrollbar class="h-full" content-class="px-12px py-10px">
+            <div role="listbox" aria-label="元数据检索结果列表">
+              <div
+                v-if="!loading && rows.length === 0"
+                class="flex flex-col items-center justify-center py-96px text-center"
+              >
+                <div
+                  class="mb-14px h-48px w-48px flex items-center justify-center rd-14px bg-slate-100 text-#5A6577 dark:bg-white/8 dark:text-#94A3B8"
+                >
+                  <icon-carbon-search class="text-22px" />
+                </div>
+                <div class="text-14.5px text-#111827 font-600 dark:text-#F3F4F6">未找到匹配的元数据资产</div>
+                <div class="mt-6px max-w-360px text-12.5px text-#5A6577 leading-relaxed dark:text-#94A3B8">
+                  可尝试缩短关键词、切换「全部」范围，或移除部分左侧筛选条件扩大检索面。
+                </div>
+                <NButton
+                  v-if="keyword.trim() || activeChips.length > 0"
+                  size="small"
+                  type="primary"
+                  secondary
+                  class="mt-16px"
+                  @click="handleResetAll"
+                >
                   清空关键词与筛选条件
                 </NButton>
-              </template>
-            </NEmpty>
+              </div>
 
-            <div v-else class="flex flex-col gap-8px">
-              <SearchResultCard
-                v-for="item in rows"
-                :key="String(item.tableId)"
-                :item="item"
-                :tokens="keywordTokens"
-                :selected="Boolean(selectedItem && String(selectedItem.tableId) === String(item.tableId))"
-                @select="handleSelectCard"
-                @select-columns="handleSelectCardColumns"
-                @open-explorer="handleOpenExplorer"
-              />
+              <div v-else class="flex flex-col gap-4px">
+                <SearchResultCard
+                  v-for="item in rows"
+                  :id="`search-row-${item.tableId}`"
+                  :key="String(item.tableId)"
+                  :item="item"
+                  :tokens="keywordTokens"
+                  :selected="Boolean(selectedItem && String(selectedItem.tableId) === String(item.tableId))"
+                  @select="handleSelectCard"
+                  @select-columns="handleSelectCardColumns"
+                  @open-explorer="handleOpenExplorer"
+                />
+              </div>
             </div>
-          </div>
+          </NScrollbar>
         </NSpin>
 
-        <!-- 底部分页条 -->
-        <div
-          v-if="total > 0"
-          class="flex shrink-0 items-center justify-between border-t border-slate-200/70 bg-white px-12px py-8px dark:border-white/8 dark:bg-#18181c"
-        >
-          <span class="text-12px text-slate-400 tabular-nums">
-            第 {{ (pageNum - 1) * pageSize + 1 }}–{{ Math.min(pageNum * pageSize, total) }} 条 / 共 {{ total }} 条
+        <!-- 底部简洁分页栏 -->
+        <footer v-if="total > 0" class="search-footer flex shrink-0 items-center justify-between px-16px py-9px">
+          <span class="text-12px text-#5A6577 tabular-nums dark:text-#94A3B8">
+            显示第 {{ (pageNum - 1) * pageSize + 1 }}–{{ Math.min(pageNum * pageSize, total) }} 条，共 {{ total }} 条
           </span>
           <NPagination
             :page="pageNum"
@@ -574,12 +721,12 @@ onBeforeUnmount(() => {
             @update:page="handlePageChange"
             @update:page-size="handlePageSizeChange"
           />
-        </div>
-      </section>
+        </footer>
+      </main>
 
-      <!-- 右栏：选中表速览面板（概览 / 字段含快搜与高亮置顶 / 1跳血缘） -->
+      <!-- 右栏：宽屏常驻 macOS 风格检查器 -->
       <SearchPreviewPanel
-        v-if="selectedItem"
+        v-if="showInlineInspector"
         :item="selectedItem"
         :tokens="keywordTokens"
         :preferred-tab="previewPreferredTab"
@@ -588,5 +735,197 @@ onBeforeUnmount(() => {
         @open-lineage-node="handleOpenLineageNode"
       />
     </div>
+
+    <!-- 窄屏自适应检查器抽屉（保持内容列舒适可读宽度） -->
+    <NDrawer v-model:show="showDrawerInspector" :width="420" placement="right">
+      <SearchPreviewPanel
+        v-if="selectedItem"
+        :item="selectedItem"
+        :tokens="keywordTokens"
+        :preferred-tab="previewPreferredTab"
+        in-drawer
+        @close="handleClosePreview"
+        @open-explorer="handleOpenExplorer"
+        @open-lineage-node="handleOpenLineageNode"
+      />
+    </NDrawer>
   </div>
 </template>
+
+<style scoped>
+.search-shell {
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dark .search-shell {
+  background-color: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.search-toolbar {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(20px) saturate(1.35);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.dark .search-toolbar {
+  background: rgba(28, 28, 30, 0.86);
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .search-toolbar {
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .dark .search-toolbar {
+    background: #1c1c1e;
+  }
+}
+
+.search-field-wrap {
+  background-color: #f1f5f9;
+  border: 1px solid transparent;
+}
+
+.dark .search-field-wrap {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.search-field-wrap.is-focused {
+  background-color: #ffffff;
+  border-color: rgb(var(--primary-color));
+  box-shadow: 0 0 0 3px rgb(var(--primary-color) / 0.14);
+}
+
+.dark .search-field-wrap.is-focused {
+  background-color: #242428;
+  border-color: rgb(var(--primary-color));
+  box-shadow: 0 0 0 3px rgb(var(--primary-color) / 0.24);
+}
+
+.search-bare-input :deep(.n-input-wrapper) {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.search-bare-input :deep(.n-input__input-el) {
+  height: 34px;
+  font-size: 13.5px;
+}
+
+.search-segmented {
+  background-color: #eef2f6;
+}
+
+.dark .search-segmented {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.search-seg-btn {
+  background: transparent;
+  color: #475569;
+}
+
+.dark .search-seg-btn {
+  color: #b0bac9;
+}
+
+.search-seg-btn:hover:not(.is-selected) {
+  color: #111827;
+}
+
+.dark .search-seg-btn:hover:not(.is-selected) {
+  color: #f3f4f6;
+}
+
+.search-seg-btn.is-selected {
+  background-color: #ffffff;
+  color: #111827;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.dark .search-seg-btn.is-selected {
+  background-color: #323236;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.search-icon-btn {
+  background-color: transparent;
+  color: #475569;
+}
+
+.dark .search-icon-btn {
+  color: #b0bac9;
+}
+
+.search-icon-btn:hover:not(:disabled) {
+  background-color: rgba(15, 23, 42, 0.06);
+  color: #111827;
+}
+
+.dark .search-icon-btn:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+.search-icon-btn.is-active {
+  background-color: rgb(var(--primary-color) / 0.11);
+  color: rgb(var(--primary-color));
+}
+
+.search-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.search-token {
+  background-color: #eef2f6;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .search-token {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.search-results-pane {
+  background-color: #ffffff;
+}
+
+.dark .search-results-pane {
+  background-color: #1c1c1e;
+}
+
+.search-footer {
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  background-color: #fafbfd;
+}
+
+.dark .search-footer {
+  border-top-color: rgba(255, 255, 255, 0.09);
+  background-color: #18181b;
+}
+
+.search-icon-btn:focus-visible,
+.search-seg-btn:focus-visible {
+  outline: 2px solid rgb(var(--primary-color));
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-field-wrap,
+  .search-seg-btn,
+  .search-icon-btn {
+    transition: none !important;
+  }
+}
+</style>
