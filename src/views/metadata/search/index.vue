@@ -489,266 +489,268 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="search-shell h-[calc(100vh-124px)] min-h-580px flex flex-col overflow-hidden rd-12px">
-    <!-- 顶部统一功能工具栏（Regular 轻磨砂层，与内容区以 1px 细线分隔） -->
-    <header class="search-toolbar shrink-0 px-16px py-11px">
-      <div class="flex flex-wrap items-center gap-10px">
-        <!-- 左侧边栏切换按钮 -->
-        <NTooltip trigger="hover">
-          <template #trigger>
-            <button
-              type="button"
-              class="search-icon-btn h-34px w-34px inline-flex shrink-0 cursor-pointer items-center justify-center rd-8px border-0 transition-colors"
-              :class="sidebarVisible ? 'is-active' : ''"
-              :aria-pressed="sidebarVisible"
-              :aria-label="sidebarVisible ? '收起分面筛选侧栏' : '展开分面筛选侧栏'"
-              @click="sidebarVisible = !sidebarVisible"
-            >
-              <icon-carbon-filter class="text-16px" />
-            </button>
-          </template>
-          {{ sidebarVisible ? '收起分面筛选栏' : '展开分面筛选栏' }}
-        </NTooltip>
-
-        <!-- Spotlight 风格核心搜索框 -->
-        <div
-          class="search-field-wrap min-w-260px flex flex-1 items-center rd-10px px-10px transition-all"
-          :class="{ 'is-focused': searchFocused }"
-        >
-          <icon-carbon-search class="mr-8px shrink-0 text-16px text-#5A6577 dark:text-#94A3B8" />
-          <NInput
-            ref="searchInputRef"
-            v-model:value="keyword"
-            size="medium"
-            :bordered="false"
-            clearable
-            :placeholder="searchPlaceholder"
-            class="search-bare-input flex-1"
-            @focus="searchFocused = true"
-            @blur="searchFocused = false"
-            @input="handleKeywordInput"
-            @keyup.enter="handleImmediateSearch"
-            @clear="handleImmediateSearch"
-          />
-          <kbd
-            v-if="!keyword && !searchFocused"
-            class="ml-6px hidden shrink-0 select-none rd-5px border border-slate-300/80 bg-white/80 px-6px py-1px text-11px text-#5A6577 font-mono sm:inline-block dark:border-white/15 dark:bg-white/8 dark:text-#94A3B8"
-          >
-            /
-          </kbd>
-        </div>
-
-        <!-- Apple 风格分段范围控件（全部 | 搜表 | 搜字段） -->
-        <div
-          role="radiogroup"
-          aria-label="检索范围"
-          class="search-segmented inline-flex shrink-0 items-center rd-9px p-3px"
-        >
-          <button
-            v-for="seg in scopeSegments"
-            :key="seg.value"
-            type="button"
-            role="radio"
-            :aria-checked="searchScope === seg.value"
-            class="search-seg-btn h-28px cursor-pointer rd-7px border-0 px-12px text-12.5px font-500 transition-all"
-            :class="searchScope === seg.value ? 'is-selected' : ''"
-            @click="handleScopeChange(seg.value)"
-          >
-            {{ seg.label }}
-          </button>
-        </div>
-
-        <!-- 排序下拉 -->
-        <NSelect
-          v-model:value="sortCombo"
-          size="small"
-          :options="sortOptions"
-          aria-label="结果排序方式"
-          class="shrink-0 !w-142px"
-          @update:value="triggerSearch(true, false)"
-        />
-
-        <!-- 右侧检查器切换按钮 -->
-        <NTooltip trigger="hover">
-          <template #trigger>
-            <button
-              type="button"
-              class="search-icon-btn h-34px w-34px inline-flex shrink-0 cursor-pointer items-center justify-center rd-8px border-0 transition-colors"
-              :class="selectedItem ? 'is-active' : ''"
-              :disabled="!rows.length && !selectedItem"
-              :aria-pressed="Boolean(selectedItem)"
-              :aria-label="selectedItem ? '关闭右侧速览检查器' : '打开右侧速览检查器'"
-              @click="handleToggleInspector"
-            >
-              <icon-carbon-information class="text-16px" />
-            </button>
-          </template>
-          {{ selectedItem ? '收起速览检查器 (Esc)' : '打开速览检查器' }}
-        </NTooltip>
-      </div>
-
-      <!-- 次级状态与已选筛选 Token 条 -->
-      <div class="mt-9px flex flex-wrap items-center justify-between gap-x-12px gap-y-6px">
-        <div class="flex flex-wrap items-center gap-6px">
-          <span class="text-12px text-#5A6577 dark:text-#94A3B8">
-            共找到
-            <strong class="mx-3px text-13px text-#111827 font-600 tabular-nums dark:text-#F3F4F6">{{ total }}</strong>
-            张资产表
-          </span>
-
-          <template v-if="activeChips.length > 0">
-            <span class="mx-2px h-12px w-1px bg-slate-200 dark:bg-white/12" aria-hidden="true" />
-            <span
-              v-for="chip in activeChips"
-              :key="chip.key"
-              class="search-token inline-flex items-center gap-4px rd-999px px-9px py-2px text-12px"
-            >
-              <span class="text-#5A6577 dark:text-#94A3B8">{{ chip.groupLabel }}</span>
-              <span class="text-#111827 font-500 dark:text-#F3F4F6">{{ chip.valueLabel }}</span>
+  <div class="min-h-580px flex-col-stretch overflow-hidden lt-sm:overflow-auto">
+    <section class="search-shell min-h-0 flex flex-1 flex-col overflow-hidden rd-12px">
+      <!-- 顶部统一功能工具栏（Regular 轻磨砂层，与内容区以 1px 细线分隔） -->
+      <header class="search-toolbar shrink-0 px-16px py-11px">
+        <div class="flex flex-wrap items-center gap-10px">
+          <!-- 左侧边栏切换按钮 -->
+          <NTooltip trigger="hover">
+            <template #trigger>
               <button
                 type="button"
-                class="ml-1px h-16px w-16px inline-flex cursor-pointer items-center justify-center rd-full border-0 bg-transparent text-#5A6577 transition-colors hover:bg-black/8 hover:text-#111827 dark:text-#94A3B8 dark:hover:bg-white/12 dark:hover:text-white"
-                :aria-label="`移除筛选：${chip.groupLabel} ${chip.valueLabel}`"
-                @click="chip.remove()"
+                class="search-icon-btn h-34px w-34px inline-flex shrink-0 cursor-pointer items-center justify-center rd-8px border-0 transition-colors"
+                :class="sidebarVisible ? 'is-active' : ''"
+                :aria-pressed="sidebarVisible"
+                :aria-label="sidebarVisible ? '收起分面筛选侧栏' : '展开分面筛选侧栏'"
+                @click="sidebarVisible = !sidebarVisible"
               >
-                <icon-carbon-close class="text-11px" />
+                <icon-carbon-filter class="text-16px" />
               </button>
-            </span>
-          </template>
-        </div>
+            </template>
+            {{ sidebarVisible ? '收起分面筛选栏' : '展开分面筛选栏' }}
+          </NTooltip>
 
-        <div class="flex items-center gap-12px">
-          <span class="hidden text-11.5px text-#5A6577 xl:inline dark:text-#94A3B8">↑↓ 切换预览 · Esc 关闭</span>
-          <button
-            v-if="keyword.trim() || activeChips.length > 0"
-            type="button"
-            class="cursor-pointer border-0 bg-transparent px-4px py-2px text-12px text-primary font-500 transition-opacity hover:opacity-75"
-            @click="handleResetAll"
+          <!-- Spotlight 风格核心搜索框 -->
+          <div
+            class="search-field-wrap min-w-260px flex flex-1 items-center rd-10px px-10px transition-all"
+            :class="{ 'is-focused': searchFocused }"
           >
-            重置全部
-          </button>
-        </div>
-      </div>
-    </header>
+            <icon-carbon-search class="mr-8px shrink-0 text-16px text-#5A6577 dark:text-#94A3B8" />
+            <NInput
+              ref="searchInputRef"
+              v-model:value="keyword"
+              size="medium"
+              :bordered="false"
+              clearable
+              :placeholder="searchPlaceholder"
+              class="search-bare-input flex-1"
+              @focus="searchFocused = true"
+              @blur="searchFocused = false"
+              @input="handleKeywordInput"
+              @keyup.enter="handleImmediateSearch"
+              @clear="handleImmediateSearch"
+            />
+            <kbd
+              v-if="!keyword && !searchFocused"
+              class="ml-6px hidden shrink-0 select-none rd-5px border border-slate-300/80 bg-white/80 px-6px py-1px text-11px text-#5A6577 font-mono sm:inline-block dark:border-white/15 dark:bg-white/8 dark:text-#94A3B8"
+            >
+              /
+            </kbd>
+          </div>
 
-    <!-- 三栏一体 Split View（以 1px 细线分隔，零冗余嵌套外框） -->
-    <div class="min-h-0 flex flex-1 overflow-hidden">
-      <!-- 左栏：8 维自排除分面侧栏 -->
-      <SearchFacetSidebar
-        v-if="sidebarVisible"
-        :facets="facets"
-        :loading="loading"
-        :org-category-ids="orgCategoryIds"
-        :ds-types="dsTypes"
-        :ds-ids="dsIds"
-        :security-level-ids="securityLevelIds"
-        :ungraded-only="ungradedOnly"
-        :data-category-ids="dataCategoryIds"
-        :uncategorized-only="uncategorizedOnly"
-        :object-types="objectTypes"
-        :governance-filters="governanceFilters"
-        :tag-ids="tagIds"
-        @toggle-org-category="val => toggleArrayItem(orgCategoryIds, val)"
-        @toggle-ds-type="val => toggleArrayItem(dsTypes, val)"
-        @toggle-datasource="val => toggleArrayItem(dsIds, val)"
-        @toggle-security-level="handleToggleSecurityLevel"
-        @toggle-data-category="handleToggleDataCategory"
-        @toggle-object-type="val => toggleArrayItem(objectTypes, val)"
-        @toggle-governance="val => toggleArrayItem(governanceFilters, val)"
-        @toggle-tag="val => toggleArrayItem(tagIds, val)"
-        @clear-all="handleClearFilters"
-      />
+          <!-- Apple 风格分段范围控件（全部 | 搜表 | 搜字段） -->
+          <div
+            role="radiogroup"
+            aria-label="检索范围"
+            class="search-segmented inline-flex shrink-0 items-center rd-9px p-3px"
+          >
+            <button
+              v-for="seg in scopeSegments"
+              :key="seg.value"
+              type="button"
+              role="radio"
+              :aria-checked="searchScope === seg.value"
+              class="search-seg-btn h-28px cursor-pointer rd-7px border-0 px-12px text-12.5px font-500 transition-all"
+              :class="searchScope === seg.value ? 'is-selected' : ''"
+              @click="handleScopeChange(seg.value)"
+            >
+              {{ seg.label }}
+            </button>
+          </div>
 
-      <!-- 中栏：纯白高对比资产结果流 -->
-      <main class="search-results-pane min-w-0 flex flex-1 flex-col overflow-hidden">
-        <NSpin :show="loading" class="min-h-0 flex-1 overflow-hidden" content-class="h-full flex flex-col">
-          <NScrollbar class="h-full" content-class="px-12px py-10px">
-            <div role="listbox" aria-label="元数据检索结果列表">
-              <div
-                v-if="!loading && rows.length === 0"
-                class="flex flex-col items-center justify-center py-96px text-center"
-              >
-                <div
-                  class="mb-14px h-48px w-48px flex items-center justify-center rd-14px bg-slate-100 text-#5A6577 dark:bg-white/8 dark:text-#94A3B8"
-                >
-                  <icon-carbon-search class="text-22px" />
-                </div>
-                <div class="text-14.5px text-#111827 font-600 dark:text-#F3F4F6">未找到匹配的元数据资产</div>
-                <div class="mt-6px max-w-360px text-12.5px text-#5A6577 leading-relaxed dark:text-#94A3B8">
-                  可尝试缩短关键词、切换「全部」范围，或移除部分左侧筛选条件扩大检索面。
-                </div>
-                <NButton
-                  v-if="keyword.trim() || activeChips.length > 0"
-                  size="small"
-                  type="primary"
-                  secondary
-                  class="mt-16px"
-                  @click="handleResetAll"
-                >
-                  清空关键词与筛选条件
-                </NButton>
-              </div>
-
-              <div v-else class="flex flex-col gap-4px">
-                <SearchResultCard
-                  v-for="item in rows"
-                  :id="`search-row-${item.tableId}`"
-                  :key="String(item.tableId)"
-                  :item="item"
-                  :tokens="keywordTokens"
-                  :selected="Boolean(selectedItem && String(selectedItem.tableId) === String(item.tableId))"
-                  @select="handleSelectCard"
-                  @select-columns="handleSelectCardColumns"
-                  @open-explorer="handleOpenExplorer"
-                />
-              </div>
-            </div>
-          </NScrollbar>
-        </NSpin>
-
-        <!-- 底部简洁分页栏 -->
-        <footer v-if="total > 0" class="search-footer flex shrink-0 items-center justify-between px-16px py-9px">
-          <span class="text-12px text-#5A6577 tabular-nums dark:text-#94A3B8">
-            显示第 {{ (pageNum - 1) * pageSize + 1 }}–{{ Math.min(pageNum * pageSize, total) }} 条，共 {{ total }} 条
-          </span>
-          <NPagination
-            :page="pageNum"
-            :page-size="pageSize"
-            :item-count="total"
-            :page-sizes="[20, 50, 100]"
+          <!-- 排序下拉 -->
+          <NSelect
+            v-model:value="sortCombo"
             size="small"
-            show-size-picker
-            @update:page="handlePageChange"
-            @update:page-size="handlePageSizeChange"
+            :options="sortOptions"
+            aria-label="结果排序方式"
+            class="shrink-0 !w-142px"
+            @update:value="triggerSearch(true, false)"
           />
-        </footer>
-      </main>
 
-      <!-- 右栏：宽屏常驻 macOS 风格检查器 -->
-      <SearchPreviewPanel
-        v-if="showInlineInspector"
-        :item="selectedItem"
-        :tokens="keywordTokens"
-        :preferred-tab="previewPreferredTab"
-        @close="handleClosePreview"
-        @open-explorer="handleOpenExplorer"
-        @open-lineage-node="handleOpenLineageNode"
-      />
-    </div>
+          <!-- 右侧检查器切换按钮 -->
+          <NTooltip trigger="hover">
+            <template #trigger>
+              <button
+                type="button"
+                class="search-icon-btn h-34px w-34px inline-flex shrink-0 cursor-pointer items-center justify-center rd-8px border-0 transition-colors"
+                :class="selectedItem ? 'is-active' : ''"
+                :disabled="!rows.length && !selectedItem"
+                :aria-pressed="Boolean(selectedItem)"
+                :aria-label="selectedItem ? '关闭右侧速览检查器' : '打开右侧速览检查器'"
+                @click="handleToggleInspector"
+              >
+                <icon-carbon-information class="text-16px" />
+              </button>
+            </template>
+            {{ selectedItem ? '收起速览检查器 (Esc)' : '打开速览检查器' }}
+          </NTooltip>
+        </div>
 
-    <!-- 窄屏自适应检查器抽屉（保持内容列舒适可读宽度） -->
-    <NDrawer v-model:show="showDrawerInspector" :width="420" placement="right">
-      <SearchPreviewPanel
-        v-if="selectedItem"
-        :item="selectedItem"
-        :tokens="keywordTokens"
-        :preferred-tab="previewPreferredTab"
-        in-drawer
-        @close="handleClosePreview"
-        @open-explorer="handleOpenExplorer"
-        @open-lineage-node="handleOpenLineageNode"
-      />
-    </NDrawer>
+        <!-- 次级状态与已选筛选 Token 条 -->
+        <div class="mt-9px flex flex-wrap items-center justify-between gap-x-12px gap-y-6px">
+          <div class="flex flex-wrap items-center gap-6px">
+            <span class="text-12px text-#5A6577 dark:text-#94A3B8">
+              共找到
+              <strong class="mx-3px text-13px text-#111827 font-600 tabular-nums dark:text-#F3F4F6">{{ total }}</strong>
+              张资产表
+            </span>
+
+            <template v-if="activeChips.length > 0">
+              <span class="mx-2px h-12px w-1px bg-slate-200 dark:bg-white/12" aria-hidden="true" />
+              <span
+                v-for="chip in activeChips"
+                :key="chip.key"
+                class="search-token inline-flex items-center gap-4px rd-999px px-9px py-2px text-12px"
+              >
+                <span class="text-#5A6577 dark:text-#94A3B8">{{ chip.groupLabel }}</span>
+                <span class="text-#111827 font-500 dark:text-#F3F4F6">{{ chip.valueLabel }}</span>
+                <button
+                  type="button"
+                  class="ml-1px h-16px w-16px inline-flex cursor-pointer items-center justify-center rd-full border-0 bg-transparent text-#5A6577 transition-colors hover:bg-black/8 hover:text-#111827 dark:text-#94A3B8 dark:hover:bg-white/12 dark:hover:text-white"
+                  :aria-label="`移除筛选：${chip.groupLabel} ${chip.valueLabel}`"
+                  @click="chip.remove()"
+                >
+                  <icon-carbon-close class="text-11px" />
+                </button>
+              </span>
+            </template>
+          </div>
+
+          <div class="flex items-center gap-12px">
+            <span class="hidden text-11.5px text-#5A6577 xl:inline dark:text-#94A3B8">↑↓ 切换预览 · Esc 关闭</span>
+            <button
+              v-if="keyword.trim() || activeChips.length > 0"
+              type="button"
+              class="cursor-pointer border-0 bg-transparent px-4px py-2px text-12px text-primary font-500 transition-opacity hover:opacity-75"
+              @click="handleResetAll"
+            >
+              重置全部
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- 三栏一体 Split View（以 1px 细线分隔，零冗余嵌套外框） -->
+      <div class="min-h-0 flex flex-1 overflow-hidden">
+        <!-- 左栏：8 维自排除分面侧栏 -->
+        <SearchFacetSidebar
+          v-if="sidebarVisible"
+          :facets="facets"
+          :loading="loading"
+          :org-category-ids="orgCategoryIds"
+          :ds-types="dsTypes"
+          :ds-ids="dsIds"
+          :security-level-ids="securityLevelIds"
+          :ungraded-only="ungradedOnly"
+          :data-category-ids="dataCategoryIds"
+          :uncategorized-only="uncategorizedOnly"
+          :object-types="objectTypes"
+          :governance-filters="governanceFilters"
+          :tag-ids="tagIds"
+          @toggle-org-category="val => toggleArrayItem(orgCategoryIds, val)"
+          @toggle-ds-type="val => toggleArrayItem(dsTypes, val)"
+          @toggle-datasource="val => toggleArrayItem(dsIds, val)"
+          @toggle-security-level="handleToggleSecurityLevel"
+          @toggle-data-category="handleToggleDataCategory"
+          @toggle-object-type="val => toggleArrayItem(objectTypes, val)"
+          @toggle-governance="val => toggleArrayItem(governanceFilters, val)"
+          @toggle-tag="val => toggleArrayItem(tagIds, val)"
+          @clear-all="handleClearFilters"
+        />
+
+        <!-- 中栏：纯白高对比资产结果流 -->
+        <main class="search-results-pane min-w-0 flex flex-1 flex-col overflow-hidden">
+          <NSpin :show="loading" class="min-h-0 flex-1 overflow-hidden" content-class="h-full flex flex-col">
+            <NScrollbar class="h-full" content-class="px-12px py-10px">
+              <div role="listbox" aria-label="元数据检索结果列表">
+                <div
+                  v-if="!loading && rows.length === 0"
+                  class="flex flex-col items-center justify-center py-96px text-center"
+                >
+                  <div
+                    class="mb-14px h-48px w-48px flex items-center justify-center rd-14px bg-slate-100 text-#5A6577 dark:bg-white/8 dark:text-#94A3B8"
+                  >
+                    <icon-carbon-search class="text-22px" />
+                  </div>
+                  <div class="text-14.5px text-#111827 font-600 dark:text-#F3F4F6">未找到匹配的元数据资产</div>
+                  <div class="mt-6px max-w-360px text-12.5px text-#5A6577 leading-relaxed dark:text-#94A3B8">
+                    可尝试缩短关键词、切换「全部」范围，或移除部分左侧筛选条件扩大检索面。
+                  </div>
+                  <NButton
+                    v-if="keyword.trim() || activeChips.length > 0"
+                    size="small"
+                    type="primary"
+                    secondary
+                    class="mt-16px"
+                    @click="handleResetAll"
+                  >
+                    清空关键词与筛选条件
+                  </NButton>
+                </div>
+
+                <div v-else class="flex flex-col gap-4px">
+                  <SearchResultCard
+                    v-for="item in rows"
+                    :id="`search-row-${item.tableId}`"
+                    :key="String(item.tableId)"
+                    :item="item"
+                    :tokens="keywordTokens"
+                    :selected="Boolean(selectedItem && String(selectedItem.tableId) === String(item.tableId))"
+                    @select="handleSelectCard"
+                    @select-columns="handleSelectCardColumns"
+                    @open-explorer="handleOpenExplorer"
+                  />
+                </div>
+              </div>
+            </NScrollbar>
+          </NSpin>
+
+          <!-- 底部简洁分页栏 -->
+          <footer v-if="total > 0" class="search-footer flex shrink-0 items-center justify-between px-16px py-9px">
+            <span class="text-12px text-#5A6577 tabular-nums dark:text-#94A3B8">
+              显示第 {{ (pageNum - 1) * pageSize + 1 }}–{{ Math.min(pageNum * pageSize, total) }} 条，共 {{ total }} 条
+            </span>
+            <NPagination
+              :page="pageNum"
+              :page-size="pageSize"
+              :item-count="total"
+              :page-sizes="[20, 50, 100]"
+              size="small"
+              show-size-picker
+              @update:page="handlePageChange"
+              @update:page-size="handlePageSizeChange"
+            />
+          </footer>
+        </main>
+
+        <!-- 右栏：宽屏常驻 macOS 风格检查器 -->
+        <SearchPreviewPanel
+          v-if="showInlineInspector"
+          :item="selectedItem"
+          :tokens="keywordTokens"
+          :preferred-tab="previewPreferredTab"
+          @close="handleClosePreview"
+          @open-explorer="handleOpenExplorer"
+          @open-lineage-node="handleOpenLineageNode"
+        />
+      </div>
+
+      <!-- 窄屏自适应检查器抽屉（保持内容列舒适可读宽度） -->
+      <NDrawer v-model:show="showDrawerInspector" :width="420" placement="right">
+        <SearchPreviewPanel
+          v-if="selectedItem"
+          :item="selectedItem"
+          :tokens="keywordTokens"
+          :preferred-tab="previewPreferredTab"
+          in-drawer
+          @close="handleClosePreview"
+          @open-explorer="handleOpenExplorer"
+          @open-lineage-node="handleOpenLineageNode"
+        />
+      </NDrawer>
+    </section>
   </div>
 </template>
 
