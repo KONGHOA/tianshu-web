@@ -287,6 +287,15 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'metadata_explorer',
           i18nKey: 'route.metadata_explorer'
         }
+      },
+      {
+        name: 'metadata_search',
+        path: '/metadata/search',
+        component: 'view.metadata_search',
+        meta: {
+          title: 'metadata_search',
+          i18nKey: 'route.metadata_search'
+        }
       }
     ]
   },

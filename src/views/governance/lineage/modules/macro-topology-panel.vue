@@ -34,9 +34,9 @@ const edgeDetailVisible = ref(false);
 
 const lensOptions: { label: string; value: Api.Governance.LineageMacroLens; desc: string }[] = [
   {
-    label: '组织库层级',
+    label: '数据组织分类',
     value: 'ORG_LAYER',
-    desc: '原始库 → 资源库 → 主题库 → 知识库 → 业务库 → 专题库 → 应用服务'
+    desc: '来源业务库 → 汇聚库 → 原始库 → 资源库 → 主题库 → 知识库 → 业务/专题库 → 业务要素索引库'
   },
   { label: '数据源跨库流向', value: 'DATASOURCE', desc: '展示跨数据库实例、异构存储引擎之间的宏观数据流动与跨库风险' },
   { label: '业务应用系统视角', value: 'APPLICATION', desc: '展示元数据表与业务应用系统间的汇聚与消费关系' },
@@ -52,10 +52,10 @@ const nodeMap = computed(() => {
 });
 
 function handleSelectMacroNode(node: Api.Governance.MacroNode) {
-  if (lens.value === 'ORG_LAYER' && node.id && node.id !== 'UNASSIGNED') {
-    emit('filterCatalog', { orgLayerCode: node.id });
-  } else if (lens.value === 'DATASOURCE' && node.id && !node.id.startsWith('EXT')) {
-    emit('filterCatalog', { dsId: node.id });
+  if (lens.value === 'ORG_LAYER' && node.id && node.id.startsWith('layer:')) {
+    emit('filterCatalog', { orgLayerCode: node.id.slice('layer:'.length) });
+  } else if (lens.value === 'DATASOURCE' && node.id && node.id.startsWith('ds:')) {
+    emit('filterCatalog', { dsId: node.id.slice('ds:'.length) });
   } else {
     emit('filterCatalog', { keyword: node.label });
   }

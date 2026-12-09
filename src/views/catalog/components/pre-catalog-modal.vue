@@ -3,8 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { NTag } from 'naive-ui';
 import type { DataTableColumns, DataTableRowKey } from 'naive-ui';
 import { fetchGetUncatalogedTables, fetchPreCatalogFromTables } from '@/service/api/governance';
-import { useDict } from '@/hooks/business/dict';
-import DictTag from '@/components/custom/dict-tag.vue';
+import OrgCategoryBadge from '@/components/custom/org-category-badge.vue';
 
 defineOptions({ name: 'CatalogPreCatalogModal' });
 
@@ -19,8 +18,6 @@ const emit = defineEmits<{
 }>();
 
 const visible = defineModel<boolean>('visible', { default: false });
-
-const { options: orgLayerOptions } = useDict('gov_org_layer');
 
 const loading = ref(false);
 const submitting = ref(false);
@@ -62,13 +59,13 @@ const columns: DataTableColumns<Api.GovernanceCatalog.UncatalogedTableItem> = [
   },
   {
     key: 'orgLayerCode',
-    title: '数仓组织层',
-    width: 115,
+    title: '数据组织分类',
+    width: 130,
     render: row =>
       row.orgLayerCode ? (
-        <DictTag size="small" bordered={false} value={row.orgLayerCode} dictCode="gov_org_layer" />
+        <OrgCategoryBadge size="xs" code={row.orgLayerCode} />
       ) : (
-        <span class="text-12px text-slate-400">待归层</span>
+        <span class="text-12px text-slate-400">待归类</span>
       )
   },
   {
@@ -176,13 +173,13 @@ watch(visible, show => {
           class="!w-210px"
           @update:value="() => loadTables(true)"
         />
-        <NSelect
+        <OrgCategorySelect
           v-model:value="query.orgLayerCode"
-          :options="orgLayerOptions"
+          value-field="code"
           size="small"
           clearable
-          placeholder="数仓组织层"
-          class="!w-145px"
+          placeholder="按数据组织分类筛选"
+          class="!w-165px"
           @update:value="() => loadTables(true)"
         />
         <NInput

@@ -72,25 +72,75 @@ declare namespace Api {
       testSteps: TestConnectionStepDef[];
     }
 
+    type OrgScopeMode = 'SINGLE' | 'MULTI';
+
     interface DatasourceCategory {
       categoryId: CommonType.IdType;
       parentId: CommonType.IdType;
+      ancestors?: string;
+      rootCode?: string;
+      levelDepth?: number;
       categoryName: string;
       categoryCode: string;
+      catalogL1Code?: string;
+      colorToken?: string;
+      iconName?: string;
+      isBuiltin?: '0' | '1';
+      status?: string;
       orderNum: number;
       remark?: string;
       datasourceCount: number;
+      directDatasourceCount?: number;
+      tableCount?: number;
       children: DatasourceCategory[];
     }
+
+    type OrgCategory = DatasourceCategory;
 
     type DatasourceCategoryOperateParams = CommonType.RecordNullable<{
       categoryId: CommonType.IdType;
       parentId: CommonType.IdType;
       categoryName: string;
       categoryCode: string;
+      colorToken: string;
+      iconName: string;
       orderNum: number;
       remark: string;
     }>;
+
+    interface OrgCategoryDryRun {
+      dryRun: boolean;
+      targetCategoryId?: CommonType.IdType | null;
+      targetCategoryCode?: string;
+      targetCategoryName?: string;
+      targetRootCode?: string;
+      effectiveSource?: string;
+      affectedInheritedSchemas: number;
+      affectedInheritedTables: number;
+      preservedManualSchemas: number;
+      preservedManualTables: number;
+      resetManualTables: number;
+      totalAffectedTables: number;
+    }
+
+    interface OrgCategoryUpdateParams {
+      categoryId?: CommonType.IdType | null;
+      categoryCode?: string;
+      resetToInherit?: boolean;
+      resetManualChildren?: boolean;
+      dryRun?: boolean;
+    }
+
+    interface ResolvedOrgCategory {
+      categoryId?: CommonType.IdType | null;
+      categoryCode: string;
+      categoryName: string;
+      rootCode: string;
+      catalogL1Code?: string;
+      colorToken?: string;
+      source: string;
+      explicitOrgCatId?: CommonType.IdType | null;
+    }
 
     interface DatasourceStats {
       totalCount: number;
@@ -99,6 +149,7 @@ declare namespace Api {
       untestedCount: number;
       disabledCount?: number;
       avgGaCompleteness: number;
+      totalTableCount?: number;
       categoryDistribution: Record<string, number>;
       typeDistribution: Record<string, number>;
     }
@@ -111,6 +162,10 @@ declare namespace Api {
       dsTypeLabel?: string;
       categoryId?: CommonType.IdType | null;
       categoryName?: string;
+      categoryCode?: string;
+      rootCode?: string;
+      categoryColorToken?: string;
+      orgScopeMode?: OrgScopeMode;
       connSummary: string;
       connConfig?: Record<string, any>;
       connectStatus: ConnectStatus;
@@ -136,6 +191,11 @@ declare namespace Api {
       contactPhone?: string;
       gaCompletenessScore: number;
       tableCount?: number;
+      lastSyncTime?: string;
+      lastSyncStatus?: string;
+      syncEnabled?: string;
+      lastProbeLatencyMs?: number;
+      lastProbeError?: string;
       remark?: string;
     }>;
 
@@ -157,6 +217,7 @@ declare namespace Api {
       sourceCategory: SourceCategory;
       dsType: string;
       categoryId: CommonType.IdType;
+      orgScopeMode: OrgScopeMode;
       connConfig: Record<string, any>;
       filterConfig: Record<string, any>;
       connectStatus: ConnectStatus;
@@ -218,6 +279,16 @@ declare namespace Api {
       dsId?: CommonType.IdType | null;
       dsType: string;
       connConfig?: Record<string, any> | null;
+    }
+
+    interface DatasourceProbeAllResult {
+      total: number;
+      probed: number;
+      skippedBackoff: number;
+      online: number;
+      offline: number;
+      durationMs: number;
+      probeTime: string;
     }
 
     type DatasourceList = Common.PaginatingQueryRecord<Datasource>;
@@ -340,6 +411,13 @@ declare namespace Api {
       businessComment?: string;
       displayComment?: string;
       orgLayerCode?: string;
+      explicitOrgCatId?: CommonType.IdType | null;
+      effectiveOrgCatId?: CommonType.IdType | null;
+      orgCategoryName?: string;
+      orgRootCode?: string;
+      orgColorToken?: string;
+      orgCatSource?: string;
+      orgCatSourceLabel?: string;
       status: string;
       tableCount: number;
       viewCount: number;
@@ -351,6 +429,7 @@ declare namespace Api {
     interface MetaTableListItem {
       tableId: CommonType.IdType;
       dsId: CommonType.IdType;
+      dsName?: string;
       dbId: CommonType.IdType;
       dbName: string;
       schemaId: CommonType.IdType;
@@ -358,6 +437,14 @@ declare namespace Api {
       tableName: string;
       objectType: string;
       fqn: string;
+      orgLayerCode?: string;
+      explicitOrgCatId?: CommonType.IdType | null;
+      effectiveOrgCatId?: CommonType.IdType | null;
+      orgCategoryName?: string;
+      orgRootCode?: string;
+      orgColorToken?: string;
+      orgCatSource?: string;
+      orgCatSourceLabel?: string;
       displayName?: string;
       sourceComment?: string;
       businessComment?: string;
@@ -388,6 +475,8 @@ declare namespace Api {
       dsId: CommonType.IdType;
       dbId: CommonType.IdType;
       schemaId: CommonType.IdType;
+      orgCategoryId: CommonType.IdType;
+      orgLayerCode: string;
       keyword: string;
       objectType: string;
       onlyCommentChanged: '1';
@@ -475,7 +564,17 @@ declare namespace Api {
       catalogResourceCode?: string;
       orgLayerCode?: string;
       orgLayerManual?: string;
+      explicitOrgCatId?: CommonType.IdType | null;
+      effectiveOrgCatId?: CommonType.IdType | null;
+      orgCategoryName?: string;
+      orgRootCode?: string;
+      orgColorToken?: string;
+      orgCatSource?: string;
+      orgCatSourceLabel?: string;
       schemaOrgLayerCode?: string;
+      schemaOrgCategoryName?: string;
+      dsOrgScopeMode?: OrgScopeMode;
+      dsOrgCategoryName?: string;
       categoryId?: CommonType.IdType | null;
       securityLevelId?: CommonType.IdType | null;
       nationalTier?: string;
@@ -515,6 +614,8 @@ declare namespace Api {
       catalogResourceCode?: string;
       orgLayerCode?: string;
       orgLayerManual?: string;
+      explicitOrgCatId?: CommonType.IdType | null;
+      resetOrgCategoryToInherit?: boolean;
       categoryId?: CommonType.IdType | null;
       securityLevelId?: CommonType.IdType | null;
       nationalTier?: string;
@@ -1237,6 +1338,127 @@ declare namespace Api {
       overwriteExisting?: boolean;
       reviewRemark?: string;
       addToException?: boolean;
+    }
+
+    type GlobalSearchScope = 'ALL' | 'TABLE' | 'COLUMN';
+
+    type GlobalSearchSortBy =
+      | 'RELEVANCE'
+      | 'ROW_COUNT'
+      | 'STORAGE_BYTES'
+      | 'COLUMN_COUNT'
+      | 'LAST_SYNC_TIME'
+      | 'TABLE_NAME';
+
+    interface GlobalSearchQueryParams {
+      keyword?: string;
+      searchScope?: GlobalSearchScope;
+      orgCategoryIds?: CommonType.IdType[];
+      dsTypes?: string[];
+      dsIds?: CommonType.IdType[];
+      objectTypes?: string[];
+      securityLevelIds?: CommonType.IdType[];
+      ungradedOnly?: boolean;
+      dataCategoryIds?: CommonType.IdType[];
+      uncategorizedOnly?: boolean;
+      tagIds?: CommonType.IdType[];
+      governanceFilters?: string[];
+      sortBy?: GlobalSearchSortBy;
+      sortOrder?: 'ASC' | 'DESC';
+      pageNum?: number;
+      pageSize?: number;
+      includeFacets?: boolean;
+    }
+
+    interface GlobalSearchTagPill {
+      tagId: CommonType.IdType;
+      tagName: string;
+      color?: string | null;
+    }
+
+    interface GlobalSearchMatchedColumn {
+      columnId: CommonType.IdType;
+      columnName: string;
+      displayName?: string | null;
+      comment?: string | null;
+      dataType?: string | null;
+      isPk?: string | null;
+      exactMatch?: boolean;
+    }
+
+    interface GlobalSearchItem {
+      tableId: CommonType.IdType;
+      dsId: CommonType.IdType;
+      dsName: string;
+      dsType: string;
+      dbId?: CommonType.IdType | null;
+      dbName?: string | null;
+      dbIsDefault?: string | null;
+      schemaId?: CommonType.IdType | null;
+      schemaName?: string | null;
+      tableName: string;
+      objectType: string;
+      fqn?: string | null;
+      displayName?: string | null;
+      effectiveComment?: string | null;
+      sourceComment?: string | null;
+      businessComment?: string | null;
+      businessMeaning?: string | null;
+      rowCount?: number | null;
+      storageBytes?: number | null;
+      columnCount?: number | null;
+      lastSyncTime?: string | null;
+      orgCategoryId?: CommonType.IdType | null;
+      orgCategoryName?: string | null;
+      orgCategoryCode?: string | null;
+      orgCategoryRootCode?: string | null;
+      orgCategoryColorToken?: string | null;
+      securityLevelId?: CommonType.IdType | null;
+      securityLevelCode?: string | null;
+      securityLevelName?: string | null;
+      securityLevelColor?: string | null;
+      gradingStatus?: string | null;
+      nationalTier?: string | null;
+      dataCategoryId?: CommonType.IdType | null;
+      dataCategoryName?: string | null;
+      cataloged?: boolean;
+      catalogStatus?: string | null;
+      profiled?: boolean;
+      hasLineage?: boolean;
+      tags?: GlobalSearchTagPill[];
+      score?: number;
+      matchAreas?: string[];
+      matchedColumns?: GlobalSearchMatchedColumn[];
+    }
+
+    interface GlobalSearchFacetBucket {
+      value: string;
+      label: string;
+      code?: string | null;
+      color?: string | null;
+      count: number;
+      parentId?: string | null;
+      levelDepth?: number | null;
+      extra?: string | null;
+    }
+
+    interface GlobalSearchFacets {
+      orgCategories: GlobalSearchFacetBucket[];
+      dsTypes: GlobalSearchFacetBucket[];
+      datasources: GlobalSearchFacetBucket[];
+      securityLevels: GlobalSearchFacetBucket[];
+      dataCategories: GlobalSearchFacetBucket[];
+      objectTypes: GlobalSearchFacetBucket[];
+      governanceStatuses: GlobalSearchFacetBucket[];
+      tags: GlobalSearchFacetBucket[];
+    }
+
+    interface GlobalSearchResult {
+      total: number;
+      pageNum: number;
+      pageSize: number;
+      rows: GlobalSearchItem[];
+      facets?: GlobalSearchFacets | null;
     }
   }
 }

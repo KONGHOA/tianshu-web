@@ -311,6 +311,7 @@ const local: App.I18n.Schema = {
     'workflow_task_task-copy': 'My Task Copy',
     metadata: 'Metadata Center',
     metadata_datasource: 'Datasource Management',
+    metadata_search: 'Metadata Search',
     metadata_explorer: 'Metadata Explorer',
     metadata_application: 'Source Applications',
     standard: 'Data Standards',

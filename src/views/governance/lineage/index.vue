@@ -276,7 +276,7 @@ onMounted(() => {
               <template #icon>
                 <icon-carbon-arrow-up-right class="text-13px" />
               </template>
-              进入元数据工作台
+              进入元数据浏览
             </NButton>
           </div>
         </template>

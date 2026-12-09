@@ -613,17 +613,17 @@ export function getOperatorLabel(type?: string): string {
 }
 
 export const ORG_LAYER_SHORT_LABEL: Record<string, string> = {
-  ORIGINAL_240: '原始库',
-  RESOURCE_241: '资源库',
-  TOPIC_242: '主题库',
+  SOURCE: '来源业务库',
+  CONVERGE: '汇聚库',
+  ORIGINAL: '原始库',
+  RESOURCE: '资源库',
+  TOPIC: '主题库',
   KNOWLEDGE: '知识库',
-  ELEMENT: '要素库',
-  BUSINESS: '业务库',
-  APPLICATION: '应用库',
-  PUBLIC_SHARED: '共享库'
+  SPECIAL: '业务/专题库',
+  ELEMENT_INDEX: '业务要素索引库'
 };
 
 export function formatOrgLayerLabel(code?: string): string {
   if (!code) return '资源库';
-  return ORG_LAYER_SHORT_LABEL[code] || code;
+  return ORG_LAYER_SHORT_LABEL[code.trim().toUpperCase()] || code;
 }

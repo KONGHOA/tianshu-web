@@ -148,7 +148,7 @@ watch(visible, val => {
                 <template #icon>
                   <icon-carbon-arrow-right class="text-14px" />
                 </template>
-                进入工作台
+                元数据浏览
               </NButton>
               <NButton size="small" type="primary" :loading="retesting" @click="handleRetest">
                 <template #icon>
@@ -170,31 +170,51 @@ watch(visible, val => {
                 <DictTag size="small" :value="detail.sourceCategory" dict-code="meta_source_category" />
               </NDescriptionsItem>
               <NDescriptionsItem label="数据源类型">{{ detail.dsTypeLabel || detail.dsType }}</NDescriptionsItem>
-              <NDescriptionsItem label="所属分类">{{ detail.categoryName || '未分类' }}</NDescriptionsItem>
+              <NDescriptionsItem label="数据组织分类">
+                <OrgCategoryBadge
+                  :category-id="detail.categoryId"
+                  :code="detail.categoryCode"
+                  :name="detail.categoryName"
+                  :color-token="detail.categoryColorToken"
+                  :multi-scope="detail.orgScopeMode === 'MULTI'"
+                />
+              </NDescriptionsItem>
               <NDescriptionsItem label="已纳管资产">
                 <span class="font-600 tabular-nums">
                   {{ (detail.tableCount || 0) > 0 ? `${detail.tableCount} 张活跃表/视图` : '尚未同步' }}
                 </span>
               </NDescriptionsItem>
               <NDescriptionsItem label="最近检测时间">{{ detail.lastTestTime || '尚未检测' }}</NDescriptionsItem>
-              <NDescriptionsItem label="政法治理完整度">
-                <span class="text-primary font-700 tabular-nums">{{ detail.gaCompletenessScore ?? 0 }}%</span>
+              <NDescriptionsItem label="最近同步时间">
+                <span>{{ detail.lastSyncTime || '尚未同步' }}</span>
+                <NTag v-if="detail.syncEnabled === '1'" size="tiny" type="info" :bordered="false" class="ml-6px">
+                  定时同步中
+                </NTag>
               </NDescriptionsItem>
             </NDescriptions>
           </div>
 
-          <!-- 政法治理属性 -->
+          <!-- 来源与权属属性 -->
           <div>
             <div class="mb-10px flex items-center gap-7px text-13px text-slate-800 font-700 dark:text-slate-100">
               <span class="h-13px w-3px rd-full bg-primary" />
-              <span>政法治理属性</span>
+              <span>来源与权属属性</span>
             </div>
             <NDescriptions bordered size="small" :column="2" label-placement="left">
               <NDescriptionsItem label="来源应用系统" :span="2">
                 {{ detail.appName ? `${detail.appName} (${detail.appCode})` : '未关联' }}
               </NDescriptionsItem>
               <NDescriptionsItem label="提供方编号">{{ detail.providerCode || '-' }}</NDescriptionsItem>
-              <NDescriptionsItem label="数据来源分类">
+              <NDescriptionsItem label="数据获取方式">
+                <DictTag
+                  v-if="detail.acquireModeCode"
+                  size="small"
+                  :value="detail.acquireModeCode"
+                  dict-code="meta_ga_acquire_mode"
+                />
+                <span v-else>-</span>
+              </NDescriptionsItem>
+              <NDescriptionsItem label="数据资源来源类型" :span="2">
                 <DictTag
                   v-if="detail.sourceTypeCode"
                   size="small"
@@ -209,26 +229,8 @@ watch(visible, val => {
               <NDescriptionsItem label="管理单位">
                 {{ detail.manageOrgName || detail.manageOrgCode || '-' }}
               </NDescriptionsItem>
-              <NDescriptionsItem label="数据获取方式">
-                <DictTag
-                  v-if="detail.acquireModeCode"
-                  size="small"
-                  :value="detail.acquireModeCode"
-                  dict-code="meta_ga_acquire_mode"
-                />
-                <span v-else>-</span>
-              </NDescriptionsItem>
-              <NDescriptionsItem label="采集地行政区划">{{ detail.collectRegionCode || '-' }}</NDescriptionsItem>
+              <NDescriptionsItem label="默认采集地行政区划">{{ detail.collectRegionCode || '-' }}</NDescriptionsItem>
               <NDescriptionsItem label="默认敏感级别">{{ detail.defaultSensitivityLevel || '-' }}</NDescriptionsItem>
-              <NDescriptionsItem label="更新周期">
-                <DictTag
-                  v-if="detail.updateCycleCode"
-                  size="small"
-                  :value="detail.updateCycleCode"
-                  dict-code="meta_ga_update_cycle"
-                />
-                <span v-else>-</span>
-              </NDescriptionsItem>
               <NDescriptionsItem label="联系人">{{ detail.contactName || '-' }}</NDescriptionsItem>
               <NDescriptionsItem label="联系电话">{{ detail.contactPhone || '-' }}</NDescriptionsItem>
             </NDescriptions>

@@ -37,7 +37,7 @@ interface PipelineEdge {
 const stages = [
   { index: 0, label: '数据接入', en: 'INGEST', x: 24, w: 162, color: '#2563EB' },
   { index: 1, label: '数据处理', en: 'PROCESS', x: 230, w: 170, color: '#06B6D4' },
-  { index: 2, label: '数据组织 · 四库', en: 'STORAGE', x: 444, w: 170, color: '#F59E0B' },
+  { index: 2, label: '数据组织分类', en: 'TAXONOMY', x: 444, w: 170, color: '#F59E0B' },
   { index: 3, label: '数据服务', en: 'SERVE', x: 658, w: 178, color: '#6366F1' }
 ];
 
@@ -128,54 +128,54 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     h: 56,
     color: '#06B6D4'
   },
-  // 数据组织（四库）
+  // 数据组织分类（全链路 8 大分类汇聚视图）
   {
     id: 'n8',
     stage: 2,
-    title: '原始库',
-    sub: 'ODS 贴源留存',
-    route: '/metadata/catalog',
+    title: '汇聚 / 原始库',
+    sub: '多源接入与原貌留存',
+    route: '/metadata/datasource',
     x: 454,
     y: 58,
     w: 150,
     h: 46,
-    color: '#EAB308'
+    color: '#0284C7'
   },
   {
     id: 'n9',
     stage: 2,
     title: '资源库',
-    sub: 'DWD 清洗明细',
-    route: '/metadata/catalog',
+    sub: '标准化公共明细资产',
+    route: '/metadata/datasource',
     x: 454,
     y: 120,
     w: 150,
     h: 46,
-    color: '#F97316'
+    color: '#4F46E5'
   },
   {
     id: 'n10',
     stage: 2,
-    title: '主题库',
-    sub: 'DWS 人案车物',
-    route: '/metadata/catalog',
+    title: '主题 / 知识库',
+    sub: '要素融合宽表与知识图谱',
+    route: '/metadata/datasource',
     x: 454,
     y: 182,
     w: 150,
     h: 46,
-    color: '#EF4444'
+    color: '#7C3AED'
   },
   {
     id: 'n11',
     stage: 2,
-    title: '业务库',
-    sub: 'ADS 实战专题',
-    route: '/metadata/catalog',
+    title: '专题 / 要素索引',
+    sub: '实战应用与全局秒级索引',
+    route: '/metadata/datasource',
     x: 454,
     y: 244,
     w: 150,
     h: 46,
-    color: '#10B981'
+    color: '#059669'
   },
   // 数据服务
   {

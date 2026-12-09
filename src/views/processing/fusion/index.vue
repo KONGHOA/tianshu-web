@@ -144,7 +144,7 @@ function createEmptyFusionTask(): Api.Processing.ProcTask {
     targetDbName: '',
     targetTableName: '',
     stdDisplayName: '',
-    stdOrgLayerCode: 'THEME_240',
+    stdOrgLayerCode: 'TOPIC',
     stdSensitivityLevel: '03',
     stdAcquireModeCode: '03',
     stdShareType: 'CONDITIONAL',
@@ -1923,17 +1923,22 @@ onMounted(async () => {
           <NFormItem label="写入策略">
             <NSelect v-model:value="task.writeMode" :options="writeModeOptions" />
           </NFormItem>
-          <NFormItem label="组织库层编码">
-            <NInput v-model:value="task.stdOrgLayerCode" placeholder="THEME_240 / DWS" />
+          <NFormItem label="数据组织分类">
+            <OrgCategorySelect
+              v-model:value="task.stdOrgLayerCode"
+              value-field="code"
+              :clearable="false"
+              placeholder="选择数据组织分类"
+            />
           </NFormItem>
-          <NFormItem label="目标记录敏感级别 (GA/DSJ 231)">
+          <NFormItem label="目标记录敏感级别">
             <NSelect
               v-model:value="task.stdSensitivityLevel"
               :options="sensitivityOptions"
               @update:value="refreshComplianceDebounced"
             />
           </NFormItem>
-          <NFormItem label="目标获取方式 (GA/DSJ 231)">
+          <NFormItem label="目标获取方式">
             <NSelect
               v-model:value="task.stdAcquireModeCode"
               :options="acquireModeOptions"

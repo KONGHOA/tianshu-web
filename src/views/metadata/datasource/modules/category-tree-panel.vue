@@ -4,12 +4,9 @@ import type { DropdownOption } from 'naive-ui';
 import IconCarbonAdd from '~icons/carbon/add';
 import IconCarbonEdit from '~icons/carbon/edit';
 import IconCarbonTrashCan from '~icons/carbon/trash-can';
-import {
-  fetchCreateDatasourceCategory,
-  fetchDeleteDatasourceCategory,
-  fetchUpdateDatasourceCategory
-} from '@/service/api/metadata';
+import { fetchCreateOrgCategory, fetchDeleteOrgCategory, fetchUpdateOrgCategory } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
+import { getOrgCategoryColorStyle, useOrgCategoryTree } from '@/hooks/business/org-category';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
 
 defineOptions({
@@ -17,7 +14,7 @@ defineOptions({
 });
 
 interface Props {
-  categories: Api.Metadata.DatasourceCategory[];
+  categories: Api.Metadata.OrgCategory[];
   totalCount: number;
   loading?: boolean;
   loadError?: string;
@@ -42,18 +39,20 @@ interface Emits {
 const emit = defineEmits<Emits>();
 
 const { hasAuth } = useAuth();
+const { refresh: refreshGlobalTree } = useOrgCategoryTree(false);
 const pattern = ref('');
 const collapsedIds = ref<Set<string>>(new Set());
 
 const modalVisible = ref(false);
 const modalType = ref<'add' | 'edit'>('add');
+const editingBuiltin = ref(false);
 const submitting = ref(false);
 const { formRef, validate, restoreValidation } = useNaiveForm();
 const { createRequiredRule } = useFormRules();
 
 const formModel = ref<Api.Metadata.DatasourceCategoryOperateParams>({
   categoryId: null,
-  parentId: 0,
+  parentId: null,
   categoryName: '',
   categoryCode: '',
   orderNum: 0,
@@ -61,20 +60,28 @@ const formModel = ref<Api.Metadata.DatasourceCategoryOperateParams>({
 });
 
 const rules = {
+  parentId: {
+    validator: (_rule: unknown, val: unknown) => {
+      if (editingBuiltin.value) return true;
+      return val !== null && val !== undefined && String(val) !== '0' && String(val) !== '';
+    },
+    message: '请选择所属一级数据组织分类',
+    trigger: ['change', 'blur']
+  },
   categoryName: createRequiredRule('分类名称不能为空'),
   categoryCode: createRequiredRule('分类编码不能为空')
 };
 
 interface FlatCategoryRow {
-  item: Api.Metadata.DatasourceCategory;
+  item: Api.Metadata.OrgCategory;
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
 }
 
-function filterTree(nodes: Api.Metadata.DatasourceCategory[], kw: string): Api.Metadata.DatasourceCategory[] {
+function filterTree(nodes: Api.Metadata.OrgCategory[], kw: string): Api.Metadata.OrgCategory[] {
   if (!kw) return nodes;
-  const result: Api.Metadata.DatasourceCategory[] = [];
+  const result: Api.Metadata.OrgCategory[] = [];
   for (const node of nodes) {
     const matchedChildren = node.children?.length ? filterTree(node.children, kw) : [];
     const selfMatch = node.categoryName.toLowerCase().includes(kw) || node.categoryCode.toLowerCase().includes(kw);
@@ -93,7 +100,7 @@ const flatRows = computed<FlatCategoryRow[]>(() => {
   const source = filterTree(props.categories, kw);
   const rows: FlatCategoryRow[] = [];
 
-  const walk = (list: Api.Metadata.DatasourceCategory[], depth: number) => {
+  const walk = (list: Api.Metadata.OrgCategory[], depth: number) => {
     for (const item of list) {
       const key = String(item.categoryId);
       const hasChildren = Boolean(item.children && item.children.length > 0);
@@ -109,29 +116,22 @@ const flatRows = computed<FlatCategoryRow[]>(() => {
   return rows;
 });
 
-const parentCategoryOptions = computed(() => {
-  const options: Array<{ label: string; value: CommonType.IdType }> = [{ label: '顶级分类', value: 0 }];
-  const editingId = formModel.value.categoryId ? String(formModel.value.categoryId) : '';
-
-  const walk = (list: Api.Metadata.DatasourceCategory[], prefix = '') => {
-    for (const c of list) {
-      if (editingId && String(c.categoryId) === editingId) continue;
-      const label = prefix ? `${prefix} / ${c.categoryName}` : c.categoryName;
-      options.push({ label, value: c.categoryId });
-      if (c.children?.length) {
-        walk(c.children, label);
-      }
-    }
-  };
-
-  walk(props.categories);
-  return options;
-});
+/** 仅允许在 8 大内置一级数据组织分类下新建/归属二级子分类 */
+const level1ParentOptions = computed(() =>
+  props.categories.map(c => ({
+    label: c.categoryName,
+    value: String(c.categoryId)
+  }))
+);
 
 const isAllSelected = computed(() => selectedCategoryId.value === null || selectedCategoryId.value === undefined);
 
 function isSelected(categoryId: CommonType.IdType) {
   return !isAllSelected.value && String(selectedCategoryId.value) === String(categoryId);
+}
+
+function isBuiltinNode(item: Api.Metadata.OrgCategory) {
+  return item.isBuiltin === '1' || item.levelDepth === 1 || String(item.parentId) === '0';
 }
 
 function selectAll() {
@@ -155,11 +155,23 @@ function toggleExpand(categoryId: CommonType.IdType) {
   collapsedIds.value = next;
 }
 
-function openAddModal(parentId: CommonType.IdType = 0) {
+function resolveDefaultParentId(): CommonType.IdType | null {
+  if (selectedCategoryId.value) {
+    const sel = String(selectedCategoryId.value);
+    const directRoot = props.categories.find(c => String(c.categoryId) === sel);
+    if (directRoot) return String(directRoot.categoryId);
+    const parentOfChild = props.categories.find(c => c.children?.some(ch => String(ch.categoryId) === sel));
+    if (parentOfChild) return String(parentOfChild.categoryId);
+  }
+  return props.categories[0] ? String(props.categories[0].categoryId) : null;
+}
+
+function openAddModal(parentId?: CommonType.IdType | null) {
   modalType.value = 'add';
+  editingBuiltin.value = false;
   formModel.value = {
     categoryId: null,
-    parentId,
+    parentId: parentId ? String(parentId) : resolveDefaultParentId(),
     categoryName: '',
     categoryCode: '',
     orderNum: 0,
@@ -169,11 +181,12 @@ function openAddModal(parentId: CommonType.IdType = 0) {
   modalVisible.value = true;
 }
 
-function openEditModal(item: Api.Metadata.DatasourceCategory) {
+function openEditModal(item: Api.Metadata.OrgCategory) {
   modalType.value = 'edit';
+  editingBuiltin.value = item.isBuiltin === '1';
   formModel.value = {
     categoryId: item.categoryId,
-    parentId: item.parentId,
+    parentId: item.isBuiltin === '1' ? 0 : String(item.parentId),
     categoryName: item.categoryName,
     categoryCode: item.categoryCode,
     orderNum: item.orderNum,
@@ -183,32 +196,39 @@ function openEditModal(item: Api.Metadata.DatasourceCategory) {
   modalVisible.value = true;
 }
 
-function getRowActionOptions(): DropdownOption[] {
-  return [
-    {
-      label: '添加子分类',
+function getRowActionOptions(item: Api.Metadata.OrgCategory): DropdownOption[] {
+  const builtin = isBuiltinNode(item);
+  const options: DropdownOption[] = [];
+  if (builtin) {
+    options.push({
+      label: '新增二级子分类',
       key: 'add-child',
       icon: () => h(IconCarbonAdd, { class: 'text-14px' })
-    },
-    {
-      label: '编辑分类',
-      key: 'edit',
-      icon: () => h(IconCarbonEdit, { class: 'text-14px' })
-    },
-    { type: 'divider', key: 'd1' },
-    {
-      label: '删除分类',
-      key: 'delete',
-      icon: () => h(IconCarbonTrashCan, { class: 'text-14px text-[#BE123C] dark:text-[#FB7185]' }),
-      props: { class: '!text-[#BE123C] dark:!text-[#FB7185]' }
-    }
-  ];
+    });
+  }
+  options.push({
+    label: builtin ? '编辑说明与排序' : '编辑子分类',
+    key: 'edit',
+    icon: () => h(IconCarbonEdit, { class: 'text-14px' })
+  });
+  if (!builtin) {
+    options.push(
+      { type: 'divider', key: 'd1' },
+      {
+        label: '删除子分类',
+        key: 'delete',
+        icon: () => h(IconCarbonTrashCan, { class: 'text-14px text-[#BE123C] dark:text-[#FB7185]' }),
+        props: { class: '!text-[#BE123C] dark:!text-[#FB7185]' }
+      }
+    );
+  }
+  return options;
 }
 
-function confirmDelete(item: Api.Metadata.DatasourceCategory) {
+function confirmDelete(item: Api.Metadata.OrgCategory) {
   window.$dialog?.warning({
-    title: '删除数据源分类',
-    content: `确认删除分类「${item.categoryName}」？若分类下存在子分类或已挂载数据源，系统将自动拦截保护。`,
+    title: '删除二级数据组织分类',
+    content: `确认删除子分类「${item.categoryName}」？若分类下存在数据源、库(Schema)或资产表引用，系统将自动拦截保护。`,
     positiveText: '确认删除',
     negativeText: '取消',
     onPositiveClick: async () => {
@@ -217,7 +237,7 @@ function confirmDelete(item: Api.Metadata.DatasourceCategory) {
   });
 }
 
-function handleRowMenuSelect(key: string, item: Api.Metadata.DatasourceCategory) {
+function handleRowMenuSelect(key: string, item: Api.Metadata.OrgCategory) {
   if (key === 'add-child') {
     openAddModal(item.categoryId);
   } else if (key === 'edit') {
@@ -233,11 +253,12 @@ async function handleSubmit() {
   try {
     const { error } =
       modalType.value === 'add'
-        ? await fetchCreateDatasourceCategory(formModel.value)
-        : await fetchUpdateDatasourceCategory(formModel.value);
+        ? await fetchCreateOrgCategory(formModel.value)
+        : await fetchUpdateOrgCategory(formModel.value);
     if (!error) {
-      window.$message?.success(modalType.value === 'add' ? '新增分类成功' : '更新分类成功');
+      window.$message?.success(modalType.value === 'add' ? '新增二级分类成功' : '更新分类成功');
       modalVisible.value = false;
+      await refreshGlobalTree();
       emit('refresh');
     }
   } finally {
@@ -246,12 +267,13 @@ async function handleSubmit() {
 }
 
 async function handleDelete(categoryId: CommonType.IdType) {
-  const { error } = await fetchDeleteDatasourceCategory(categoryId);
+  const { error } = await fetchDeleteOrgCategory(categoryId);
   if (!error) {
-    window.$message?.success('删除分类成功');
+    window.$message?.success('删除子分类成功');
     if (String(selectedCategoryId.value) === String(categoryId)) {
       selectedCategoryId.value = null;
     }
+    await refreshGlobalTree();
     emit('refresh');
   }
 }
@@ -259,7 +281,7 @@ async function handleDelete(categoryId: CommonType.IdType) {
 
 <template>
   <nav
-    aria-label="数据源分类目录"
+    aria-label="数据组织分类"
     class="ds-cat-panel h-full flex flex-col overflow-hidden"
     :class="
       embedded
@@ -269,31 +291,39 @@ async function handleDelete(categoryId: CommonType.IdType) {
   >
     <!-- 顶部栏 -->
     <div class="flex shrink-0 items-center justify-between border-b border-[var(--ds-border,#e5e7eb)] px-14px py-11px">
-      <span class="text-13px text-[var(--ds-ink-primary,#111827)] font-600 tracking-wide">分类目录</span>
+      <div class="flex items-center gap-6px">
+        <span class="text-13px text-[var(--ds-ink-primary,#111827)] font-600 tracking-wide">数据组织分类</span>
+        <NTooltip trigger="hover">
+          <template #trigger>
+            <icon-carbon-information class="cursor-help text-13px text-[var(--ds-ink-tertiary,#596373)]" />
+          </template>
+          预置 8
+          大标准一级分类（不可删改编码），支持在任意一级分类下新建自定义二级子分类，全平台元数据与治理中心共享同一分类树。
+        </NTooltip>
+      </div>
       <NTooltip v-if="hasAuth('metadata:category:manage')" trigger="hover">
         <template #trigger>
           <button
             type="button"
-            aria-label="新增分类"
+            aria-label="新增二级子分类"
             class="ds-focus-ring h-28px w-28px flex cursor-pointer items-center justify-center rd-7px border border-[var(--ds-border,#e5e7eb)] bg-[var(--ds-surface,#ffffff)] text-[var(--ds-ink-secondary,#4b5563)] transition-colors hover:border-[var(--ds-accent,#1d4ed8)] hover:text-[var(--ds-accent,#1d4ed8)]"
-            @click="openAddModal(0)"
+            @click="openAddModal()"
           >
             <icon-carbon-add class="text-16px" />
           </button>
         </template>
-        新增分类
+        新增二级子分类
       </NTooltip>
     </div>
 
-    <!-- 搜索与纯净两级分类树 -->
+    <!-- 搜索与两级数据组织分类树 -->
     <div class="min-h-0 flex flex-1 flex-col gap-10px p-10px">
-      <NInput v-model:value="pattern" size="small" placeholder="筛选分类" clearable aria-label="筛选分类">
+      <NInput v-model:value="pattern" size="small" placeholder="筛选组织分类" clearable aria-label="筛选组织分类">
         <template #prefix>
           <icon-carbon-search class="text-13px text-[var(--ds-ink-tertiary,#596373)]" />
         </template>
       </NInput>
 
-      <!-- 加载失败显性错误与重试态 -->
       <NAlert v-if="loadError" type="error" :bordered="false" class="text-12px">
         <div class="flex flex-col gap-6px">
           <span>{{ loadError }}</span>
@@ -304,7 +334,7 @@ async function handleDelete(categoryId: CommonType.IdType) {
       </NAlert>
 
       <NSpin :show="loading" class="min-h-180px flex-1 overflow-y-auto">
-        <div role="tree" aria-label="数据源分类树" class="flex flex-col gap-2px text-13px">
+        <div role="tree" aria-label="数据组织分类树" class="flex flex-col gap-2px text-13px">
           <!-- 根节点：全部数据源 -->
           <div
             role="treeitem"
@@ -321,7 +351,7 @@ async function handleDelete(categoryId: CommonType.IdType) {
             @keydown.space.prevent="selectAll"
           >
             <div class="min-w-0 flex items-center gap-8px">
-              <icon-carbon-folder-open
+              <icon-carbon-layers
                 class="shrink-0 text-15px"
                 :class="isAllSelected ? 'text-[var(--ds-accent,#1d4ed8)]' : 'text-[var(--ds-ink-tertiary,#596373)]'"
               />
@@ -335,15 +365,14 @@ async function handleDelete(categoryId: CommonType.IdType) {
             </span>
           </div>
 
-          <!-- 空态 -->
           <div
             v-if="!loading && !loadError && flatRows.length === 0"
             class="py-20px text-center text-12px text-[var(--ds-ink-tertiary,#596373)]"
           >
-            {{ pattern.trim() ? '无匹配分类' : '暂无自定义分类' }}
+            {{ pattern.trim() ? '无匹配数据组织分类' : '暂无数据组织分类' }}
           </div>
 
-          <!-- 递归缩进树节点 -->
+          <!-- 两级数据组织分类树节点 -->
           <div
             v-for="row in flatRows"
             :key="String(row.item.categoryId)"
@@ -352,7 +381,7 @@ async function handleDelete(categoryId: CommonType.IdType) {
             :aria-expanded="row.hasChildren ? row.expanded : undefined"
             tabindex="0"
             class="ds-focus-ring group min-h-34px flex cursor-pointer items-center justify-between gap-4px rd-8px py-5px pr-6px transition-colors"
-            :style="{ paddingLeft: `${10 + row.depth * 14}px` }"
+            :style="{ paddingLeft: `${8 + row.depth * 16}px` }"
             :class="
               isSelected(row.item.categoryId)
                 ? 'bg-[var(--ds-accent-soft,#eff4ff)] text-[var(--ds-accent,#1d4ed8)] font-600'
@@ -362,13 +391,13 @@ async function handleDelete(categoryId: CommonType.IdType) {
             @keydown.enter.prevent="selectCategory(row.item.categoryId)"
             @keydown.space.prevent="selectCategory(row.item.categoryId)"
           >
-            <div class="min-w-0 flex flex-1 items-center gap-4px">
+            <div class="min-w-0 flex flex-1 items-center gap-5px">
               <button
                 v-if="row.hasChildren"
                 type="button"
                 :aria-label="row.expanded ? '收起子分类' : '展开子分类'"
                 :aria-expanded="row.expanded"
-                class="ds-focus-ring h-24px w-24px flex shrink-0 cursor-pointer items-center justify-center rd-6px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary,#596373)] transition-colors hover:bg-black/6 dark:hover:bg-white/10"
+                class="ds-focus-ring h-22px w-22px flex shrink-0 cursor-pointer items-center justify-center rd-6px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary,#596373)] transition-colors hover:bg-black/6 dark:hover:bg-white/10"
                 @click.stop="toggleExpand(row.item.categoryId)"
               >
                 <icon-carbon-chevron-right
@@ -376,35 +405,47 @@ async function handleDelete(categoryId: CommonType.IdType) {
                   :class="row.expanded ? 'rotate-90' : ''"
                 />
               </button>
-              <span v-else class="w-12px shrink-0" />
+              <span v-else class="w-10px shrink-0" />
 
-              <icon-carbon-folder
-                class="mr-2px shrink-0 text-15px"
-                :class="
-                  isSelected(row.item.categoryId)
-                    ? 'text-[var(--ds-accent,#1d4ed8)]'
-                    : 'text-[var(--ds-ink-tertiary,#596373)]'
-                "
+              <span
+                class="h-8px w-8px shrink-0 rd-full"
+                :style="{ backgroundColor: getOrgCategoryColorStyle(row.item.colorToken).dot }"
               />
-              <span class="truncate" :title="row.item.categoryName">{{ row.item.categoryName }}</span>
+              <span
+                class="truncate"
+                :class="row.depth === 0 ? 'font-500' : 'text-12.5px'"
+                :title="row.item.remark ? `${row.item.categoryName}：${row.item.remark}` : row.item.categoryName"
+              >
+                {{ row.item.categoryName }}
+              </span>
+              <icon-carbon-locked
+                v-if="row.item.isBuiltin === '1'"
+                class="shrink-0 text-11px text-[var(--ds-ink-tertiary,#596373)] opacity-45"
+                title="系统内置一级分类"
+              />
             </div>
 
             <div class="flex shrink-0 items-center gap-2px" @click.stop>
-              <span
-                class="px-4px text-12px font-mono tabular-nums"
-                :class="
-                  isSelected(row.item.categoryId)
-                    ? 'text-[var(--ds-accent,#1d4ed8)]'
-                    : 'text-[var(--ds-ink-tertiary,#596373)]'
-                "
-              >
-                {{ row.item.datasourceCount || 0 }}
-              </span>
+              <NTooltip trigger="hover">
+                <template #trigger>
+                  <span
+                    class="px-4px text-12px font-mono tabular-nums"
+                    :class="
+                      isSelected(row.item.categoryId)
+                        ? 'text-[var(--ds-accent,#1d4ed8)]'
+                        : 'text-[var(--ds-ink-tertiary,#596373)]'
+                    "
+                  >
+                    {{ row.item.datasourceCount || 0 }}
+                  </span>
+                </template>
+                <span>{{ row.item.datasourceCount || 0 }} 个数据源 · {{ row.item.tableCount || 0 }} 张活跃表</span>
+              </NTooltip>
               <NDropdown
                 v-if="hasAuth('metadata:category:manage')"
                 trigger="click"
                 placement="bottom-end"
-                :options="getRowActionOptions()"
+                :options="getRowActionOptions(row.item)"
                 @select="key => handleRowMenuSelect(String(key), row.item)"
               >
                 <button
@@ -422,28 +463,43 @@ async function handleDelete(categoryId: CommonType.IdType) {
       </NSpin>
     </div>
 
-    <!-- 新增 / 编辑分类弹窗 -->
+    <!-- 新增 / 编辑数据组织分类弹窗 -->
     <NModal
       v-model:show="modalVisible"
       preset="card"
-      :title="modalType === 'add' ? '新增数据源分类' : '编辑数据源分类'"
-      class="w-440px"
+      :title="
+        modalType === 'add' ? '新增二级数据组织分类' : editingBuiltin ? '编辑内置一级分类说明' : '编辑二级数据组织分类'
+      "
+      class="w-450px"
     >
-      <NForm ref="formRef" :model="formModel" :rules="rules" label-placement="left" :label-width="84" size="small">
-        <NFormItem label="上级分类" path="parentId">
-          <NSelect v-model:value="formModel.parentId" :options="parentCategoryOptions" />
+      <NForm ref="formRef" :model="formModel" :rules="rules" label-placement="left" :label-width="92" size="small">
+        <NFormItem v-if="!editingBuiltin" label="所属一级分类" path="parentId">
+          <NSelect
+            v-model:value="formModel.parentId"
+            :options="level1ParentOptions"
+            placeholder="请选择归属的一级数据组织分类"
+          />
         </NFormItem>
         <NFormItem label="分类名称" path="categoryName">
-          <NInput v-model:value="formModel.categoryName" placeholder="如 公安内部" />
+          <NInput v-model:value="formModel.categoryName" placeholder="如 刑侦业务系统 / 人口主题 / 反诈专题" />
         </NFormItem>
         <NFormItem label="分类编码" path="categoryCode">
-          <NInput v-model:value="formModel.categoryCode" placeholder="如 GA_INTERNAL" />
+          <NInput
+            v-model:value="formModel.categoryCode"
+            :disabled="editingBuiltin"
+            placeholder="如 SOURCE_XZ / TOPIC_POP"
+          />
         </NFormItem>
-        <NFormItem label="排序" path="orderNum">
+        <NFormItem label="显示排序" path="orderNum">
           <NInputNumber v-model:value="formModel.orderNum" :min="0" class="w-full" />
         </NFormItem>
-        <NFormItem label="备注" path="remark">
-          <NInput v-model:value="formModel.remark" type="textarea" :rows="2" placeholder="可选说明" />
+        <NFormItem label="业务定位" path="remark">
+          <NInput
+            v-model:value="formModel.remark"
+            type="textarea"
+            :rows="2"
+            placeholder="可选，说明该分类承载的数据范围"
+          />
         </NFormItem>
       </NForm>
       <template #footer>

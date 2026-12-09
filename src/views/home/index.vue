@@ -71,7 +71,7 @@ onMounted(() => {
               </NTag>
             </div>
             <div class="mt-2px text-13px text-slate-500 dark:text-slate-400">
-              欢迎回来，{{ displayName }} · 全景呈现数据接入、处理、四库组织到开放服务的全链路真实运行态势
+              欢迎回来，{{ displayName }} · 全景呈现数据接入、处理、数据组织分类到开放服务的全链路真实运行态势
             </div>
           </div>
         </div>

@@ -42,6 +42,14 @@ export function fetchTestDatasourceConnection(data: Api.Metadata.DatasourceTestP
   });
 }
 
+/** 立即对全部启用数据源并发执行一次轻量探活 */
+export function fetchProbeAllDatasources() {
+  return request<Api.Metadata.DatasourceProbeAllResult>({
+    url: '/metadata/datasource/probe-all',
+    method: 'post'
+  });
+}
+
 /** 新增数据源 */
 export function fetchCreateDatasource(data: Api.Metadata.DatasourceOperateParams) {
   return request<CommonType.IdType>({

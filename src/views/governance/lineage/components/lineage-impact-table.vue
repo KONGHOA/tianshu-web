@@ -3,6 +3,7 @@ import { computed, h, ref, watch } from 'vue';
 import { type DataTableColumns, NButton, NTag } from 'naive-ui';
 import { fetchAnalyzeLineageImpact, fetchExportLineageImpactCsv } from '@/service/api/governance';
 import DictTag from '@/components/custom/dict-tag.vue';
+import OrgCategoryBadge from '@/components/custom/org-category-badge.vue';
 
 defineOptions({ name: 'LineageImpactTable' });
 
@@ -184,12 +185,12 @@ const tableColumns = computed<DataTableColumns<Api.Governance.LineageImpactItem>
       render: row => h('span', { class: 'text-12px' }, row.dsName || '-')
     },
     {
-      title: '公安库层',
+      title: '数据组织分类',
       key: 'orgLayerLabel',
-      width: 110,
+      width: 132,
       render: row =>
-        row.orgLayerLabel
-          ? h(NTag, { size: 'tiny', bordered: false, type: 'info' }, { default: () => row.orgLayerLabel })
+        row.orgLayerCode || row.orgLayerLabel
+          ? h(OrgCategoryBadge, { size: 'xs', code: row.orgLayerCode, name: row.orgLayerLabel })
           : h('span', { class: 'text-slate-400' }, '-')
     },
     {

@@ -196,6 +196,7 @@ const routeMap: RouteMap = {
   "metadata_application": "/metadata/application",
   "metadata_datasource": "/metadata/datasource",
   "metadata_explorer": "/metadata/explorer",
+  "metadata_search": "/metadata/search",
   "monitor": "/monitor",
   "monitor_cache": "/monitor/cache",
   "monitor_logininfor": "/monitor/logininfor",

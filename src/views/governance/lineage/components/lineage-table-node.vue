@@ -112,7 +112,7 @@ const actionMenuOptions = computed<DropdownOption[]>(() => {
     node.value.entityId &&
     node.value.dsId
   ) {
-    opts.push({ label: '前往元数据工作台查看', key: 'detail' });
+    opts.push({ label: '前往元数据浏览查看', key: 'detail' });
   }
   return opts;
 });

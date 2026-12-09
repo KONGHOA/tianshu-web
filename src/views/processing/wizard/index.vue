@@ -92,11 +92,14 @@ async function loadExistingTask(taskId: CommonType.IdType) {
         ddlCfg.value = { ...ddlCfg.value, ...res.data.latestDdl };
       } else {
         ddlCfg.value.targetDsId = task.value.targetDsId ?? null;
+        const rawTargetDb = (task.value.targetDbName || '').trim();
         ddlCfg.value.targetDbName =
-          task.value.targetDbName && task.value.targetDbName !== 'default' ? task.value.targetDbName : '';
+          rawTargetDb && rawTargetDb.toLowerCase() !== 'default' && rawTargetDb.toLowerCase() !== 'internal'
+            ? rawTargetDb
+            : '';
         ddlCfg.value.targetTableName = task.value.targetTableName || '';
       }
-      if (ddlCfg.value.targetDbName === 'default') {
+      if (['default', 'internal'].includes((ddlCfg.value.targetDbName || '').trim().toLowerCase())) {
         ddlCfg.value.targetDbName = '';
       }
       currentStep.value = Math.max(1, Math.min(5, Number(task.value.currentStep || 1)));
@@ -133,11 +136,12 @@ async function handleSourceSelected(src: Api.Processing.SelectableSourceTable) {
       sortOrder: idx + 1
     }));
   }
-  // 仅当源表本身为 Doris 且库名有效时才默认复用，绝不将 MySQL/PG 源及 'default' 占位库继承给目标 Doris
+  // 仅当源表本身为 Doris 且库名有效时才默认复用，绝不将 MySQL/PG 源及 'default'/'internal' 占位库继承给目标 Doris
   if ((src.dsType || '').toLowerCase() === 'doris') {
     if (!ddlCfg.value.targetDsId) ddlCfg.value.targetDsId = src.dsId;
-    if (!ddlCfg.value.targetDbName && src.dbName && src.dbName !== 'default') {
-      ddlCfg.value.targetDbName = src.dbName;
+    const candidateDb = (src.dbName || '').trim();
+    if (!ddlCfg.value.targetDbName && candidateDb && !['default', 'internal'].includes(candidateDb.toLowerCase())) {
+      ddlCfg.value.targetDbName = candidateDb;
     }
   }
   if (!ddlCfg.value.targetTableName)

@@ -1,5 +1,5 @@
 /**
- * 元数据工作台通用格式化工具与常量
+ * 元数据浏览通用格式化工具与常量
  */
 
 export function formatBytes(bytes?: number | null): string {

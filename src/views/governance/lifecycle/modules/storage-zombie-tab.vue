@@ -8,6 +8,7 @@ import {
   fetchGetLifecycleFindingPage,
   fetchRunLifecycleInspect
 } from '@/service/api/governance';
+import OrgCategoryBadge from '@/components/custom/org-category-badge.vue';
 
 defineOptions({ name: 'StorageZombieTab' });
 
@@ -147,13 +148,12 @@ const columns: DataTableColumns<Api.GovernanceLifecycle.Finding> = [
     key: 'tableName',
     minWidth: 190,
     render: row =>
-      h('div', {}, [
+      h('div', { class: 'flex flex-col gap-3px' }, [
         h('div', { class: 'text-13px font-600 text-slate-800 dark:text-slate-100' }, row.tableName),
-        h(
-          'div',
-          { class: 'text-11px text-slate-400' },
-          `${row.dsName || `数据源#${row.dsId}`}${row.orgLayerCode ? ` · ${row.orgLayerCode}` : ''}`
-        )
+        h('div', { class: 'flex flex-wrap items-center gap-6px text-11px text-slate-400' }, [
+          h('span', {}, row.dsName || `数据源#${row.dsId}`),
+          row.orgLayerCode ? h(OrgCategoryBadge, { size: 'xs', code: row.orgLayerCode }) : null
+        ])
       ])
   },
   {

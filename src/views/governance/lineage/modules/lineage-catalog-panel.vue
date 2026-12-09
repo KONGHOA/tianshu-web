@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref } from 'vue';
-import { type DataTableColumns, NButton, NSelect, NTag, type SelectOption } from 'naive-ui';
-import { fetchTreeDatasources } from '@/service/api/metadata';
-import { fetchPageLineageCatalog, fetchUpdateTableOrgLayer } from '@/service/api/governance';
+import { type DataTableColumns, NButton, NTag, type SelectOption } from 'naive-ui';
+import { fetchTreeDatasources, fetchUpdateTableOrgCategory } from '@/service/api/metadata';
+import { fetchPageLineageCatalog } from '@/service/api/governance';
 import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
+import { useOrgCategoryTree } from '@/hooks/business/org-category';
 import DictTag from '@/components/custom/dict-tag.vue';
+import OrgCategoryBadge from '@/components/custom/org-category-badge.vue';
+import OrgCategorySelect from '@/components/custom/org-category-select.vue';
 
 defineOptions({ name: 'LineageCatalogPanel' });
 
@@ -16,8 +19,8 @@ const emit = defineEmits<{
 }>();
 
 const { hasAuth } = useAuth();
-const { options: orgLayerDictOptions } = useDict('gov_org_layer');
 const { options: sourceDictOptions } = useDict('gov_lineage_source');
+const { refresh: refreshGlobalOrgTree } = useOrgCategoryTree(true);
 
 const canEdit = computed(() => hasAuth('governance:lineage:edit'));
 
@@ -40,21 +43,6 @@ const coverageOptions: SelectOption[] = [
   { label: '已覆盖血缘', value: 'COVERED' },
   { label: '无血缘孤表', value: 'ORPHAN' }
 ];
-
-const orgLayerOptions = computed<SelectOption[]>(() =>
-  orgLayerDictOptions.value.length > 0
-    ? orgLayerDictOptions.value
-    : [
-        { label: '00 来源业务系统', value: 'SOURCE' },
-        { label: '00 贴源 ODS', value: 'ODS' },
-        { label: '01 原始库', value: 'ORIGINAL_240' },
-        { label: '02 资源库', value: 'RESOURCE_241' },
-        { label: '03 主题库', value: 'TOPIC_242' },
-        { label: '04 知识库', value: 'KNOWLEDGE_04' },
-        { label: '05 业务/专题库', value: 'BUSINESS_05' },
-        { label: '06 索引库', value: 'INDEX_243' }
-      ]
-);
 
 async function loadDatasources() {
   const { data, error } = await fetchTreeDatasources();
@@ -110,15 +98,19 @@ function applyExternalFilter(filter: { orgLayerCode?: string; dsId?: string; key
   loadCatalog();
 }
 
-async function handleQuickLayerUpdate(row: Api.Governance.LineageCatalogRow, val: string | null) {
-  const nextCode = val || '';
-  const { error } = await fetchUpdateTableOrgLayer(row.tableId, nextCode);
+async function handleQuickLayerUpdate(row: Api.Governance.LineageCatalogRow, val: CommonType.IdType | null) {
+  const nextCode = val ? String(val) : '';
+  const { data, error } = await fetchUpdateTableOrgCategory(row.tableId, {
+    categoryCode: nextCode || undefined,
+    resetToInherit: !nextCode
+  });
   if (!error) {
     window.$message?.success(
       nextCode
-        ? `已设置「${row.tableName}」表级库层覆写`
-        : `已清除「${row.tableName}」表级覆写，恢复继承 Schema / 自动推断`
+        ? `已将「${row.tableName}」数据组织分类设为「${data?.categoryName || nextCode}」`
+        : `已清除「${row.tableName}」表级覆写，恢复继承「${data?.categoryName || '上级分类'}」`
     );
+    await refreshGlobalOrgTree();
     loadCatalog();
     emit('updated');
   }
@@ -176,31 +168,41 @@ const columns = computed<DataTableColumns<Api.Governance.LineageCatalogRow>>(() 
       ])
   },
   {
-    title: '公安六库层级',
+    title: '数据组织分类',
     key: 'orgLayerCode',
-    width: 176,
+    width: 186,
     render: row => {
       const sourceText =
-        row.orgLayerSource === 'TABLE' ? '表级覆写' : row.orgLayerSource === 'SCHEMA' ? '继承 Schema' : '自动推断';
+        row.orgLayerSource === 'TABLE'
+          ? '表级覆写'
+          : row.orgLayerSource === 'SCHEMA'
+            ? '继承所属库'
+            : row.orgLayerSource === 'DATASOURCE'
+              ? '继承数据源'
+              : '自动归类';
       const sourceClass =
         row.orgLayerSource === 'TABLE'
           ? 'text-primary'
-          : row.orgLayerSource === 'SCHEMA'
+          : row.orgLayerSource === 'SCHEMA' || row.orgLayerSource === 'DATASOURCE'
             ? 'text-sky-600 dark:text-sky-400'
             : 'text-slate-400';
       return h('div', { class: 'flex flex-col gap-2px' }, [
         canEdit.value
-          ? h(NSelect, {
-              size: 'tiny',
+          ? h(OrgCategorySelect, {
+              size: 'small',
+              valueField: 'code',
               clearable: row.orgLayerSource === 'TABLE',
               value: row.orgLayerCode || null,
-              options: orgLayerOptions.value,
-              placeholder: '待标注',
-              onUpdateValue: (val: string | null) => handleQuickLayerUpdate(row, val)
+              placeholder: '选择数据组织分类',
+              'onUpdate:value': (val: CommonType.IdType | null) => handleQuickLayerUpdate(row, val)
             })
-          : row.orgLayerLabel
-            ? h(NTag, { size: 'tiny', bordered: false, type: 'info' }, { default: () => row.orgLayerLabel })
-            : h('span', { class: 'text-slate-400 text-12px' }, '未标注'),
+          : h(OrgCategoryBadge, {
+              size: 'xs',
+              code: row.orgLayerCode,
+              name: row.orgLayerLabel,
+              source: row.orgLayerSource,
+              showSource: true
+            }),
         h('span', { class: `text-10px ${sourceClass}` }, sourceText)
       ]);
     }
@@ -267,7 +269,7 @@ const columns = computed<DataTableColumns<Api.Governance.LineageCatalogRow>>(() 
             quaternary: true,
             onClick: () => emit('openExplorer', row)
           },
-          { default: () => '元数据工作台' }
+          { default: () => '元数据浏览' }
         )
       ])
   }
@@ -294,13 +296,13 @@ defineExpose({ reload: loadCatalog, applyExternalFilter });
         class="shrink-0 !w-170px"
         @update:value="handleSearch"
       />
-      <NSelect
+      <OrgCategorySelect
         v-model:value="query.orgLayerCode"
+        value-field="code"
         size="small"
         clearable
-        :options="orgLayerOptions"
-        placeholder="按公安库层筛选"
-        class="shrink-0 !w-135px"
+        placeholder="按数据组织分类筛选"
+        class="shrink-0 !w-160px"
         @update:value="handleSearch"
       />
       <NSelect

@@ -4,14 +4,17 @@ import {
   fetchCreateDatasource,
   fetchGetApplicationOptions,
   fetchGetDatasourceDetail,
+  fetchPreviewDatasourceOrgCategoryChange,
   fetchTestDatasourceConnection,
   fetchUpdateDatasource
 } from '@/service/api/metadata';
 import { useDict } from '@/hooks/business/dict';
+import { useOrgCategoryTree } from '@/hooks/business/org-category';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
 import DatasourceTypeIcon from '../../components/datasource-type-icon.vue';
 import DynamicConnForm from '../../components/dynamic-conn-form.vue';
 import StepTestPanel from '../../components/step-test-panel.vue';
+import SourceTypeSelect from '@/components/custom/source-type-select.vue';
 
 defineOptions({
   name: 'DatasourceWizardDrawer'
@@ -36,10 +39,7 @@ const emit = defineEmits<Emits>();
 
 const visible = defineModel<boolean>('visible', { default: false });
 
-const { options: sourceTypeOptions } = useDict('meta_ga_source_type');
 const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode');
-const { options: updateCycleOptions } = useDict('meta_ga_update_cycle');
-const { options: provideModeOptions } = useDict('meta_ga_provide_mode');
 
 const currentStep = ref(1);
 const loadingDetail = ref(false);
@@ -48,6 +48,13 @@ const submitting = ref(false);
 const testResult = ref<Api.Metadata.TestConnectionResult | null>(null);
 const appOptions = ref<Api.Metadata.Application[]>([]);
 const originalConnSnapshot = ref<Record<string, any>>({});
+const originalOrgSnapshot = ref<{ categoryId: CommonType.IdType | null; orgScopeMode: Api.Metadata.OrgScopeMode }>({
+  categoryId: null,
+  orgScopeMode: 'SINGLE'
+});
+const cascadePreview = ref<Api.Metadata.OrgCategoryDryRun | null>(null);
+const previewLoading = ref(false);
+const { refresh: refreshGlobalOrgTree } = useOrgCategoryTree(false);
 
 const typeKeyword = ref('');
 const activeTypeCategory = ref<string | null>(null);
@@ -55,6 +62,7 @@ const showFilterRules = ref(false);
 
 const dynamicConnFormRef = ref<InstanceType<typeof DynamicConnForm> | null>(null);
 const { formRef: basicFormRef, validate: validateBasic, restoreValidation: restoreBasic } = useNaiveForm();
+const { formRef: govFormRef, validate: validateGov, restoreValidation: restoreGov } = useNaiveForm();
 const { createRequiredRule } = useFormRules();
 
 const formModel = ref<Api.Metadata.DatasourceOperateParams>(createDefaultModel());
@@ -71,7 +79,8 @@ function createDefaultModel(): Api.Metadata.DatasourceOperateParams {
     dsName: '',
     sourceCategory: 'DATABASE',
     dsType: 'postgresql',
-    categoryId: null,
+    categoryId: 100001,
+    orgScopeMode: 'SINGLE',
     connConfig: {},
     filterConfig: {},
     connectStatus: '0',
@@ -87,7 +96,7 @@ function createDefaultModel(): Api.Metadata.DatasourceOperateParams {
     collectRegionCode: '',
     defaultSensitivityLevel: '',
     updateCycleCode: null,
-    provideMode: 'PULL',
+    provideMode: null,
     contactName: '',
     contactPhone: '',
     remark: ''
@@ -98,11 +107,45 @@ const basicRules = {
   dsName: createRequiredRule('数据源名称不能为空')
 };
 
+const isSingleScope = computed(() => (formModel.value.orgScopeMode || 'SINGLE') !== 'MULTI');
+
+const govRules = computed<Record<string, App.Global.FormRule[]>>(() => {
+  const required = isSingleScope.value;
+  return {
+    sourceTypeCode: required
+      ? [{ required: true, message: '请选择数据资源来源类型（一级与二级）', trigger: ['change', 'blur'] }]
+      : [],
+    acquireModeCode: required ? [{ required: true, message: '请选择数据获取方式', trigger: ['change', 'blur'] }] : [],
+    collectRegionCode: [
+      ...(required ? [{ required: true, message: '请输入默认采集地行政区划代码', trigger: ['input', 'blur'] }] : []),
+      {
+        validator: (_rule, value: string) => {
+          const text = String(value || '').trim();
+          if (!text) return true;
+          return /^\d{6}$/.test(text) ? true : new Error('请输入 6 位数字行政区划代码（如 430100）');
+        },
+        trigger: ['input', 'blur']
+      }
+    ],
+    defaultSensitivityLevel: [
+      ...(required ? [{ required: true, message: '请输入默认记录敏感级别（01~99）', trigger: ['input', 'blur'] }] : []),
+      {
+        validator: (_rule, value: string) => {
+          const text = String(value || '').trim();
+          if (!text) return true;
+          return /^(0[1-9]|[1-9]\d)$/.test(text) ? true : new Error('请输入 01~99 两位敏感级别（如 05、50）');
+        },
+        trigger: ['input', 'blur']
+      }
+    ]
+  };
+});
+
 const wizardSteps = [
   { step: 1, title: '选择引擎' },
   { step: 2, title: '连接与测试' },
   { step: 3, title: '基础与过滤' },
-  { step: 4, title: '治理与合规' }
+  { step: 4, title: '来源与权属' }
 ];
 
 const minStep = computed(() => (props.operateType === 'edit' ? 2 : 1));
@@ -162,20 +205,6 @@ const groupedTypes = computed(() => {
 
 const activeTypeMeta = computed(() => props.typeMetas.find(t => t.dsType === formModel.value.dsType) || null);
 
-const categorySelectOptions = computed(() => {
-  const result: Array<{ label: string; value: CommonType.IdType }> = [];
-  const walk = (nodes: Api.Metadata.DatasourceCategory[], prefix = '') => {
-    for (const n of nodes) {
-      result.push({ label: prefix ? `${prefix} / ${n.categoryName}` : n.categoryName, value: n.categoryId });
-      if (n.children?.length) {
-        walk(n.children, prefix ? `${prefix} / ${n.categoryName}` : n.categoryName);
-      }
-    }
-  };
-  walk(props.categories);
-  return result;
-});
-
 const appSelectOptions = computed(() =>
   appOptions.value.map(a => ({
     label: `${a.appName} (${a.appCode})`,
@@ -206,32 +235,6 @@ const activeFilterRuleCount = computed(() => {
   if (filterText.value.tableIncludes.trim()) count += 1;
   if (filterText.value.tableExcludes.trim()) count += 1;
   return count;
-});
-
-/** 实时计算 10 项政法治理属性合规完整度（与后端算法完全对齐） */
-const liveGaFilledCount = computed(() => {
-  const m = formModel.value;
-  let filled = 0;
-  if (m.appId) filled++;
-  if (m.ownerOrgCode?.trim()) filled++;
-  if (m.manageOrgCode?.trim()) filled++;
-  if (m.sourceTypeCode) filled++;
-  if (m.acquireModeCode) filled++;
-  if (m.collectRegionCode?.trim()) filled++;
-  if (m.defaultSensitivityLevel?.trim()) filled++;
-  if (m.updateCycleCode) filled++;
-  if (m.provideMode) filled++;
-  if (m.contactName?.trim() && m.contactPhone?.trim()) filled++;
-  return filled;
-});
-
-const liveGaScore = computed(() => liveGaFilledCount.value * 10);
-
-const liveGaTone = computed(() => {
-  if (liveGaScore.value >= 80) return { bar: 'bg-[var(--ds-ok-bar)]', text: 'text-[var(--ds-ok)]' };
-  if (liveGaScore.value >= 40) return { bar: 'bg-[var(--ds-accent)]', text: 'text-[var(--ds-accent)]' };
-  if (liveGaScore.value > 0) return { bar: 'bg-[var(--ds-warn-bar)]', text: 'text-[var(--ds-warn)]' };
-  return { bar: 'bg-[var(--ds-border)]', text: 'text-[var(--ds-ink-tertiary)]' };
 });
 
 function initDefaultsForType(meta: Api.Metadata.DatasourceTypeMeta) {
@@ -347,10 +350,13 @@ function parseLines(raw: string): string[] {
 
 async function handleSubmit() {
   await validateBasic();
+  await validateGov();
   submitting.value = true;
   try {
     const payload: Api.Metadata.DatasourceOperateParams = {
       ...formModel.value,
+      orgScopeMode: formModel.value.orgScopeMode || 'SINGLE',
+      categoryId: formModel.value.orgScopeMode === 'MULTI' ? null : formModel.value.categoryId,
       filterConfig: {
         schemaIncludes: parseLines(filterText.value.schemaIncludes),
         schemaExcludes: parseLines(filterText.value.schemaExcludes),
@@ -362,6 +368,7 @@ async function handleSubmit() {
       props.operateType === 'add' ? await fetchCreateDatasource(payload) : await fetchUpdateDatasource(payload);
     if (!error) {
       window.$message?.success(props.operateType === 'add' ? '新增数据源成功' : '修改数据源成功');
+      await refreshGlobalOrgTree();
       visible.value = false;
       emit('submitted');
     }
@@ -382,6 +389,7 @@ async function loadInitialData() {
   activeTypeCategory.value = null;
   showFilterRules.value = false;
   restoreBasic();
+  restoreGov();
 
   if (props.operateType === 'edit' && props.dsId) {
     currentStep.value = 2;
@@ -394,7 +402,8 @@ async function loadInitialData() {
           dsName: data.dsName,
           sourceCategory: data.sourceCategory,
           dsType: data.dsType,
-          categoryId: data.categoryId ?? null,
+          categoryId: data.categoryId !== null && data.categoryId !== undefined ? String(data.categoryId) : null,
+          orgScopeMode: data.orgScopeMode || 'SINGLE',
           connConfig: { ...data.connConfig },
           filterConfig: data.filterConfig || {},
           connectStatus: data.connectStatus,
@@ -410,12 +419,17 @@ async function loadInitialData() {
           collectRegionCode: data.collectRegionCode || '',
           defaultSensitivityLevel: data.defaultSensitivityLevel || '',
           updateCycleCode: data.updateCycleCode || null,
-          provideMode: data.provideMode || 'PULL',
+          provideMode: data.provideMode || null,
           contactName: data.contactName || '',
           contactPhone: data.contactPhone || '',
           remark: data.remark || ''
         };
         originalConnSnapshot.value = { ...data.connConfig };
+        originalOrgSnapshot.value = {
+          categoryId: data.categoryId !== null && data.categoryId !== undefined ? String(data.categoryId) : null,
+          orgScopeMode: data.orgScopeMode || 'SINGLE'
+        };
+        cascadePreview.value = null;
         testResult.value = data.lastTestResult || null;
         const fc = data.filterConfig || {};
         filterText.value = {
@@ -449,10 +463,55 @@ async function loadInitialData() {
       }
     }
     if (props.initialCategoryId !== undefined && props.initialCategoryId !== null) {
-      formModel.value.categoryId = props.initialCategoryId;
+      formModel.value.categoryId = String(props.initialCategoryId);
+    } else if (props.categories[0]) {
+      formModel.value.categoryId = String(props.categories[0].categoryId);
     }
+    cascadePreview.value = null;
   }
 }
+
+async function refreshCascadePreview() {
+  if (props.operateType !== 'edit' || !formModel.value.dsId) {
+    cascadePreview.value = null;
+    return;
+  }
+  const curMode = (formModel.value.orgScopeMode || 'SINGLE') as Api.Metadata.OrgScopeMode;
+  const curCat = curMode === 'MULTI' ? null : (formModel.value.categoryId ?? null);
+  const changed =
+    curMode !== originalOrgSnapshot.value.orgScopeMode ||
+    String(curCat ?? '') !== String(originalOrgSnapshot.value.categoryId ?? '');
+  if (!changed) {
+    cascadePreview.value = null;
+    return;
+  }
+  previewLoading.value = true;
+  try {
+    const { data, error } = await fetchPreviewDatasourceOrgCategoryChange(formModel.value.dsId, {
+      categoryId: curCat,
+      orgScopeMode: curMode
+    });
+    if (!error && data) {
+      cascadePreview.value = data;
+    }
+  } finally {
+    previewLoading.value = false;
+  }
+}
+
+watch(
+  () => [formModel.value.categoryId, formModel.value.orgScopeMode],
+  () => {
+    refreshCascadePreview();
+  }
+);
+
+watch(
+  () => formModel.value.orgScopeMode,
+  () => {
+    restoreGov();
+  }
+);
 
 watch(visible, val => {
   if (val) {
@@ -703,13 +762,26 @@ watch(visible, val => {
                   <NFormItemGi label="数据源名称" path="dsName">
                     <NInput v-model:value="formModel.dsName" placeholder="如 省厅治安旅馆业业务库" clearable />
                   </NFormItemGi>
-                  <NFormItemGi label="所属分类" path="categoryId">
-                    <NSelect
+                  <NFormItemGi label="组织归属模式" path="orgScopeMode">
+                    <NRadioGroup v-model:value="formModel.orgScopeMode" size="small">
+                      <NRadio value="SINGLE">专库专源（统一归类）</NRadio>
+                      <NRadio value="MULTI">综合数仓（多库共用）</NRadio>
+                    </NRadioGroup>
+                  </NFormItemGi>
+                  <NFormItemGi v-if="formModel.orgScopeMode !== 'MULTI'" label="数据组织分类" path="categoryId">
+                    <OrgCategorySelect
                       v-model:value="formModel.categoryId"
-                      :options="categorySelectOptions"
-                      placeholder="选择归属分类（可选）"
-                      clearable
+                      value-field="id"
+                      :clearable="false"
+                      placeholder="选择数据组织分类"
                     />
+                  </NFormItemGi>
+                  <NFormItemGi v-else label="数据组织分类">
+                    <div
+                      class="w-full rd-6px border border-sky-200/80 bg-sky-50/70 px-10px py-5px text-12px text-sky-800 dark:border-sky-500/30 dark:bg-sky-950/30 dark:text-sky-200"
+                    >
+                      综合数仓不绑定单一分类，下属各库(Schema)与表按命名规则或人工标注各自归类
+                    </div>
                   </NFormItemGi>
                   <NFormItemGi label="启用状态" path="status">
                     <NRadioGroup v-model:value="formModel.status">
@@ -717,10 +789,27 @@ watch(visible, val => {
                       <NRadio value="1">停用</NRadio>
                     </NRadioGroup>
                   </NFormItemGi>
-                  <NFormItemGi label="备注" path="remark">
+                  <NFormItemGi label="备注" path="remark" :span="2">
                     <NInput v-model:value="formModel.remark" placeholder="业务用途、负责人或接入说明" clearable />
                   </NFormItemGi>
                 </NGrid>
+                <NAlert
+                  v-if="cascadePreview"
+                  type="info"
+                  :bordered="false"
+                  class="mt-6px text-12px"
+                  title="数据组织分类级联影响预演（严格保护人工覆写）"
+                >
+                  保存后将自动同步更新
+                  <strong>{{ cascadePreview.affectedInheritedSchemas }}</strong>
+                  个继承库与
+                  <strong>{{ cascadePreview.affectedInheritedTables }}</strong>
+                  张继承表；已人工标注的
+                  <strong>{{ cascadePreview.preservedManualSchemas }}</strong>
+                  个库与
+                  <strong>{{ cascadePreview.preservedManualTables }}</strong>
+                  张表保持原归类不变。
+                </NAlert>
               </section>
 
               <!-- 分组卡片 2：可折叠元数据同步过滤规则（渐进披露） -->
@@ -801,42 +890,27 @@ watch(visible, val => {
             </NForm>
           </div>
 
-          <!-- Step 4: 政法治理与合规属性（10 格精密标尺 + 三组分组卡片） -->
+          <!-- Step 4: 来源与权属属性 -->
           <div v-show="currentStep === 4" class="flex flex-col gap-12px">
-            <!-- 合规完整度实时仪 -->
-            <div
-              class="flex flex-wrap items-center justify-between gap-14px rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-14px py-12px"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="text-13.5px text-[var(--ds-ink-primary)] font-600">
-                  政法治理与合规属性（选填，可随时补录）
-                </div>
-                <div class="mt-3px text-12px text-[var(--ds-ink-tertiary)]">
-                  关联来源应用系统后自动回填事权与管理单位；待正式目录编目或数据接入前再做强校验。
-                </div>
-              </div>
-
-              <div class="shrink-0 flex flex-col items-end gap-6px">
-                <div class="flex items-baseline gap-8px font-mono tabular-nums">
-                  <span class="text-12px text-[var(--ds-ink-tertiary)]">已完善 {{ liveGaFilledCount }}/10 项</span>
-                  <span class="text-15px font-700" :class="liveGaTone.text">{{ liveGaScore }}%</span>
-                </div>
-                <div
-                  class="inline-flex items-center gap-3px"
-                  role="img"
-                  :aria-label="`政法治理属性完整度 ${liveGaScore}%，已完善 ${liveGaFilledCount} 项，共 10 项`"
-                >
-                  <span
-                    v-for="idx in 10"
-                    :key="idx"
-                    class="h-6px w-12px rd-2px transition-colors"
-                    :class="idx <= liveGaFilledCount ? liveGaTone.bar : 'bg-[var(--ds-border)]'"
-                  />
-                </div>
+            <div class="rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-14px py-11px">
+              <div class="text-13.5px text-[var(--ds-ink-primary)] font-600">来源与权属属性</div>
+              <div class="mt-3px text-12px text-[var(--ds-ink-tertiary)]">
+                {{
+                  isSingleScope
+                    ? '专库专源需完整填写数据来源与分级属性；关联来源应用系统后可自动回填事权与管理单位。'
+                    : '当前为综合数仓模式，数据来源与分级属性可留空，由下属库与表各自维护。'
+                }}
               </div>
             </div>
 
-            <NForm :model="formModel" label-placement="top" size="small" class="flex flex-col gap-12px">
+            <NForm
+              ref="govFormRef"
+              :model="formModel"
+              :rules="govRules"
+              label-placement="top"
+              size="small"
+              class="flex flex-col gap-12px"
+            >
               <!-- 分组 1：来源应用与权属单位 -->
               <section class="rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface)] p-14px">
                 <div class="mb-10px text-12.5px text-[var(--ds-ink-secondary)] font-600">来源应用与权属单位</div>
@@ -884,20 +958,22 @@ watch(visible, val => {
                 </NGrid>
               </section>
 
-              <!-- 分组 2：数据分类与安全定级 -->
+              <!-- 分组 2：数据来源与分级属性 -->
               <section class="rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface)] p-14px">
-                <div class="mb-10px text-12.5px text-[var(--ds-ink-secondary)] font-600">数据分类与安全定级</div>
+                <div class="mb-10px text-12.5px text-[var(--ds-ink-secondary)] font-600">数据来源与分级属性</div>
+                <div
+                  v-if="!isSingleScope"
+                  class="mb-10px rd-6px bg-[var(--ds-surface-subtle)] px-10px py-6px text-11.5px text-[var(--ds-ink-tertiary)]"
+                >
+                  当前数据源为「综合数仓」模式，库内各表来源与密级各不相同，以下属性可留空，由下属表各自维护。
+                </div>
                 <NGrid :cols="2" :x-gap="14">
-                  <NFormItemGi label="数据来源分类">
-                    <NSelect
-                      v-model:value="formModel.sourceTypeCode"
-                      :options="sourceTypeOptions"
-                      filterable
-                      clearable
-                      placeholder="选择来源分类"
-                    />
+                  <NFormItemGi label="数据资源来源类型" path="sourceTypeCode" :span="2">
+                    <SourceTypeSelect v-model:value="formModel.sourceTypeCode" />
                   </NFormItemGi>
-                  <NFormItemGi label="数据获取方式">
+                </NGrid>
+                <NGrid :cols="3" :x-gap="14">
+                  <NFormItemGi label="数据获取方式" path="acquireModeCode">
                     <NSelect
                       v-model:value="formModel.acquireModeCode"
                       :options="acquireModeOptions"
@@ -905,18 +981,18 @@ watch(visible, val => {
                       placeholder="侦控 / 管控 / 管理 / 公开"
                     />
                   </NFormItemGi>
-                  <NFormItemGi label="采集地行政区划代码（6 位）">
+                  <NFormItemGi label="默认采集地行政区划（6 位）" path="collectRegionCode">
                     <NInput
                       v-model:value="formModel.collectRegionCode"
-                      placeholder="如 430100（长沙市）"
+                      placeholder="如 430100，入库自动注入"
                       clearable
                       class="font-mono"
                     />
                   </NFormItemGi>
-                  <NFormItemGi label="默认记录敏感级别（01~99）">
+                  <NFormItemGi label="默认记录敏感级别（01~99）" path="defaultSensitivityLevel">
                     <NInput
                       v-model:value="formModel.defaultSensitivityLevel"
-                      placeholder="数值越小越敏感，如 01 / 30 / 50"
+                      placeholder="越小越敏感，如 01 / 50"
                       clearable
                       class="font-mono"
                     />
@@ -924,26 +1000,10 @@ watch(visible, val => {
                 </NGrid>
               </section>
 
-              <!-- 分组 3：更新周期与联系人 -->
+              <!-- 分组 3：数据提供方联系人 -->
               <section class="rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface)] p-14px">
-                <div class="mb-10px text-12.5px text-[var(--ds-ink-secondary)] font-600">更新周期与联系人</div>
+                <div class="mb-10px text-12.5px text-[var(--ds-ink-secondary)] font-600">数据提供方联系人</div>
                 <NGrid :cols="2" :x-gap="14">
-                  <NFormItemGi label="更新周期">
-                    <NSelect
-                      v-model:value="formModel.updateCycleCode"
-                      :options="updateCycleOptions"
-                      clearable
-                      placeholder="选择更新周期"
-                    />
-                  </NFormItemGi>
-                  <NFormItemGi label="数据提供方式">
-                    <NSelect
-                      v-model:value="formModel.provideMode"
-                      :options="provideModeOptions"
-                      clearable
-                      placeholder="主动拉取 / 被动接收"
-                    />
-                  </NFormItemGi>
                   <NFormItemGi label="数据提供方联系人">
                     <NInput v-model:value="formModel.contactName" placeholder="联系人姓名" clearable />
                   </NFormItemGi>
@@ -978,12 +1038,7 @@ watch(visible, val => {
 
           <NSpace :size="8">
             <NButton size="small" quaternary @click="visible = false">取消</NButton>
-            <NButton v-if="currentStep === 3" size="small" secondary :loading="submitting" @click="handleSubmit">
-              直接保存
-            </NButton>
-            <NButton v-if="currentStep < 4" size="small" type="primary" @click="handleNextStep">
-              {{ currentStep === 3 ? '完善治理属性' : '下一步' }}
-            </NButton>
+            <NButton v-if="currentStep < 4" size="small" type="primary" @click="handleNextStep">下一步</NButton>
             <NButton v-if="currentStep === 4" size="small" type="primary" :loading="submitting" @click="handleSubmit">
               保存数据源
             </NButton>

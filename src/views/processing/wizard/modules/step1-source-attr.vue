@@ -22,8 +22,7 @@ const loadingTables = ref(false);
 const sourceTables = ref<Api.Processing.SelectableSourceTable[]>([]);
 const catalogModalShow = ref(false);
 
-// 公安表级标准字典与目录
-const { options: orgLayerOptions } = useDict('meta_org_layer');
+// 表级标准字典与目录
 const { options: acquireModeOptions } = useDict('meta_acquire_mode');
 const { options: shareTypeOptions } = useDict('meta_share_type');
 const { options: retentionOptions } = useDict('proc_retention_period');
@@ -51,12 +50,6 @@ const tagOptions = computed(() =>
     }))
 );
 
-const defaultOrgLayers = [
-  { label: '原始贴源层 (ODS)', value: 'ODS' },
-  { label: '标准明细层 (DWD)', value: 'DWD' },
-  { label: '主题汇总层 (DWS)', value: 'DWS' },
-  { label: '专题应用层 (ADS)', value: 'ADS' }
-];
 const defaultAcquireModes = [
   { label: '侦控', value: 'ZHENKONG' },
   { label: '管控', value: 'GUANKONG' },
@@ -84,7 +77,6 @@ const defaultUpdateCycles = [
   { label: '每月更新', value: 'MONTHLY' }
 ];
 
-const effOrgLayers = computed(() => (orgLayerOptions.value.length ? orgLayerOptions.value : defaultOrgLayers));
 const effAcquireModes = computed(() =>
   acquireModeOptions.value.length ? acquireModeOptions.value : defaultAcquireModes
 );
@@ -250,7 +242,7 @@ function handleSelectRow(row: Api.Processing.SelectableSourceTable) {
   }
   task.value.stdDisplayName = row.displayName || row.tableName;
   task.value.stdBusinessMeaning = row.businessMeaning || task.value.stdBusinessMeaning || '';
-  task.value.stdOrgLayerCode = 'DWD';
+  task.value.stdOrgLayerCode = 'RESOURCE';
   if (row.acquireModeCode) task.value.stdAcquireModeCode = row.acquireModeCode;
   if (row.categoryId) task.value.stdCategoryId = row.categoryId;
   if (row.securityLevelId) task.value.stdSecurityLevelId = row.securityLevelId;
@@ -416,14 +408,19 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- 分组 2：分层与分类 -->
+        <!-- 分组 2：数据组织分类与业务目录 -->
         <div class="p-4">
           <div class="mb-3 text-xs text-slate-500 font-semibold tracking-wide dark:text-neutral-400">
-            数仓分层与分类
+            数据组织分类与业务目录
           </div>
           <div class="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-            <NFormItem label="目标组织分层" required>
-              <NSelect v-model:value="task.stdOrgLayerCode" :options="effOrgLayers" placeholder="选择分层" />
+            <NFormItem label="目标数据组织分类" required>
+              <OrgCategorySelect
+                v-model:value="task.stdOrgLayerCode"
+                value-field="code"
+                :clearable="false"
+                placeholder="选择数据组织分类"
+              />
             </NFormItem>
             <NFormItem label="业务资源分类目录" required>
               <NTreeSelect

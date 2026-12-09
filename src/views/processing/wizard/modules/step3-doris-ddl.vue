@@ -208,7 +208,7 @@ async function loadDorisDatabases(dsId: CommonType.IdType | null | undefined) {
     if (!res.error && res.data) {
       dorisDatabases.value = res.data;
       const cur = (ddlCfg.value.targetDbName || '').trim();
-      if (!cur || cur.toLowerCase() === 'default') {
+      if (!cur || cur.toLowerCase() === 'default' || cur.toLowerCase() === 'internal') {
         const preferred =
           res.data.find(d => d.toLowerCase().includes('dwd')) ||
           res.data.find(d => d.toLowerCase().includes('dwb')) ||
@@ -231,7 +231,7 @@ async function loadDatasources() {
     datasources.value = res.data.rows;
     if ((!ddlCfg.value.targetDsId || !isTargetDsValidDoris.value) && dorisDatasourceOptions.value.length) {
       ddlCfg.value.targetDsId = dorisDatasourceOptions.value[0].value;
-      if ((ddlCfg.value.targetDbName || '').toLowerCase() === 'default') {
+      if (['default', 'internal'].includes((ddlCfg.value.targetDbName || '').trim().toLowerCase())) {
         ddlCfg.value.targetDbName = '';
       }
     }

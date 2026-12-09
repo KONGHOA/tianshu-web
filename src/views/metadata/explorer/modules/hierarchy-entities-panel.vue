@@ -1,16 +1,21 @@
 <script setup lang="tsx">
-import { computed, ref, watch } from 'vue';
-import { NButton, NSelect, NTag, NTooltip } from 'naive-ui';
-import type { DataTableColumns, SelectOption } from 'naive-ui';
+import { computed, h, ref, watch } from 'vue';
+import { NButton, NCheckbox, NTag, NTooltip } from 'naive-ui';
+import type { DataTableColumns } from 'naive-ui';
 import IconCarbonDataBase from '~icons/carbon/data-base';
 import IconCarbonFolder from '~icons/carbon/folder';
 import IconCarbonTableSplit from '~icons/carbon/table-split';
 import IconCarbonView from '~icons/carbon/view';
-import { fetchCatalogDatabases, fetchCatalogSchemas, fetchCatalogTables } from '@/service/api/metadata';
-import { fetchUpdateSchemaOrgLayer } from '@/service/api/governance';
+import {
+  fetchCatalogDatabases,
+  fetchCatalogSchemas,
+  fetchCatalogTables,
+  fetchUpdateSchemaOrgCategory
+} from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
-import { useDict } from '@/hooks/business/dict';
-import DictTag from '@/components/custom/dict-tag.vue';
+import { useOrgCategoryTree } from '@/hooks/business/org-category';
+import OrgCategoryBadge from '@/components/custom/org-category-badge.vue';
+import OrgCategorySelect from '@/components/custom/org-category-select.vue';
 import { formatBytes, formatCount, formatDelta } from '../utils';
 import ColumnCommentImportModal from './column-comment-import-modal.vue';
 import CommentInlineCell from './comment-inline-cell.vue';
@@ -20,6 +25,7 @@ defineOptions({ name: 'HierarchyEntitiesPanel' });
 interface Props {
   mode: 'databases' | 'schemas' | 'tables';
   dsId: CommonType.IdType;
+  dsType?: string;
   dbId?: CommonType.IdType | null;
   schemaId?: CommonType.IdType | null;
   schemaName?: string;
@@ -35,46 +41,90 @@ const emit = defineEmits<{
 }>();
 
 const { hasAuth } = useAuth();
-const { options: orgLayerDictOptions } = useDict('gov_org_layer');
+const { refresh: refreshGlobalOrgTree } = useOrgCategoryTree(true);
 
 const canEditOrgLayer = computed(() => hasAuth('governance:lineage:edit') || hasAuth('metadata:catalog:edit'));
 const savingSchemaLayerId = ref<string | null>(null);
 
-const orgLayerOptions = computed<SelectOption[]>(() =>
-  orgLayerDictOptions.value.length > 0
-    ? orgLayerDictOptions.value
-    : [
-        { label: '来源业务库', value: 'SOURCE' },
-        { label: '贴源 ODS', value: 'ODS' },
-        { label: '01 原始库(240)', value: 'ORIGINAL_240' },
-        { label: '02 资源库(241)', value: 'RESOURCE_241' },
-        { label: '03 主题库(242)', value: 'TOPIC_242' },
-        { label: '04 知识库', value: 'KNOWLEDGE_04' },
-        { label: '05 业务/专题库', value: 'BUSINESS_05' },
-        { label: '06 要素索引库(243)', value: 'INDEX_243' }
-      ]
-);
-
-async function handleSchemaLayerChange(row: Api.Metadata.MetaSchemaItem, val: string | null) {
-  const nextCode = val || '';
+async function applySchemaOrgCategory(row: Api.Metadata.MetaSchemaItem, nextCode: string, resetManualChildren: boolean) {
   savingSchemaLayerId.value = String(row.schemaId);
   try {
-    const { data, error } = await fetchUpdateSchemaOrgLayer(row.schemaId, nextCode);
-    if (!error) {
-      row.orgLayerCode = nextCode;
-      const count = data?.affectedTables ?? row.tableCount + row.viewCount;
+    const { data, error } = await fetchUpdateSchemaOrgCategory(row.schemaId, {
+      categoryCode: nextCode || undefined,
+      resetToInherit: !nextCode,
+      resetManualChildren,
+      dryRun: false
+    });
+    if (!error && data) {
+      row.orgLayerCode = data.targetCategoryCode || nextCode;
+      row.effectiveOrgCatId = data.targetCategoryId ?? null;
+      row.explicitOrgCatId = nextCode ? (data.targetCategoryId ?? null) : null;
+      row.orgCategoryName = data.targetCategoryName || '';
+      row.orgCatSource = data.effectiveSource || (nextCode ? 'SCHEMA_MANUAL' : 'AUTO');
       if (nextCode) {
-        const hit = orgLayerOptions.value.find(o => o.value === nextCode);
         window.$message?.success(
-          `已将 Schema「${row.schemaName}」标注为「${hit?.label || nextCode}」，库内 ${count} 张表及后续新增表将自动继承`
+          `已将 Schema「${row.schemaName}」标注为「${data.targetCategoryName || nextCode}」，已更新 ${data.totalAffectedTables} 张表，保留 ${data.preservedManualTables} 张人工覆写表`
         );
       } else {
-        window.$message?.success(`已清除 Schema「${row.schemaName}」库层标注，恢复按命名规则自动推断`);
+        window.$message?.success(
+          `已清除 Schema「${row.schemaName}」显式覆写，恢复继承「${data.targetCategoryName || '自动归类'}」`
+        );
       }
+      await refreshGlobalOrgTree();
     }
   } finally {
     savingSchemaLayerId.value = null;
   }
+}
+
+async function handleSchemaLayerChange(row: Api.Metadata.MetaSchemaItem, val: CommonType.IdType | null) {
+  const nextCode = val ? String(val) : '';
+  savingSchemaLayerId.value = String(row.schemaId);
+  let preview: Api.Metadata.OrgCategoryDryRun | null = null;
+  try {
+    const { data, error } = await fetchUpdateSchemaOrgCategory(row.schemaId, {
+      categoryCode: nextCode || undefined,
+      resetToInherit: !nextCode,
+      dryRun: true
+    });
+    if (error) return;
+    preview = data || null;
+  } finally {
+    savingSchemaLayerId.value = null;
+  }
+
+  if (preview && preview.preservedManualTables > 0 && window.$dialog) {
+    const resetManual = ref(false);
+    window.$dialog.info({
+      title: '确认调整 Schema 数据组织分类',
+      content: () =>
+        h('div', { class: 'flex flex-col gap-10px text-13px' }, [
+          h(
+            'div',
+            {},
+            `将更新 ${preview!.affectedInheritedTables} 张继承表为「${preview!.targetCategoryName || nextCode}」，并默认保护 ${preview!.preservedManualTables} 张已人工覆写的表不被覆盖。`
+          ),
+          h(
+            NCheckbox,
+            {
+              checked: resetManual.value,
+              'onUpdate:checked': (checked: boolean) => {
+                resetManual.value = checked;
+              }
+            },
+            { default: () => `同时重置这 ${preview!.preservedManualTables} 张人工覆写表，使其统一继承本库分类` }
+          )
+        ]),
+      positiveText: '确认执行',
+      negativeText: '取消',
+      onPositiveClick: async () => {
+        await applySchemaOrgCategory(row, nextCode, resetManual.value);
+      }
+    });
+    return;
+  }
+
+  await applySchemaOrgCategory(row, nextCode, false);
 }
 
 const loading = ref(false);
@@ -176,24 +226,39 @@ function handleReset() {
   loadData();
 }
 
+function resolveDbLayerBadge(row: Api.Metadata.MetaDatabaseItem): { label: string; type: 'info' | 'primary' | 'default' } | null {
+  const t = (props.dsType || '').toLowerCase();
+  if (row.isDefault === '1') {
+    return { label: '默认逻辑库', type: 'default' };
+  }
+  if (t === 'oracle') return { label: '实例/PDB', type: 'primary' };
+  if (t === 'dm' || t === 'dm8') return { label: '实例库', type: 'primary' };
+  if (t === 'doris') return { label: 'Catalog', type: 'info' };
+  if (t === 'mysql') return { label: '自定义逻辑库', type: 'info' };
+  return { label: '数据库', type: 'default' };
+}
+
 const databaseColumns = computed<DataTableColumns<Api.Metadata.MetaDatabaseItem>>(() => [
   {
     key: 'dbName',
-    title: '数据库名称',
-    minWidth: 200,
-    render: row => (
-      <div class="flex items-center gap-8px">
-        <IconCarbonDataBase class="shrink-0 text-16px text-blue-500" />
-        <NButton text type="primary" onClick={() => emit('drillDatabase', row)}>
-          <span class="text-13px font-600">{row.dbName}</span>
-        </NButton>
-        {row.isDefault === '1' && (
-          <NTag size="tiny" bordered={false} type="info">
-            默认逻辑库
-          </NTag>
-        )}
-      </div>
-    )
+    title: '数据库 / 实例名称',
+    minWidth: 220,
+    render: row => {
+      const badge = resolveDbLayerBadge(row);
+      return (
+        <div class="flex items-center gap-8px">
+          <IconCarbonDataBase class="shrink-0 text-16px text-blue-500" />
+          <NButton text type="primary" onClick={() => emit('drillDatabase', row)}>
+            <span class="text-13px font-600">{row.dbName}</span>
+          </NButton>
+          {badge && (
+            <NTag size="tiny" bordered={false} type={badge.type}>
+              {badge.label}
+            </NTag>
+          )}
+        </div>
+      );
+    }
   },
   {
     key: 'displayComment',
@@ -277,23 +342,49 @@ const schemaColumns = computed<DataTableColumns<Api.Metadata.MetaSchemaItem>>(()
   },
   {
     key: 'orgLayerCode',
-    title: '公安六库层级',
-    width: 172,
+    title: '数据组织分类',
+    width: 220,
     render: row =>
       canEditOrgLayer.value ? (
-        <NSelect
-          size="tiny"
-          clearable
-          value={row.orgLayerCode || null}
-          loading={savingSchemaLayerId.value === String(row.schemaId)}
-          options={orgLayerOptions.value}
-          placeholder="跟随自动推断"
-          onUpdateValue={(val: string | null) => handleSchemaLayerChange(row, val)}
-        />
-      ) : row.orgLayerCode ? (
-        <DictTag size="small" value={row.orgLayerCode} dictCode="gov_org_layer" />
+        <div class="flex items-center gap-6px">
+          <OrgCategorySelect
+            size="small"
+            valueField="code"
+            clearable
+            value={row.orgLayerCode || null}
+            disabled={savingSchemaLayerId.value === String(row.schemaId)}
+            placeholder="跟随数据源 / 规则"
+            class="flex-1"
+            onUpdate:value={(val: CommonType.IdType | null) => handleSchemaLayerChange(row, val)}
+          />
+          {row.explicitOrgCatId ? (
+            <NTag size="tiny" bordered={false} type="primary">
+              覆写
+            </NTag>
+          ) : (
+            <NTooltip trigger="hover">
+              {{
+                trigger: () => (
+                  <NTag size="tiny" bordered={false}>
+                    继承
+                  </NTag>
+                ),
+                default: () => row.orgCatSourceLabel || '继承自数据源或自动规则'
+              }}
+            </NTooltip>
+          )}
+        </div>
       ) : (
-        <span class="text-12px text-slate-400">自动推断</span>
+        <OrgCategoryBadge
+          size="xs"
+          categoryId={row.effectiveOrgCatId}
+          code={row.orgLayerCode}
+          name={row.orgCategoryName}
+          colorToken={row.orgColorToken}
+          source={row.orgCatSource}
+          sourceLabel={row.orgCatSourceLabel}
+          showSource
+        />
       )
   },
   {
@@ -416,6 +507,23 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
         }
       ]
     : []),
+  {
+    key: 'orgCategory',
+    title: '数据组织分类',
+    width: 146,
+    render: row => (
+      <OrgCategoryBadge
+        size="xs"
+        categoryId={row.effectiveOrgCatId}
+        code={row.orgLayerCode}
+        name={row.orgCategoryName}
+        colorToken={row.orgColorToken}
+        source={row.orgCatSource}
+        sourceLabel={row.orgCatSourceLabel}
+        showSource
+      />
+    )
+  },
   {
     key: 'displayComment',
     title: '表注释',

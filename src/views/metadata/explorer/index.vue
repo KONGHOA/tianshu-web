@@ -1,18 +1,20 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref, watch } from 'vue';
+import { computed, h, onActivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { NCheckbox } from 'naive-ui';
 import {
   fetchCatalogDatabases,
   fetchCatalogSchemas,
   fetchGetTableDetail,
   fetchSearchCatalogTables,
   fetchTreeDatasources,
-  fetchTriggerMetadataSync
+  fetchTriggerMetadataSync,
+  fetchUpdateSchemaOrgCategory
 } from '@/service/api/metadata';
-import { fetchUpdateSchemaOrgLayer } from '@/service/api/governance';
 import { useTabStore } from '@/store/modules/tab';
 import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
+import { useOrgCategoryTree } from '@/hooks/business/org-category';
 import DatasourceTypeIcon from '../components/datasource-type-icon.vue';
 import HierarchyEntitiesPanel from './modules/hierarchy-entities-panel.vue';
 import SyncScheduleDrawer from './modules/sync-schedule-drawer.vue';
@@ -35,7 +37,7 @@ useDict('meta_sync_status');
 useDict('meta_sync_mode');
 useDict('meta_change_type');
 useDict('meta_profile_status');
-const { options: orgLayerDictOptions } = useDict('gov_org_layer');
+useDict('gov_org_layer');
 useDict('gov_lineage_source');
 useDict('gov_lineage_transform');
 useDict('gov_lineage_risk_type');
@@ -54,6 +56,7 @@ interface HierarchyContext {
   dsSummary?: string;
   dbId?: CommonType.IdType | null;
   dbName?: string;
+  dbIsDefault?: string;
   schemaId?: CommonType.IdType | null;
   schemaName?: string;
   schemaOrgLayerCode?: string;
@@ -83,45 +86,89 @@ const tableDetail = ref<Api.Metadata.MetaTableDetail | null>(null);
 const refreshTick = ref(0);
 
 const canEditOrgLayer = computed(() => hasAuth('governance:lineage:edit') || hasAuth('metadata:catalog:edit'));
-const schemaOrgLayerOptions = computed(() =>
-  orgLayerDictOptions.value.length > 0
-    ? orgLayerDictOptions.value
-    : [
-        { label: '来源业务库', value: 'SOURCE' },
-        { label: '贴源 ODS', value: 'ODS' },
-        { label: '01 原始库(240)', value: 'ORIGINAL_240' },
-        { label: '02 资源库(241)', value: 'RESOURCE_241' },
-        { label: '03 主题库(242)', value: 'TOPIC_242' },
-        { label: '04 知识库', value: 'KNOWLEDGE_04' },
-        { label: '05 业务/专题库', value: 'BUSINESS_05' },
-        { label: '06 要素索引库(243)', value: 'INDEX_243' }
-      ]
-);
+const { refresh: refreshOrgCategoryTree } = useOrgCategoryTree(false);
 
-async function handleHeaderSchemaLayerChange(val: string | null) {
+async function applyHeaderSchemaOrgCategory(nextCode: string, resetManualChildren: boolean) {
   if (!ctx.value.schemaId) return;
-  const nextCode = val || '';
   savingSchemaLayer.value = true;
   try {
-    const { data, error } = await fetchUpdateSchemaOrgLayer(ctx.value.schemaId, nextCode);
-    if (!error) {
+    const { data, error } = await fetchUpdateSchemaOrgCategory(ctx.value.schemaId, {
+      categoryCode: nextCode || undefined,
+      resetToInherit: !nextCode,
+      resetManualChildren,
+      dryRun: false
+    });
+    if (!error && data) {
       ctx.value = {
         ...ctx.value,
-        schemaOrgLayerCode: nextCode
+        schemaOrgLayerCode: data.targetCategoryCode || nextCode
       };
-      const count = data?.affectedTables ?? 0;
       if (nextCode) {
-        const hit = schemaOrgLayerOptions.value.find(o => o.value === nextCode);
         window.$message?.success(
-          `已将 Schema「${ctx.value.schemaName}」标注为「${hit?.label || nextCode}」，库内 ${count} 张表及后续新增表将自动继承`
+          `已将 Schema「${ctx.value.schemaName}」标注为「${data.targetCategoryName || nextCode}」，已同步 ${data.totalAffectedTables} 张表，保留 ${data.preservedManualTables} 张人工覆写表`
         );
       } else {
-        window.$message?.success(`已清除 Schema「${ctx.value.schemaName}」库层标注，恢复按命名规则自动推断`);
+        window.$message?.success(
+          `已恢复 Schema「${ctx.value.schemaName}」继承上级分类「${data.targetCategoryName || '自动归类'}」`
+        );
       }
+      refreshTick.value += 1;
+      await refreshOrgCategoryTree();
     }
   } finally {
     savingSchemaLayer.value = false;
   }
+}
+
+async function handleHeaderSchemaLayerChange(val: CommonType.IdType | null) {
+  if (!ctx.value.schemaId) return;
+  const nextCode = val ? String(val) : '';
+  savingSchemaLayer.value = true;
+  let preview: Api.Metadata.OrgCategoryDryRun | null = null;
+  try {
+    const { data, error } = await fetchUpdateSchemaOrgCategory(ctx.value.schemaId, {
+      categoryCode: nextCode || undefined,
+      resetToInherit: !nextCode,
+      dryRun: true
+    });
+    if (error) return;
+    preview = data || null;
+  } finally {
+    savingSchemaLayer.value = false;
+  }
+
+  if (preview && preview.preservedManualTables > 0 && window.$dialog) {
+    const resetManual = ref(false);
+    window.$dialog.info({
+      title: '确认调整 Schema 数据组织分类',
+      content: () =>
+        h('div', { class: 'flex flex-col gap-10px text-13px' }, [
+          h(
+            'div',
+            {},
+            `将同步更新 ${preview!.affectedInheritedTables} 张继承表为「${preview!.targetCategoryName || nextCode}」，默认保护 ${preview!.preservedManualTables} 张人工覆写表不被覆盖。`
+          ),
+          h(
+            NCheckbox,
+            {
+              checked: resetManual.value,
+              'onUpdate:checked': (checked: boolean) => {
+                resetManual.value = checked;
+              }
+            },
+            { default: () => `同时重置这 ${preview!.preservedManualTables} 张人工覆写表，使其统一继承本库分类` }
+          )
+        ]),
+      positiveText: '确认执行',
+      negativeText: '取消',
+      onPositiveClick: async () => {
+        await applyHeaderSchemaOrgCategory(nextCode, resetManual.value);
+      }
+    });
+    return;
+  }
+
+  await applyHeaderSchemaOrgCategory(nextCode, false);
 }
 
 // 顶栏数据源平级快捷切换状态（不可清空，始终保持绑定某个数据源）
@@ -151,6 +198,23 @@ const activeDsType = computed(() => {
 });
 
 const activeDsName = computed(() => tableDetail.value?.dsName || ctx.value.dsName || '');
+
+const isVirtualDefaultDb = computed(
+  () => ctx.value.dbIsDefault === '1' && (ctx.value.dbName || '').toLowerCase() === 'default'
+);
+
+const isRootBreadcrumbMode = computed(
+  () => viewLevel.value === 'DATASOURCE' || (viewLevel.value === 'DATABASE' && isVirtualDefaultDb.value)
+);
+
+const l2SemanticBadge = computed(() => {
+  const t = activeDsType.value.toLowerCase();
+  if (t === 'oracle') return '实例/PDB';
+  if (t === 'dm' || t === 'dm8') return '实例库';
+  if (t === 'doris') return 'Catalog';
+  if (t === 'mysql') return ctx.value.dbIsDefault === '1' ? '默认逻辑库' : '逻辑库';
+  return '数据库';
+});
 
 const activeDsDisabled = computed(() => findDatasourceNode(activeDsId.value)?.status === 'OFFLINE');
 
@@ -271,6 +335,38 @@ async function enterDatasource(ds: Api.Metadata.CatalogTreeNode, updateUrl = tru
   quickKeyword.value = '';
   quickResults.value = [];
   searchPopoverShow.value = false;
+
+  // MySQL 等单虚拟 default 逻辑库数据源自动透传，直接进入 Schema/业务库列表层
+  const { data: dbs, error } = await fetchCatalogDatabases(ds.id);
+  if (
+    !error &&
+    dbs &&
+    dbs.length === 1 &&
+    dbs[0].isDefault === '1' &&
+    (dbs[0].dbName || '').toLowerCase() === 'default'
+  ) {
+    const virtualDb = dbs[0];
+    viewLevel.value = 'DATABASE';
+    ctx.value = {
+      ...ctx.value,
+      dbId: virtualDb.dbId,
+      dbName: virtualDb.dbName,
+      dbIsDefault: '1',
+      schemaId: null,
+      schemaName: '',
+      tableId: null,
+      tableName: ''
+    };
+    dbTab.value = 'schemas';
+    if (updateUrl) {
+      await syncRouteQuery({ dsId: ds.id, dbId: virtualDb.dbId });
+    } else {
+      lastHydratedFullPath = route.fullPath;
+      syncExplorerTabMeta(ds.label);
+    }
+    return;
+  }
+
   if (updateUrl) {
     await syncRouteQuery({ dsId: ds.id });
   } else {
@@ -282,7 +378,7 @@ async function enterDatasource(ds: Api.Metadata.CatalogTreeNode, updateUrl = tru
 async function handleSwitchDatasource(ds: Api.Metadata.CatalogTreeNode) {
   dsSwitcherShow.value = false;
   dsFilterKeyword.value = '';
-  if (String(ds.id) === activeDsIdStr.value && viewLevel.value === 'DATASOURCE') {
+  if (String(ds.id) === activeDsIdStr.value && isRootBreadcrumbMode.value) {
     return;
   }
   await enterDatasource(ds, true);
@@ -306,6 +402,7 @@ async function handleDrillDatabase(db: Api.Metadata.MetaDatabaseItem) {
     dsId: db.dsId,
     dbId: db.dbId,
     dbName: db.dbName,
+    dbIsDefault: db.isDefault || '0',
     schemaId: null,
     schemaName: '',
     tableId: null,
@@ -347,13 +444,16 @@ async function loadTableDetail(
     if (!error && data) {
       const dsNode = findDatasourceNode(data.dsId);
       tableDetail.value = data;
+      const dsTypeResolved = data.dsType || dsNode?.dsType || '';
       ctx.value = {
         dsId: data.dsId,
         dsName: data.dsName || dsNode?.label,
-        dsType: data.dsType || dsNode?.dsType,
+        dsType: dsTypeResolved,
         dsSummary: dsNode?.subLabel || ctx.value.dsSummary || '',
         dbId: data.dbId,
         dbName: data.dbName,
+        dbIsDefault:
+          (data.dbName || '').toLowerCase() === 'default' && dsTypeResolved.toLowerCase() === 'mysql' ? '1' : '0',
         schemaId: data.schemaId,
         schemaName: data.schemaName,
         schemaOrgLayerCode: data.schemaOrgLayerCode || '',
@@ -513,6 +613,10 @@ async function hydrateFromRoute(force = false) {
           ...ctx.value,
           dbId: schemaHit.dbId,
           dbName: schemaHit.dbName,
+          dbIsDefault:
+            (schemaHit.dbName || '').toLowerCase() === 'default' && (dsHit.dsType || '').toLowerCase() === 'mysql'
+              ? '1'
+              : '0',
           schemaId: schemaHit.schemaId,
           schemaName: schemaHit.schemaName,
           schemaOrgLayerCode: schemaHit.orgLayerCode || ''
@@ -534,7 +638,8 @@ async function hydrateFromRoute(force = false) {
         ctx.value = {
           ...ctx.value,
           dbId: dbHit.dbId,
-          dbName: dbHit.dbName
+          dbName: dbHit.dbName,
+          dbIsDefault: dbHit.isDefault || '0'
         };
         dbTab.value = 'schemas';
         lastHydratedFullPath = route.fullPath;
@@ -741,7 +846,7 @@ onActivated(() => {
           <div class="min-w-0 flex flex-wrap items-center gap-4px">
             <!-- 锚点 1：已绑定数据源（深层点击名称回数据源根级；右侧 ▾ 始终可平级切库且不可清空） -->
             <button
-              v-if="viewLevel !== 'DATASOURCE' && activeDsId"
+              v-if="!isRootBreadcrumbMode && activeDsId"
               type="button"
               class="inline-flex max-w-220px cursor-pointer items-center gap-6px rd-6px border-0 bg-transparent px-4px py-2px text-13px text-slate-600 font-500 transition-colors hover:bg-slate-100 hover:text-primary dark:text-slate-300 dark:hover:bg-white/8"
               @click="jumpToDatasource"
@@ -763,7 +868,7 @@ onActivated(() => {
             >
               <template #trigger>
                 <button
-                  v-if="viewLevel === 'DATASOURCE'"
+                  v-if="isRootBreadcrumbMode"
                   type="button"
                   class="inline-flex max-w-280px cursor-pointer items-center gap-6px rd-6px border-0 bg-transparent px-6px py-3px text-15px text-slate-800 font-700 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/8"
                   title="点击切换已接入数据源"
@@ -842,21 +947,23 @@ onActivated(() => {
 
             <!-- Level 1 轻元信息：连接摘要 -->
             <span
-              v-if="viewLevel === 'DATASOURCE' && ctx.dsSummary"
+              v-if="isRootBreadcrumbMode && ctx.dsSummary"
               class="ml-4px hidden max-w-260px truncate text-12px text-slate-400 font-mono xl:inline-block"
               :title="ctx.dsSummary"
             >
               {{ ctx.dsSummary }}
             </span>
 
-            <!-- 锚点 2：数据库 -->
-            <template v-if="ctx.dbId">
+            <!-- 锚点 2：数据库（虚拟 default 逻辑库自动隐藏，真 4 层库按引擎展示准确语义徽章） -->
+            <template v-if="ctx.dbId && !isVirtualDefaultDb">
               <span class="select-none px-2px text-slate-300 dark:text-slate-600">/</span>
               <template v-if="viewLevel === 'DATABASE'">
                 <span class="max-w-220px truncate text-15px text-slate-800 font-700 dark:text-slate-100">
                   {{ ctx.dbName }}
                 </span>
-                <NTag size="tiny" :bordered="false" type="primary" class="ml-4px shrink-0">数据库</NTag>
+                <NTag size="tiny" :bordered="false" type="primary" class="ml-4px shrink-0">
+                  {{ l2SemanticBadge }}
+                </NTag>
               </template>
               <button
                 v-else
@@ -878,19 +985,18 @@ onActivated(() => {
                 <NTag size="tiny" :bordered="false" type="info" class="ml-4px shrink-0">Schema</NTag>
                 <NTooltip v-if="ctx.schemaId" trigger="hover">
                   <template #trigger>
-                    <NSelect
+                    <OrgCategorySelect
                       :value="ctx.schemaOrgLayerCode || null"
-                      size="tiny"
+                      value-field="code"
+                      size="small"
                       clearable
-                      :disabled="!canEditOrgLayer"
-                      :loading="savingSchemaLayer"
-                      :options="schemaOrgLayerOptions"
-                      placeholder="整库标注六库层级..."
-                      class="ml-6px shrink-0 !w-152px"
+                      :disabled="!canEditOrgLayer || savingSchemaLayer"
+                      placeholder="整库标注数据组织分类..."
+                      class="ml-6px shrink-0 !w-164px"
                       @update:value="handleHeaderSchemaLayerChange"
                     />
                   </template>
-                  按整个 Schema 标注公安六库层级：库内全部表与后续新增表自动继承（表级可单独覆写）
+                  按整个 Schema 标注数据组织分类：库内未覆写的表与后续新增表自动继承（清空即恢复继承数据源）
                 </NTooltip>
               </template>
               <button
@@ -934,6 +1040,17 @@ onActivated(() => {
                 </template>
                 查看结构变更历史
               </NTooltip>
+              <OrgCategoryBadge
+                size="xs"
+                :category-id="tableDetail.effectiveOrgCatId"
+                :code="tableDetail.orgLayerCode"
+                :name="tableDetail.orgCategoryName"
+                :color-token="tableDetail.orgColorToken"
+                :source="tableDetail.orgCatSource"
+                :source-label="tableDetail.orgCatSourceLabel"
+                show-source
+                class="ml-2px shrink-0"
+              />
             </template>
           </div>
         </div>
@@ -1309,6 +1426,7 @@ onActivated(() => {
         <HierarchyEntitiesPanel
           mode="databases"
           :ds-id="activeDsId"
+          :ds-type="activeDsType"
           :refresh-trigger="refreshTick"
           @drill-database="handleDrillDatabase"
         />
@@ -1340,7 +1458,7 @@ onActivated(() => {
 
     <!-- Level 2: 数据库级（Schema 列表 + 库内全部表 + 每日数据量态势） -->
     <NTabs v-else-if="viewLevel === 'DATABASE' && activeDsId && ctx.dbId" v-model:value="dbTab" type="line" animated>
-      <NTabPane name="schemas" tab="Schema 列表">
+      <NTabPane name="schemas" :tab="isVirtualDefaultDb ? '数据库列表' : 'Schema 列表'">
         <HierarchyEntitiesPanel
           mode="schemas"
           :ds-id="activeDsId"

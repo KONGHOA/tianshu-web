@@ -8,6 +8,7 @@ import {
   fetchValidateCatalogResource
 } from '@/service/api/governance';
 import { useDict } from '@/hooks/business/dict';
+import SourceTypeSelect from '@/components/custom/source-type-select.vue';
 
 defineOptions({ name: 'CatalogResourceEditDrawer' });
 
@@ -42,7 +43,6 @@ const { options: policeBizOptions } = useDict('gov_catalog_police_biz');
 const { options: industryOptions } = useDict('gov_catalog_industry');
 const { options: shareTypeOptions } = useDict('meta_share_type');
 const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode');
-const { options: sourceTypeOptions } = useDict('meta_ga_source_type');
 const { options: updateCycleOptions } = useDict('meta_ga_update_cycle');
 
 const loading = ref(false);
@@ -411,12 +411,11 @@ watch(
                   <NInput v-model:value="form.manageOrgName" placeholder="如 湖南省公安厅科信总队" />
                 </NFormItem>
                 <NFormItem label="数据资源来源类型" required>
-                  <NSelect
-                    v-model:value="form.sourceTypeCode"
-                    :options="sourceTypeOptions"
-                    filterable
+                  <SourceTypeSelect
+                    :value="form.sourceTypeCode || null"
                     tag
-                    placeholder="选择或输入五位来源类型代码"
+                    l2-placeholder="选择或输入二级码"
+                    @update:value="val => (form.sourceTypeCode = val || '')"
                   />
                 </NFormItem>
                 <NFormItem label="数据获取方式" required>

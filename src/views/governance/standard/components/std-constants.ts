@@ -288,13 +288,14 @@ export function computeReversedNormCode(internalId?: string): string {
 }
 
 export const ORG_LAYER_OPTIONS = [
-  { label: 'ODS 贴源原始层', value: 'ODS' },
-  { label: '01 原始库', value: 'ORIGINAL_240' },
-  { label: '02 资源库', value: 'RESOURCE_241' },
-  { label: '03 主题库', value: 'TOPIC_242' },
-  { label: '04 知识库', value: 'KNOWLEDGE_04' },
-  { label: '05 业务库', value: 'BUSINESS_05' },
-  { label: '06 索引库', value: 'INDEX_243' }
+  { label: '来源业务库', value: 'SOURCE' },
+  { label: '汇聚库', value: 'CONVERGE' },
+  { label: '原始库', value: 'ORIGINAL' },
+  { label: '资源库', value: 'RESOURCE' },
+  { label: '主题库', value: 'TOPIC' },
+  { label: '知识库', value: 'KNOWLEDGE' },
+  { label: '业务/专题库', value: 'SPECIAL' },
+  { label: '业务要素索引库', value: 'ELEMENT_INDEX' }
 ];
 
 export const MODEL_STATUS_OPTIONS = [

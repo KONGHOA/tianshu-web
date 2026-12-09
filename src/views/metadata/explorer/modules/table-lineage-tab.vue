@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { fetchUpdateTableOrgLayer } from '@/service/api/governance';
+import { fetchUpdateTableOrgCategory } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
-import { useDict } from '@/hooks/business/dict';
+import { useOrgCategoryTree } from '@/hooks/business/org-category';
 import LineageGraphCanvas from '@/views/governance/lineage/components/lineage-graph-canvas.vue';
 import LineageImpactTable from '@/views/governance/lineage/components/lineage-impact-table.vue';
 
@@ -19,64 +19,51 @@ const emit = defineEmits<{
 }>();
 
 const { hasAuth } = useAuth();
-const { options: orgLayerOptions } = useDict('gov_org_layer');
+const { refresh: refreshGlobalOrgTree } = useOrgCategoryTree(true);
 
 const viewMode = ref<'graph' | 'impact'>('graph');
-const currentOrgLayer = ref<string | null>(props.tableDetail.orgLayerCode || null);
+const currentOrgCode = ref<string | null>(props.tableDetail.orgLayerCode || null);
 const savingLayer = ref(false);
 const graphCanvasRef = ref<InstanceType<typeof LineageGraphCanvas> | null>(null);
 
 const canEditLayer = computed(() => hasAuth('governance:lineage:edit') || hasAuth('metadata:catalog:edit'));
-
-const layerOptions = computed(() =>
-  orgLayerOptions.value.length > 0
-    ? orgLayerOptions.value
-    : [
-        { label: '00 来源业务系统', value: 'SOURCE' },
-        { label: '00 贴源 ODS', value: 'ODS' },
-        { label: '01 原始库', value: 'ORIGINAL_240' },
-        { label: '02 资源库', value: 'RESOURCE_241' },
-        { label: '03 主题库', value: 'TOPIC_242' },
-        { label: '04 知识库', value: 'KNOWLEDGE_04' },
-        { label: '05 业务/专题库', value: 'BUSINESS_05' },
-        { label: '06 索引库', value: 'INDEX_243' }
-      ]
+const hasExplicitOverride = computed(
+  () => props.tableDetail.explicitOrgCatId !== null && props.tableDetail.explicitOrgCatId !== undefined
 );
-
-const inheritedSchemaLabel = computed(() => {
-  const code = props.tableDetail.schemaOrgLayerCode;
-  if (!code) return '';
-  const hit = layerOptions.value.find(o => o.value === code);
-  return String(hit?.label || code);
-});
 
 watch(
   () => props.tableDetail.orgLayerCode,
   val => {
-    currentOrgLayer.value = val || null;
+    currentOrgCode.value = val || null;
   }
 );
 
-async function handleLayerChange(val: string | null) {
-  const nextCode = val || '';
+async function handleCategoryChange(val: CommonType.IdType | null) {
+  const nextCode = val ? String(val) : '';
   savingLayer.value = true;
   try {
-    const { error } = await fetchUpdateTableOrgLayer(props.tableDetail.tableId, nextCode);
+    const { data, error } = await fetchUpdateTableOrgCategory(props.tableDetail.tableId, {
+      categoryCode: nextCode || undefined,
+      resetToInherit: !nextCode
+    });
     if (!error) {
-      currentOrgLayer.value = val;
+      currentOrgCode.value = data?.categoryCode || nextCode || null;
       window.$message?.success(
         nextCode
-          ? '已保存表级公安库层覆写'
-          : inheritedSchemaLabel.value
-            ? `已清除表级覆写，恢复继承 Schema「${inheritedSchemaLabel.value}」`
-            : '已清除表级覆写，恢复自动推断'
+          ? `已将表数据组织分类覆写为「${data?.categoryName || nextCode}」`
+          : `已恢复继承上级数据组织分类：${data?.categoryName || '自动归类'}`
       );
+      await refreshGlobalOrgTree();
       emit('updated');
       graphCanvasRef.value?.reload();
     }
   } finally {
     savingLayer.value = false;
   }
+}
+
+async function handleResetToInherit() {
+  await handleCategoryChange(null);
 }
 
 function handleDrillTable(tableId: CommonType.IdType) {
@@ -86,7 +73,7 @@ function handleDrillTable(tableId: CommonType.IdType) {
 
 <template>
   <NCard size="small" :bordered="false" class="card-wrapper" content-class="!p-14px">
-    <!-- 顶部视图切换与公安库层快捷配置条 -->
+    <!-- 顶部视图切换与数据组织分类快捷配置条 -->
     <div class="mb-12px flex flex-wrap items-center justify-between gap-10px">
       <div class="flex items-center gap-10px">
         <NRadioGroup v-model:value="viewMode" size="small">
@@ -109,23 +96,37 @@ function handleDrillTable(tableId: CommonType.IdType) {
         </span>
       </div>
 
-      <div class="flex items-center gap-8px">
-        <span class="text-12px text-slate-500">组织库层级:</span>
-        <NTag v-if="currentOrgLayer" size="tiny" :bordered="false" type="primary">表级覆写</NTag>
-        <NTag v-else-if="inheritedSchemaLabel" size="tiny" :bordered="false" type="info">
-          继承 Schema · {{ inheritedSchemaLabel }}
-        </NTag>
-        <NSelect
-          :value="currentOrgLayer"
+      <div class="flex flex-wrap items-center gap-8px">
+        <span class="text-12px text-slate-500">数据组织分类:</span>
+        <OrgCategoryBadge
+          :category-id="tableDetail.effectiveOrgCatId"
+          :code="tableDetail.orgLayerCode"
+          :name="tableDetail.orgCategoryName"
+          :color-token="tableDetail.orgColorToken"
+          :source="tableDetail.orgCatSource"
+          :source-label="tableDetail.orgCatSourceLabel"
+          show-source
+        />
+        <OrgCategorySelect
+          v-if="canEditLayer"
+          :value="currentOrgCode"
+          value-field="code"
           size="small"
           clearable
-          :disabled="!canEditLayer"
-          :loading="savingLayer"
-          :options="layerOptions"
-          :placeholder="inheritedSchemaLabel ? '单表覆写（清空恢复继承）' : '自动推断（可手工标注）'"
+          :disabled="savingLayer"
+          placeholder="调整表级组织分类"
           class="shrink-0 !w-176px"
-          @update:value="handleLayerChange"
+          @update:value="handleCategoryChange"
         />
+        <NButton
+          v-if="canEditLayer && hasExplicitOverride"
+          size="tiny"
+          secondary
+          :loading="savingLayer"
+          @click="handleResetToInherit"
+        >
+          恢复继承
+        </NButton>
       </div>
     </div>
 

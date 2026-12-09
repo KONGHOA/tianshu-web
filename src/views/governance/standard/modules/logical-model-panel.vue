@@ -18,18 +18,15 @@ import {
   fetchStdQualifiers
 } from '@/service/api/governance';
 import { useAuth } from '@/hooks/business/auth';
-import {
-  MATCH_MODE_OPTIONS,
-  MODEL_DDL_DIALECT_OPTIONS,
-  MODEL_STATUS_OPTIONS,
-  ORG_LAYER_OPTIONS
-} from '../components/std-constants';
+import { useOrgCategoryTree } from '@/hooks/business/org-category';
+import { MATCH_MODE_OPTIONS, MODEL_DDL_DIALECT_OPTIONS, MODEL_STATUS_OPTIONS } from '../components/std-constants';
 
 defineOptions({ name: 'LogicalModelPanel' });
 
 const emit = defineEmits<{ (e: 'changed'): void }>();
 const router = useRouter();
 const { hasAuth } = useAuth();
+const { resolveName: resolveOrgCategoryName } = useOrgCategoryTree(true);
 const canEditModel = computed(() => hasAuth(['governance:standard:add', 'governance:standard:edit']));
 const canRemoveModel = computed(() => hasAuth('governance:standard:remove'));
 
@@ -81,7 +78,7 @@ const modelForm = reactive<{
   modelCode: '',
   modelName: '',
   businessDomain: '',
-  orgLayerCode: 'RESOURCE_241',
+  orgLayerCode: 'RESOURCE',
   refStandards: '',
   versionLabel: '1.0',
   status: 'DRAFT',
@@ -211,7 +208,7 @@ function openCreateModel() {
   modelForm.modelCode = '';
   modelForm.modelName = '';
   modelForm.businessDomain = '治安人口';
-  modelForm.orgLayerCode = 'RESOURCE_241';
+  modelForm.orgLayerCode = 'RESOURCE';
   modelForm.refStandards = 'GA/DSJ 201-2019, GA/DSJ 230-2019';
   modelForm.versionLabel = '1.0';
   modelForm.status = 'DRAFT';
@@ -225,7 +222,7 @@ function openEditModel(m: Api.GovernanceStandard.StdLogicalModel) {
   modelForm.modelCode = m.modelCode;
   modelForm.modelName = m.modelName;
   modelForm.businessDomain = m.businessDomain || '';
-  modelForm.orgLayerCode = m.orgLayerCode || 'RESOURCE_241';
+  modelForm.orgLayerCode = m.orgLayerCode || 'RESOURCE';
   modelForm.refStandards = m.refStandards || '';
   modelForm.versionLabel = m.versionLabel || '1.0';
   modelForm.status = m.status || 'DRAFT';
@@ -541,13 +538,13 @@ defineExpose({ reload, openCreateModel });
           @keyup.enter="handleSearch"
           @clear="handleSearch"
         />
-        <NSelect
+        <OrgCategorySelect
           v-model:value="filterLayer"
+          value-field="code"
           size="small"
           clearable
-          placeholder="六库层级"
-          :options="ORG_LAYER_OPTIONS"
-          class="!w-130px"
+          placeholder="数据组织分类"
+          class="!w-145px"
           @update:value="handleSearch"
         />
       </div>
@@ -571,9 +568,7 @@ defineExpose({ reload, openCreateModel });
             </div>
             <div class="mt-4px flex flex-wrap items-center gap-6px text-11px text-slate-500">
               <span class="font-mono text-primary">{{ m.modelCode }}</span>
-              <span>
-                · {{ ORG_LAYER_OPTIONS.find(o => o.value === m.orgLayerCode)?.label || m.orgLayerCode || '02 资源库' }}
-              </span>
+              <span>· {{ resolveOrgCategoryName(m.orgLayerCode, null, '资源库') }}</span>
               <span>· {{ m.fieldCount ?? 0 }} 字段</span>
             </div>
             <div class="mt-6px flex items-center justify-between">
@@ -617,12 +612,7 @@ defineExpose({ reload, openCreateModel });
               <div class="flex items-center gap-8px">
                 <span class="font-semibold text-15px">{{ detail.model.modelName }}</span>
                 <NTag size="tiny" type="primary" bordered>{{ detail.model.modelCode }}</NTag>
-                <NTag size="tiny" type="info" bordered>
-                  {{
-                    ORG_LAYER_OPTIONS.find(o => o.value === detail?.model.orgLayerCode)?.label ||
-                    detail.model.orgLayerCode
-                  }}
-                </NTag>
+                <OrgCategoryBadge size="xs" :code="detail.model.orgLayerCode" fallback="资源库" />
               </div>
               <div class="mt-2px text-12px text-slate-500">
                 {{ detail.model.description || '按业务模型规范组装标准集，自动核发数据项编码并校验强关联字段成对相邻' }}
@@ -692,8 +682,13 @@ defineExpose({ reload, openCreateModel });
           <NFormItem label="模型中文名称" required>
             <NInput v-model:value="modelForm.modelName" placeholder="如：实有人口标准资源表" />
           </NFormItem>
-          <NFormItem label="公安六库层级">
-            <NSelect v-model:value="modelForm.orgLayerCode" :options="ORG_LAYER_OPTIONS" />
+          <NFormItem label="数据组织分类">
+            <OrgCategorySelect
+              v-model:value="modelForm.orgLayerCode"
+              value-field="code"
+              :clearable="false"
+              placeholder="选择数据组织分类"
+            />
           </NFormItem>
           <NFormItem label="业务主题域 / 警种">
             <NInput v-model:value="modelForm.businessDomain" placeholder="如：治安人口 / 刑侦 / 交管" />
