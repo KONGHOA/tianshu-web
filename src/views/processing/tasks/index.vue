@@ -1019,7 +1019,7 @@ onBeforeUnmount(() => {
 
     <!-- 任务清单主工作区 -->
     <section
-      class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
+      class="shrink-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
     >
       <!-- 顶部标题与操作栏 -->
       <header

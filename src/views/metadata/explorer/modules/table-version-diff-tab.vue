@@ -246,7 +246,7 @@ function formatChangePayload(
 }
 
 function renderColSpec(snap?: Api.Metadata.ColumnSnapshotItem | null, changedFields: string[] = []) {
-  if (!snap) return <span class="text-slate-400">（不存在）</span>;
+  if (!snap) return <span class="explorer-muted">（不存在）</span>;
   const showDefault = Boolean((snap.defaultValue || '').trim()) || changedFields.includes('defaultValue');
   const showComment = Boolean((snap.sourceComment || '').trim()) || changedFields.includes('sourceComment');
   const commentText = (snap.sourceComment || '').trim();
@@ -267,7 +267,7 @@ function renderColSpec(snap?: Api.Metadata.ColumnSnapshotItem | null, changedFie
       <div class="truncate text-11px text-slate-500 dark:text-slate-400">{commentText}</div>
     )
   ) : (
-    <div class="text-11px text-slate-400 italic">（无注释）</div>
+    <div class="explorer-muted text-11.5px italic">（无注释）</div>
   );
 
   return (
@@ -288,7 +288,7 @@ function renderColSpec(snap?: Api.Metadata.ColumnSnapshotItem | null, changedFie
             </NTag>
           </span>
         ) : (
-          <span class="text-11px text-slate-400">可空</span>
+          <span class="explorer-muted text-11.5px">可空</span>
         )}
       </div>
       {showDefault && (
@@ -363,7 +363,7 @@ const diffColumns = computed<DataTableColumns<Api.Metadata.DiffColumnItem>>(() =
           })}
         </div>
       ) : (
-        <span class="text-slate-400">-</span>
+        <span class="explorer-muted">-</span>
       )
   }
 ]);
@@ -425,7 +425,7 @@ const changeColumns = computed<DataTableColumns<Api.Metadata.MetaSchemaChange>>(
     render: row => {
       const beforeText = formatChangePayload(row.changeType, row.entityType, 'before', row.changeBefore);
       if (!beforeText) {
-        return <span class="text-slate-400">-</span>;
+        return <span class="explorer-muted">-</span>;
       }
       return <span class="break-all text-12px text-slate-500 leading-relaxed dark:text-slate-400">{beforeText}</span>;
     }
@@ -437,7 +437,7 @@ const changeColumns = computed<DataTableColumns<Api.Metadata.MetaSchemaChange>>(
     render: row => {
       const afterText = formatChangePayload(row.changeType, row.entityType, 'after', row.changeAfter);
       if (!afterText) {
-        return <span class="text-slate-400">-</span>;
+        return <span class="explorer-muted">-</span>;
       }
       return (
         <span
@@ -475,79 +475,82 @@ watch(onlyBreakingChanges, () => {
 <template>
   <div class="flex-col-stretch gap-12px">
     <div class="flex gap-12px lt-lg:flex-col">
-      <!-- 左侧版本变更时间轴 -->
-      <NCard size="small" :bordered="false" title="版本变更时间轴" class="w-260px shrink-0 card-wrapper lt-lg:w-full">
+      <!-- 左侧版本变更时间轴（NScrollbar + 键盘可达按钮项） -->
+      <section class="explorer-panel w-268px shrink-0 p-16px lt-lg:w-full">
+        <h3 class="m-0 mb-12px text-14px text-slate-900 font-600 dark:text-slate-100">版本变更时间轴</h3>
         <NSpin :show="loading">
           <NEmpty v-if="!loading && versions.length === 0" description="暂无版本快照" class="py-24px" />
-          <NTimeline v-else>
-            <NTimelineItem
-              v-for="(v, idx) in versions"
-              :key="String(v.versionId)"
-              :type="v.isMajor === '1' ? 'error' : idx === 0 ? 'success' : 'info'"
-            >
-              <div
-                class="cursor-pointer rd-6px p-6px transition-colors hover:bg-primary/5"
-                :class="{ 'bg-primary/8': String(v.versionId) === String(toVersionId) }"
-                @click="handlePickTimelineVersion(v, idx)"
-              >
-                <div class="flex items-center justify-between gap-4px">
-                  <span class="text-13px font-700">v{{ v.versionLabel }}</span>
-                  <span class="inline-flex shrink-0" :title="getVersionBadgeMeta(v).tip">
-                    <NTag size="tiny" :bordered="false" :type="getVersionBadgeMeta(v).type">
-                      {{ getVersionBadgeMeta(v).label }}
-                    </NTag>
-                  </span>
-                </div>
-                <div class="mt-2px text-11px text-slate-400">共 {{ v.columnCount }} 列 · {{ v.createTime }}</div>
-                <div v-if="v.changeSummary" class="mt-4px flex flex-wrap gap-4px text-11px">
-                  <span v-if="v.changeSummary.initial" class="text-slate-500">首次同步采集</span>
-                  <span v-if="v.changeSummary.addedColumns" class="text-emerald-600 dark:text-emerald-400">
-                    +{{ v.changeSummary.addedColumns }} 列
-                  </span>
-                  <span v-if="v.changeSummary.deletedColumns" class="text-rose-500">
-                    -{{ v.changeSummary.deletedColumns }} 列
-                  </span>
-                  <span v-if="v.changeSummary.modifiedColumns" class="text-amber-600 dark:text-amber-400">
-                    ~{{ v.changeSummary.modifiedColumns }} 列
-                  </span>
-                  <span v-if="v.changeSummary.reactivated" class="text-purple-500">重建复活</span>
-                </div>
-              </div>
-            </NTimelineItem>
-          </NTimeline>
+          <NScrollbar v-else style="max-height: 460px">
+            <div class="pr-6px">
+              <NTimeline>
+                <NTimelineItem
+                  v-for="(v, idx) in versions"
+                  :key="String(v.versionId)"
+                  :type="v.isMajor === '1' ? 'error' : idx === 0 ? 'success' : 'info'"
+                >
+                  <button
+                    type="button"
+                    class="explorer-focusable w-full cursor-pointer rd-6px border-0 p-7px text-left transition-colors hover:bg-primary/6"
+                    :class="String(v.versionId) === String(toVersionId) ? 'bg-primary/10' : 'bg-transparent'"
+                    @click="handlePickTimelineVersion(v, idx)"
+                  >
+                    <div class="flex items-center justify-between gap-4px">
+                      <span class="text-13px text-slate-900 font-700 dark:text-slate-100">v{{ v.versionLabel }}</span>
+                      <span class="inline-flex shrink-0" :title="getVersionBadgeMeta(v).tip">
+                        <NTag size="tiny" :bordered="false" :type="getVersionBadgeMeta(v).type">
+                          {{ getVersionBadgeMeta(v).label }}
+                        </NTag>
+                      </span>
+                    </div>
+                    <div class="explorer-muted mt-2px text-11.5px tabular-nums">
+                      共 {{ v.columnCount }} 列 · {{ v.createTime }}
+                    </div>
+                    <div v-if="v.changeSummary" class="mt-4px flex flex-wrap gap-6px text-11.5px tabular-nums">
+                      <span v-if="v.changeSummary.initial" class="explorer-muted">首次同步采集</span>
+                      <span v-if="v.changeSummary.addedColumns" class="text-emerald-600 font-500 dark:text-emerald-400">
+                        +{{ v.changeSummary.addedColumns }} 列
+                      </span>
+                      <span v-if="v.changeSummary.deletedColumns" class="text-rose-600 font-500 dark:text-rose-400">
+                        -{{ v.changeSummary.deletedColumns }} 列
+                      </span>
+                      <span v-if="v.changeSummary.modifiedColumns" class="text-amber-600 font-500 dark:text-amber-400">
+                        ~{{ v.changeSummary.modifiedColumns }} 列
+                      </span>
+                      <span v-if="v.changeSummary.reactivated" class="text-purple-600 font-500 dark:text-purple-400">
+                        重建复活
+                      </span>
+                    </div>
+                  </button>
+                </NTimelineItem>
+              </NTimeline>
+            </div>
+          </NScrollbar>
         </NSpin>
-      </NCard>
+      </section>
 
       <!-- 右侧版本结构对比 -->
-      <NCard
-        size="small"
-        :bordered="false"
-        class="min-w-0 flex-1 card-wrapper"
-        content-class="flex-col-stretch gap-10px"
-      >
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-8px">
-            <span class="text-14px font-600">版本结构对比</span>
-            <div class="flex flex-wrap items-center gap-8px">
-              <NSelect
-                v-model:value="fromVersionId"
-                size="small"
-                :options="versionSelectOptions"
-                placeholder="基准版本"
-                class="w-200px"
-              />
-              <span class="text-12px text-slate-400">对比</span>
-              <NSelect
-                v-model:value="toVersionId"
-                size="small"
-                :options="versionSelectOptions"
-                placeholder="目标版本"
-                class="w-200px"
-              />
-              <NButton size="small" type="primary" :loading="diffLoading" @click="runDiff">对比</NButton>
-            </div>
+      <section class="explorer-panel min-w-0 flex-1 flex-col-stretch gap-12px p-16px">
+        <div class="flex flex-wrap items-center justify-between gap-8px">
+          <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">版本结构对比</h3>
+          <div class="flex flex-wrap items-center gap-8px">
+            <NSelect
+              v-model:value="fromVersionId"
+              size="small"
+              :options="versionSelectOptions"
+              placeholder="基准版本"
+              class="w-200px"
+            />
+            <span class="explorer-muted text-12px">对比</span>
+            <NSelect
+              v-model:value="toVersionId"
+              size="small"
+              :options="versionSelectOptions"
+              placeholder="目标版本"
+              class="w-200px"
+            />
+            <NButton size="small" type="primary" :loading="diffLoading" @click="runDiff">对比</NButton>
           </div>
-        </template>
+        </div>
 
         <div v-if="diffResult" class="flex flex-wrap items-center justify-between gap-8px">
           <div class="flex flex-wrap items-center gap-6px">
@@ -562,63 +565,64 @@ watch(onlyBreakingChanges, () => {
           <NCheckbox v-model:checked="hideUnchanged">仅显示差异字段</NCheckbox>
         </div>
 
-        <NDataTable
-          size="small"
-          :loading="diffLoading"
-          :columns="diffColumns"
-          :data="displayedDiffItems"
-          :row-key="r => r.columnName"
-          :scroll-x="880"
-          :max-height="360"
-        />
-      </NCard>
+        <div class="explorer-table-wrap">
+          <NDataTable
+            size="small"
+            striped
+            :bordered="false"
+            :single-line="false"
+            :loading="diffLoading"
+            :columns="diffColumns"
+            :data="displayedDiffItems"
+            :row-key="r => r.columnName"
+            :scroll-x="880"
+            :max-height="360"
+          />
+        </div>
+      </section>
     </div>
 
     <!-- 表级结构变更审计流水 -->
-    <NCard size="small" :bordered="false" class="card-wrapper">
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-8px">
-          <div class="flex flex-wrap items-center gap-8px">
-            <span class="text-14px font-600">结构变更审计明细</span>
-            <NTag
-              v-if="selectedVersionLabel"
-              size="small"
-              :bordered="false"
-              type="primary"
-              closable
-              @close="clearVersionFilter"
-            >
-              当前版本：v{{ selectedVersionLabel }}
-            </NTag>
-            <NButton v-if="selectedVersionLabel" text size="tiny" type="primary" @click="clearVersionFilter">
-              查看全部版本
-            </NButton>
-            <span
-              v-else
-              class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-500 dark:bg-white/8 dark:text-slate-400"
-            >
-              全部版本
-            </span>
-          </div>
-          <NCheckbox v-model:checked="onlyBreakingChanges">仅看破坏性变更</NCheckbox>
+    <section class="explorer-panel flex-col-stretch gap-12px p-16px">
+      <div class="flex flex-wrap items-center justify-between gap-8px">
+        <div class="flex flex-wrap items-center gap-8px">
+          <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">结构变更审计明细</h3>
+          <NTag
+            v-if="selectedVersionLabel"
+            size="small"
+            :bordered="false"
+            type="primary"
+            closable
+            @close="clearVersionFilter"
+          >
+            当前版本：v{{ selectedVersionLabel }}
+          </NTag>
+          <NButton v-if="selectedVersionLabel" text size="tiny" type="primary" @click="clearVersionFilter">
+            查看全部版本
+          </NButton>
+          <span v-else class="explorer-pill">全部版本</span>
         </div>
-      </template>
+        <NCheckbox v-model:checked="onlyBreakingChanges">仅看破坏性变更</NCheckbox>
+      </div>
 
-      <NDataTable
-        size="small"
-        striped
-        :single-line="false"
-        :loading="changeLoading"
-        :columns="changeColumns"
-        :data="changes"
-        :row-key="r => r.changeId"
-        :scroll-x="1080"
-      >
-        <template #empty>
-          <NEmpty :description="changeEmptyDescription" class="py-16px" />
-        </template>
-      </NDataTable>
-      <div class="mt-10px flex justify-end">
+      <div class="explorer-table-wrap">
+        <NDataTable
+          size="small"
+          striped
+          :bordered="false"
+          :single-line="false"
+          :loading="changeLoading"
+          :columns="changeColumns"
+          :data="changes"
+          :row-key="r => r.changeId"
+          :scroll-x="1080"
+        >
+          <template #empty>
+            <NEmpty :description="changeEmptyDescription" class="py-16px" />
+          </template>
+        </NDataTable>
+      </div>
+      <div class="flex justify-end">
         <NPagination
           v-model:page="changePage"
           :page-size="10"
@@ -627,6 +631,6 @@ watch(onlyBreakingChanges, () => {
           @update:page="loadChanges"
         />
       </div>
-    </NCard>
+    </section>
   </div>
 </template>

@@ -1149,7 +1149,7 @@ onMounted(async () => {
 
     <!-- 统一工作区画布容器：顶部融合模式/工具条 + 条件参数条 + 冻结目标列 × 多分支融合矩阵 -->
     <div
-      class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
+      class="shrink-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
     >
       <!-- 工具条第一排：左侧融合收敛分段控件 · 右侧目标表操作与视图筛选 -->
       <div

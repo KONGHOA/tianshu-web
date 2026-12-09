@@ -72,32 +72,38 @@ function handleDrillTable(tableId: CommonType.IdType) {
 </script>
 
 <template>
-  <NCard size="small" :bordered="false" class="card-wrapper" content-class="!p-14px">
+  <section class="explorer-panel p-16px">
     <!-- 顶部视图切换与数据组织分类快捷配置条 -->
     <div class="mb-12px flex flex-wrap items-center justify-between gap-10px">
       <div class="flex items-center gap-10px">
-        <NRadioGroup v-model:value="viewMode" size="small">
-          <NRadioButton value="graph">
-            <div class="flex items-center gap-5px">
-              <icon-carbon-flow-data class="text-14px" />
-              <span>拓扑图谱视图</span>
-            </div>
-          </NRadioButton>
-          <NRadioButton value="impact">
-            <div class="flex items-center gap-5px">
-              <icon-carbon-table-split class="text-14px" />
-              <span>变更影响分析表</span>
-            </div>
-          </NRadioButton>
-        </NRadioGroup>
+        <div class="explorer-segmented" role="group" aria-label="血缘视图模式">
+          <button
+            type="button"
+            class="explorer-seg-btn"
+            :class="{ 'is-selected': viewMode === 'graph' }"
+            @click="viewMode = 'graph'"
+          >
+            <icon-carbon-flow-data class="text-14px" />
+            <span>拓扑图谱视图</span>
+          </button>
+          <button
+            type="button"
+            class="explorer-seg-btn"
+            :class="{ 'is-selected': viewMode === 'impact' }"
+            @click="viewMode = 'impact'"
+          >
+            <icon-carbon-table-split class="text-14px" />
+            <span>变更影响分析表</span>
+          </button>
+        </div>
 
-        <span class="hidden text-12px text-slate-400 md:inline">
-          双击任意表节点可切换中心视角；开启「字段级血缘」后点击字段可端到端高亮列级链路
+        <span class="explorer-muted hidden text-12px md:inline">
+          双击表节点切换中心视角；开启字段级血缘后点击字段高亮列级链路
         </span>
       </div>
 
       <div class="flex flex-wrap items-center gap-8px">
-        <span class="text-12px text-slate-500">数据组织分类:</span>
+        <span class="explorer-muted text-12px font-500">数据组织分类</span>
         <OrgCategoryBadge
           :category-id="tableDetail.effectiveOrgCatId"
           :code="tableDetail.orgLayerCode"
@@ -150,5 +156,5 @@ function handleDrillTable(tableId: CommonType.IdType) {
       :columns="tableDetail.columns"
       @drill-table="handleDrillTable"
     />
-  </NCard>
+  </section>
 </template>

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { NButton, NTag, NTooltip } from 'naive-ui';
-import type { DataTableColumns } from 'naive-ui';
+import type { DataTableColumns, DropdownOption } from 'naive-ui';
 import {
   fetchGetTableClassificationResults,
   fetchStdTableColumnCompliance,
@@ -321,7 +321,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
       row.isNullable === '0' ? (
         <span class="text-12px text-slate-700 font-600 dark:text-slate-200">否</span>
       ) : (
-        <span class="text-12px text-slate-400">是</span>
+        <span class="explorer-muted text-12px">是</span>
       )
   },
   {
@@ -333,7 +333,7 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
       row.defaultValue ? (
         <span class="text-12px font-mono opacity-80">{row.defaultValue}</span>
       ) : (
-        <span class="text-12px text-slate-400">-</span>
+        <span class="explorer-muted text-12px">-</span>
       )
   },
   {
@@ -416,12 +416,13 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
               }}
             </NTooltip>
           ) : (
-            <span
-              class="cursor-pointer text-11px text-slate-400 hover:text-primary"
+            <button
+              type="button"
+              class="explorer-focusable explorer-muted cursor-pointer border-0 bg-transparent p-0 text-12px hover:text-primary"
               onClick={() => openStandardCompliance('compliance')}
             >
               未贯标
-            </span>
+            </button>
           )}
           {comp?.codeSetCode && (
             <NTag size="tiny" bordered={false} type="success">
@@ -462,43 +463,55 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
     }
   }
 ]);
+
+const columnToolOptions = computed<DropdownOption[]>(() => [
+  {
+    key: 'scan',
+    label: scanningTable.value ? '敏感字段识别中...' : '敏感字段识别',
+    disabled: scanningTable.value
+  },
+  { key: 'compliance', label: '前往智能贯标' }
+]);
+
+function handleColumnToolSelect(key: string | number) {
+  if (key === 'scan') {
+    handleScanCurrentTable();
+  } else if (key === 'compliance') {
+    openStandardCompliance('compliance');
+  }
+}
 </script>
 
 <template>
-  <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px !p-14px">
+  <section class="explorer-panel flex-col-stretch gap-12px p-16px">
+    <!-- 第 1 行：标题 + 纯净覆盖摘要 + 克制右侧操作 -->
     <div class="flex flex-wrap items-center justify-between gap-10px">
-      <!-- 左侧：标题 + 轻胶囊覆盖率统计 -->
-      <div class="flex flex-wrap items-center gap-8px">
-        <span class="text-14px text-slate-800 font-600 dark:text-slate-100">字段结构明细</span>
-        <span
-          class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-600 tabular-nums dark:bg-white/8 dark:text-slate-300"
-        >
-          注释 {{ commentedCount }}/{{ allColumns.length }}
+      <div class="flex flex-wrap items-center gap-10px">
+        <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">字段结构明细</h3>
+        <span class="explorer-muted text-12px tabular-nums">
+          注释 {{ commentedCount }}/{{ allColumns.length }} · 业务含义 {{ meaningCount }}/{{ allColumns.length }}
         </span>
-        <span
-          class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-500 tabular-nums dark:bg-white/8 dark:text-slate-400"
-        >
-          业务含义 {{ meaningCount }}/{{ allColumns.length }}
-        </span>
-        <span
-          class="inline-flex cursor-pointer items-center rd-full bg-primary/10 px-8px py-2px text-11px text-primary font-500 tabular-nums hover:bg-primary/15"
+        <button
+          type="button"
+          class="explorer-focusable inline-flex cursor-pointer items-center rd-full border-0 bg-primary/10 px-8px py-2px text-12px text-primary font-500 tabular-nums transition-colors hover:bg-primary/16"
           title="点击前往数据标准中心执行一键贯标与安全分级派生"
           @click="openStandardCompliance('compliance')"
         >
           标准贯标 {{ stdConfirmedCount }}/{{ allColumns.length }}
-        </span>
-        <span
+        </button>
+        <button
           v-if="totalOpenDirtyCount > 0"
-          class="inline-flex cursor-pointer items-center gap-4px rd-full bg-rose-500/12 px-8px py-2px text-11px text-rose-600 font-600 tabular-nums"
+          type="button"
+          class="explorer-focusable inline-flex cursor-pointer items-center gap-4px rd-full border-0 bg-rose-500/12 px-8px py-2px text-12px text-rose-600 font-600 tabular-nums transition-colors hover:bg-rose-500/18 dark:text-rose-400"
           title="存在待处置的异常码值隔离或原值暂留项，点击前往处置"
           @click="openStandardCompliance('quarantine')"
         >
           <span class="h-6px w-6px rd-full bg-rose-500" />
           异常码值 {{ totalOpenDirtyCount }}
-        </span>
+        </button>
         <span
           v-if="modifiedCount > 0"
-          class="inline-flex items-center gap-5px rd-full bg-amber-500/12 px-8px py-2px text-11px text-amber-700 font-500 tabular-nums dark:bg-amber-400/15 dark:text-amber-300"
+          class="inline-flex items-center gap-5px rd-full bg-amber-500/12 px-8px py-2px text-12px text-amber-700 font-500 tabular-nums dark:bg-amber-400/15 dark:text-amber-300"
           title="悬停单元格可溯源物理原注释"
         >
           <span class="h-6px w-6px rd-full bg-amber-500" />
@@ -506,48 +519,74 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
         </span>
       </div>
 
-      <!-- 右侧：状态快筛 + 固定宽度搜索框 -->
-      <div class="flex flex-wrap items-center gap-8px">
-        <NRadioGroup v-model:value="filterMode" size="small" class="shrink-0">
-          <NRadioButton value="ALL">全部 ({{ allColumns.length }})</NRadioButton>
-          <NRadioButton value="MODIFIED">已修订 ({{ modifiedCount }})</NRadioButton>
-          <NRadioButton value="EMPTY">暂无注释 ({{ emptyCommentCount }})</NRadioButton>
-          <NRadioButton v-if="driftCount > 0" value="DRIFT">源已变 ({{ driftCount }})</NRadioButton>
-        </NRadioGroup>
-        <NInput
-          v-model:value="keyword"
-          size="small"
-          clearable
-          placeholder="搜索字段名 / 类型 / 注释..."
-          class="shrink-0 !w-240px"
-        >
-          <template #prefix>
-            <icon-carbon-search class="text-13px text-slate-400" />
-          </template>
-        </NInput>
-        <NButton
-          size="small"
-          type="warning"
-          ghost
-          class="shrink-0"
-          :loading="scanningTable"
-          @click="handleScanCurrentTable"
-        >
-          敏感字段识别
-        </NButton>
-        <NButton size="small" type="info" ghost class="shrink-0" @click="openStandardCompliance('compliance')">
-          智能贯标
-        </NButton>
-        <NButton v-if="canEdit" size="small" type="primary" ghost class="shrink-0" @click="importModalVisible = true">
+      <div class="flex items-center gap-8px">
+        <NButton v-if="canEdit" size="small" secondary @click="importModalVisible = true">
           <template #icon>
             <icon-carbon-upload class="text-14px" />
           </template>
           导入注释
         </NButton>
+        <NDropdown trigger="click" placement="bottom-end" :options="columnToolOptions" @select="handleColumnToolSelect">
+          <NButton size="small" secondary :loading="scanningTable">
+            治理工具
+            <icon-carbon-chevron-down class="ml-4px text-13px" />
+          </NButton>
+        </NDropdown>
       </div>
     </div>
 
-    <div class="overflow-hidden rd-8px border border-slate-200/80 dark:border-white/10">
+    <!-- 第 2 行：状态分段快筛 + 搜索框（宽窄屏均规整不折行） -->
+    <div class="flex flex-wrap items-center justify-between gap-10px">
+      <div class="explorer-segmented" role="group" aria-label="字段状态筛选">
+        <button
+          type="button"
+          class="explorer-seg-btn"
+          :class="{ 'is-selected': filterMode === 'ALL' }"
+          @click="filterMode = 'ALL'"
+        >
+          全部 ({{ allColumns.length }})
+        </button>
+        <button
+          type="button"
+          class="explorer-seg-btn"
+          :class="{ 'is-selected': filterMode === 'MODIFIED' }"
+          @click="filterMode = 'MODIFIED'"
+        >
+          已修订 ({{ modifiedCount }})
+        </button>
+        <button
+          type="button"
+          class="explorer-seg-btn"
+          :class="{ 'is-selected': filterMode === 'EMPTY' }"
+          @click="filterMode = 'EMPTY'"
+        >
+          暂无注释 ({{ emptyCommentCount }})
+        </button>
+        <button
+          v-if="driftCount > 0"
+          type="button"
+          class="explorer-seg-btn"
+          :class="{ 'is-selected': filterMode === 'DRIFT' }"
+          @click="filterMode = 'DRIFT'"
+        >
+          源已变 ({{ driftCount }})
+        </button>
+      </div>
+
+      <NInput
+        v-model:value="keyword"
+        size="small"
+        clearable
+        placeholder="搜索字段名 / 类型 / 注释..."
+        class="shrink-0 !w-240px"
+      >
+        <template #prefix>
+          <icon-carbon-search class="explorer-muted text-13px" />
+        </template>
+      </NInput>
+    </div>
+
+    <div class="explorer-table-wrap">
       <NDataTable
         size="small"
         striped
@@ -602,5 +641,5 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
         </div>
       </template>
     </NModal>
-  </NCard>
+  </section>
 </template>

@@ -86,11 +86,11 @@ watch(
 </script>
 
 <template>
-  <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px !p-14px">
+  <section class="explorer-panel flex-col-stretch gap-12px p-16px">
     <!-- 顶部清爽单行工具栏 -->
     <div class="flex flex-wrap items-center justify-between gap-10px">
       <div class="flex flex-wrap items-center gap-8px">
-        <span class="text-14px text-slate-800 font-600 dark:text-slate-100">DDL 建表语句</span>
+        <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">DDL 建表语句</h3>
         <NTag v-if="ddlResult?.dialectLabel" size="small" :bordered="false" type="primary">
           {{ ddlResult.dialectLabel }}
         </NTag>
@@ -104,32 +104,39 @@ watch(
         </NTag>
         <span
           v-if="ddlResult && (ddlResult.constraintCount > 0 || ddlResult.indexCount > 0)"
-          class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-600 tabular-nums dark:bg-white/8 dark:text-slate-300"
+          class="explorer-pill tabular-nums"
         >
           约束 {{ ddlResult.constraintCount }} · 索引 {{ ddlResult.indexCount }}
         </span>
-        <span
-          v-if="ddlResult"
-          class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-500 tabular-nums dark:bg-white/8 dark:text-slate-400"
-        >
+        <span v-if="ddlResult" class="explorer-pill tabular-nums">
           {{ lineCount }} 行 · {{ ddlResult.durationMs }} ms
         </span>
       </div>
 
       <div class="flex flex-wrap items-center gap-8px">
-        <NRadioGroup v-model:value="commentMode" size="small" class="shrink-0">
-          <NRadioButton value="SOURCE">源库原生</NRadioButton>
-          <NRadioButton value="GOVERNED">
-            <span class="inline-flex items-center gap-4px">
-              <span>含修订注释</span>
-              <span
-                v-if="ddlResult?.hasGovernedComments"
-                class="h-6px w-6px rd-full bg-amber-500"
-                title="该表或字段存在天枢人工修订注释"
-              />
-            </span>
-          </NRadioButton>
-        </NRadioGroup>
+        <div class="explorer-segmented" role="group" aria-label="注释来源模式">
+          <button
+            type="button"
+            class="explorer-seg-btn"
+            :class="{ 'is-selected': commentMode === 'SOURCE' }"
+            @click="commentMode = 'SOURCE'"
+          >
+            源库原生
+          </button>
+          <button
+            type="button"
+            class="explorer-seg-btn"
+            :class="{ 'is-selected': commentMode === 'GOVERNED' }"
+            @click="commentMode = 'GOVERNED'"
+          >
+            <span>含修订注释</span>
+            <span
+              v-if="ddlResult?.hasGovernedComments"
+              class="h-6px w-6px rd-full bg-amber-500"
+              title="该表或字段存在天枢人工修订注释"
+            />
+          </button>
+        </div>
 
         <NCheckbox v-model:checked="wordWrap" size="small">自动换行</NCheckbox>
 
@@ -139,17 +146,17 @@ watch(
           </template>
           刷新
         </NButton>
-        <NButton size="small" type="primary" ghost :disabled="!ddlResult?.ddl" @click="handleCopyDdl">
-          <template #icon>
-            <icon-carbon-copy class="text-14px" />
-          </template>
-          复制
-        </NButton>
         <NButton size="small" secondary :disabled="!ddlResult?.ddl" @click="handleDownloadSql">
           <template #icon>
             <icon-carbon-download class="text-14px" />
           </template>
           下载 .sql
+        </NButton>
+        <NButton size="small" type="primary" :disabled="!ddlResult?.ddl" @click="handleCopyDdl">
+          <template #icon>
+            <icon-carbon-copy class="text-14px" />
+          </template>
+          复制
         </NButton>
       </div>
     </div>
@@ -157,28 +164,29 @@ watch(
     <!-- 离线降级原因提示（仅降级时展示） -->
     <div
       v-if="ddlResult?.source === 'METADATA_FALLBACK' && ddlResult.fallbackReason"
-      class="flex items-center gap-8px rd-6px border border-amber-200/80 bg-amber-50/70 px-12px py-8px text-12px text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+      class="flex items-center gap-8px rd-8px border border-amber-200/80 bg-amber-50/70 px-12px py-8px text-12px text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
     >
       <span class="h-6px w-6px shrink-0 rd-full bg-amber-500" />
       <span>{{ ddlResult.fallbackReason }}</span>
     </div>
 
-    <!-- SQL 语法高亮展示区（内置 highlight.js 离线高亮，自动适配亮暗双主题） -->
+    <!-- SQL 语法高亮展示区（内置 highlight.js 离线高亮 + NScrollbar 消除原生粗滚动条） -->
     <NSpin :show="loading">
       <NEmpty v-if="!loading && !ddlResult?.ddl" description="暂未获取到该表的 DDL 语句" class="py-48px" />
-      <div
-        v-else
-        class="max-h-580px overflow-auto rd-8px border border-slate-200/80 bg-slate-50/70 p-14px dark:border-white/10 dark:bg-white/4"
-      >
-        <NCode
-          :code="ddlResult?.ddl || ''"
-          :hljs="hljs"
-          language="sql"
-          show-line-numbers
-          :word-wrap="wordWrap"
-          class="text-13px leading-relaxed"
-        />
+      <div v-else class="explorer-table-wrap bg-slate-50/70 dark:bg-white/4">
+        <NScrollbar style="max-height: 580px" x-scrollable>
+          <div class="p-14px">
+            <NCode
+              :code="ddlResult?.ddl || ''"
+              :hljs="hljs"
+              language="sql"
+              show-line-numbers
+              :word-wrap="wordWrap"
+              class="text-13px leading-relaxed"
+            />
+          </div>
+        </NScrollbar>
       </div>
     </NSpin>
-  </NCard>
+  </section>
 </template>

@@ -282,7 +282,7 @@ onMounted(() => {
   <div class="flex flex-col gap-3.5 p-4">
     <!-- 顶部统一向导工具栏与紧凑步骤条 -->
     <header
-      class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
+      class="shrink-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-neutral-800 dark:bg-neutral-950"
     >
       <!-- 第一排：返回 · 任务标题与状态 · 操作组 -->
       <div

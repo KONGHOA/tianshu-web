@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { computed, h, ref, watch } from 'vue';
+import { computed, h, onBeforeUnmount, ref, watch } from 'vue';
 import { NButton, NCheckbox, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import IconCarbonDataBase from '~icons/carbon/data-base';
@@ -144,9 +144,9 @@ const schemas = ref<Api.Metadata.MetaSchemaItem[]>([]);
 const tables = ref<Api.Metadata.MetaTableListItem[]>([]);
 
 const objectTypeOptions = [
-  { label: '物理表 (TABLE)', value: 'TABLE' },
-  { label: '视图 (VIEW)', value: 'VIEW' },
-  { label: '物化视图 (MATERIALIZED_VIEW)', value: 'MATERIALIZED_VIEW' }
+  { label: '数据表', value: 'TABLE' },
+  { label: '视图', value: 'VIEW' },
+  { label: '物化视图', value: 'MATERIALIZED_VIEW' }
 ];
 
 const sortOptions = [
@@ -211,12 +211,42 @@ async function loadData() {
   }
 }
 
+let keywordTimer: ReturnType<typeof setTimeout> | null = null;
+
+function handleKeywordInput() {
+  if (keywordTimer) clearTimeout(keywordTimer);
+  keywordTimer = setTimeout(() => {
+    handleSearch();
+  }, 280);
+}
+
+onBeforeUnmount(() => {
+  if (keywordTimer) clearTimeout(keywordTimer);
+});
+
+const hasActiveFilters = computed(
+  () =>
+    Boolean(keyword.value.trim()) ||
+    Boolean(objectType.value) ||
+    onlyCommentChanged.value ||
+    sortCombo.value !== 'tableName:asc'
+);
+
+const pageRangeText = computed(() => {
+  if (total.value <= 0) return '共 0 条记录';
+  const start = (pageNum.value - 1) * pageSize.value + 1;
+  const end = Math.min(pageNum.value * pageSize.value, total.value);
+  return `显示第 ${start}–${end} 条，共 ${total.value} 条`;
+});
+
 function handleSearch() {
+  if (keywordTimer) clearTimeout(keywordTimer);
   pageNum.value = 1;
   loadData();
 }
 
 function handleReset() {
+  if (keywordTimer) clearTimeout(keywordTimer);
   keyword.value = '';
   objectType.value = null;
   onlyCommentChanged.value = false;
@@ -265,7 +295,7 @@ const databaseColumns = computed<DataTableColumns<Api.Metadata.MetaDatabaseItem>
     title: '业务 / 物理说明',
     minWidth: 200,
     ellipsis: { tooltip: true },
-    render: row => row.displayComment || <span class="text-slate-400">暂无说明</span>
+    render: row => row.displayComment || <span class="explorer-muted">暂无说明</span>
   },
   {
     key: 'schemaCount',
@@ -282,7 +312,7 @@ const databaseColumns = computed<DataTableColumns<Api.Metadata.MetaDatabaseItem>
     render: row => (
       <span class="tabular-nums">
         <strong>{row.tableCount}</strong>
-        {row.viewCount > 0 && <span class="ml-4px text-11px text-slate-400">/ {row.viewCount} 视图</span>}
+        {row.viewCount > 0 && <span class="explorer-muted ml-4px text-12px">/ {row.viewCount} 视图</span>}
       </span>
     )
   },
@@ -338,7 +368,7 @@ const schemaColumns = computed<DataTableColumns<Api.Metadata.MetaSchemaItem>>(()
     key: 'dbName',
     title: '所属库',
     width: 120,
-    render: row => <span class="text-12px text-slate-500 font-mono">{row.dbName}</span>
+    render: row => <span class="explorer-muted text-12px font-mono">{row.dbName}</span>
   },
   {
     key: 'orgLayerCode',
@@ -392,7 +422,7 @@ const schemaColumns = computed<DataTableColumns<Api.Metadata.MetaSchemaItem>>(()
     title: '业务 / 物理说明',
     minWidth: 200,
     ellipsis: { tooltip: true },
-    render: row => row.displayComment || <span class="text-slate-400">暂无说明</span>
+    render: row => row.displayComment || <span class="explorer-muted">暂无说明</span>
   },
   {
     key: 'tableCount',
@@ -467,12 +497,12 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
             </NTag>
             {row.objectType === 'VIEW' && (
               <NTag size="tiny" bordered={false} type="info">
-                VIEW
+                视图
               </NTag>
             )}
             {row.objectType === 'MATERIALIZED_VIEW' && (
               <NTag size="tiny" bordered={false} type="warning">
-                MV · 物化视图
+                物化视图
               </NTag>
             )}
             {(row.sourceCommentChanged === '1' || row.hasColCommentChanged) && (
@@ -550,7 +580,7 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
       row.businessMeaning ? (
         <span class="text-12px">{row.businessMeaning}</span>
       ) : (
-        <span class="text-12px text-slate-400">-</span>
+        <span class="explorer-muted text-12px">-</span>
       )
   },
   {
@@ -570,12 +600,12 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
         <div class="font-600">{formatCount(row.rowCount)}</div>
         <div
           class={[
-            'text-11px',
+            'text-11.5px',
             (row.latestRowDelta ?? 0) > 0
               ? 'text-emerald-600 dark:text-emerald-400'
               : (row.latestRowDelta ?? 0) < 0
-                ? 'text-rose-500'
-                : 'text-slate-400'
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'explorer-muted'
           ]}
         >
           日 {formatDelta(row.latestRowDelta)}
@@ -601,7 +631,7 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.MetaTableListItem>>(
     key: 'lastSyncTime',
     title: '最近同步时间',
     width: 158,
-    render: row => <span class="text-12px text-slate-500">{row.lastSyncTime || '-'}</span>
+    render: row => <span class="explorer-muted text-12px tabular-nums">{row.lastSyncTime || '-'}</span>
   },
   {
     key: 'operate',
@@ -628,8 +658,8 @@ watch(
 </script>
 
 <template>
-  <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-12px">
-    <!-- 顶部检索、筛选与排序工具栏 -->
+  <section class="explorer-panel flex-col-stretch gap-12px p-16px">
+    <!-- 顶部检索、筛选与排序工具栏（防抖实时检索，去除冗余查询按钮） -->
     <div class="flex flex-wrap items-center justify-between gap-10px">
       <div class="flex flex-wrap items-center gap-8px">
         <NInput
@@ -644,8 +674,14 @@ watch(
                 : '搜索表名 / 表注释 / 业务含义...'
           "
           class="shrink-0 !w-260px"
+          @input="handleKeywordInput"
           @keyup.enter="handleSearch"
-        />
+          @clear="handleSearch"
+        >
+          <template #prefix>
+            <icon-carbon-search class="explorer-muted text-13px" />
+          </template>
+        </NInput>
         <template v-if="mode === 'tables'">
           <NSelect
             v-model:value="objectType"
@@ -653,25 +689,23 @@ watch(
             clearable
             :options="objectTypeOptions"
             placeholder="对象类型"
-            class="w-135px"
+            class="w-120px"
             @update:value="handleSearch"
           />
-          <NSelect v-model:value="sortCombo" size="small" :options="sortOptions" class="w-160px" />
+          <NSelect v-model:value="sortCombo" size="small" :options="sortOptions" class="w-156px" />
           <NCheckbox v-model:checked="onlyCommentChanged" @update:checked="handleSearch">仅看源注释已变</NCheckbox>
         </template>
-        <NButton size="small" type="primary" ghost @click="handleSearch">查询</NButton>
-        <NButton size="small" @click="handleReset">重置</NButton>
+        <NButton v-if="hasActiveFilters" size="small" quaternary @click="handleReset">重置</NButton>
       </div>
 
-      <div class="flex items-center gap-8px text-12px text-slate-500 dark:text-slate-400">
-        <NTag size="small" :bordered="false" type="primary">
+      <div class="flex items-center gap-8px text-12px">
+        <span class="explorer-pill tabular-nums">
           共 {{ total }} {{ mode === 'databases' ? '个数据库' : mode === 'schemas' ? '个 Schema' : '张表 / 视图' }}
-        </NTag>
+        </span>
         <NButton
           v-if="mode === 'tables' && schemaId && hasAuth('metadata:catalog:edit')"
           size="small"
-          type="primary"
-          ghost
+          secondary
           @click="importModalVisible = true"
         >
           <template #icon>
@@ -682,40 +716,51 @@ watch(
       </div>
     </div>
 
-    <!-- 全量分层实体表格 -->
-    <NDataTable
-      v-if="mode === 'databases'"
-      size="small"
-      :loading="loading"
-      :columns="databaseColumns"
-      :data="databases"
-      :row-key="r => r.dbId"
-      :scroll-x="960"
-    />
-
-    <NDataTable
-      v-else-if="mode === 'schemas'"
-      size="small"
-      :loading="loading"
-      :columns="schemaColumns"
-      :data="schemas"
-      :row-key="r => r.schemaId"
-      :scroll-x="960"
-    />
-
-    <template v-else>
+    <!-- 全量分层实体表格（统一圆角轻框 + 斑马纹节奏） -->
+    <div v-if="mode === 'databases'" class="explorer-table-wrap">
       <NDataTable
         size="small"
+        striped
+        :bordered="false"
+        :single-line="false"
         :loading="loading"
-        :columns="tableColumns"
-        :data="tables"
-        :row-key="r => r.tableId"
-        :scroll-x="1180"
+        :columns="databaseColumns"
+        :data="databases"
+        :row-key="r => r.dbId"
+        :scroll-x="960"
       />
-      <div class="flex items-center justify-between pt-4px">
-        <span class="text-12px text-slate-400">
-          支持全量分页浏览当前层级全部物理表与视图，点击表名查看字段结构、数据画像与数据预览
-        </span>
+    </div>
+
+    <div v-else-if="mode === 'schemas'" class="explorer-table-wrap">
+      <NDataTable
+        size="small"
+        striped
+        :bordered="false"
+        :single-line="false"
+        :loading="loading"
+        :columns="schemaColumns"
+        :data="schemas"
+        :row-key="r => r.schemaId"
+        :scroll-x="960"
+      />
+    </div>
+
+    <template v-else>
+      <div class="explorer-table-wrap">
+        <NDataTable
+          size="small"
+          striped
+          :bordered="false"
+          :single-line="false"
+          :loading="loading"
+          :columns="tableColumns"
+          :data="tables"
+          :row-key="r => r.tableId"
+          :scroll-x="1180"
+        />
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-8px pt-2px">
+        <span class="explorer-muted text-12px tabular-nums">{{ pageRangeText }}</span>
         <NPagination
           v-model:page="pageNum"
           v-model:page-size="pageSize"
@@ -742,5 +787,5 @@ watch(
       :target-name="schemaName"
       @imported="loadData"
     />
-  </NCard>
+  </section>
 </template>

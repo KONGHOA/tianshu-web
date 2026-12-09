@@ -89,7 +89,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
     width: 48,
     align: 'center',
     fixed: 'left',
-    render: (_row, rowIndex) => <span class="text-11px text-slate-400 tabular-nums">{rowIndex + 1}</span>
+    render: (_row, rowIndex) => <span class="explorer-muted text-12px tabular-nums">{rowIndex + 1}</span>
   };
 
   const dataCols: DataTableColumns<Record<string, any>> = (sampleResult.value?.columns || []).map(col => {
@@ -139,9 +139,9 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                 </div>
 
                 {/* 第二行：中文注释 + 紧凑数据类型 */}
-                <div class="min-w-0 flex items-center justify-between gap-6px text-11px font-normal">
-                  <span class="truncate text-slate-500 dark:text-slate-400">{comment || '-'}</span>
-                  <span class="shrink-0 text-10px text-slate-400 font-mono lowercase">
+                <div class="min-w-0 flex items-center justify-between gap-6px text-11.5px font-normal">
+                  <span class="explorer-muted truncate">{comment || '-'}</span>
+                  <span class="explorer-muted shrink-0 text-11.5px font-mono lowercase">
                     {col.rawDataType || col.dataType}
                   </span>
                 </div>
@@ -161,7 +161,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                       NN
                     </NTag>
                   )}
-                  <span class="text-11px text-slate-400 font-mono">{col.rawDataType || col.dataType}</span>
+                  <span class="explorer-muted text-11.5px font-mono">{col.rawDataType || col.dataType}</span>
                 </div>
                 {comment && <div class="text-slate-600 dark:text-slate-300">注释：{comment}</div>}
                 {meaning && <div class="text-11px text-slate-500 dark:text-slate-400">业务含义：{meaning}</div>}
@@ -179,14 +179,14 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
         const val = row[col.columnName];
         if (val === null || val === undefined) {
           return (
-            <span class="inline-block rd-4px bg-slate-100/90 px-6px py-1px text-11px text-slate-400 font-mono italic dark:bg-white/6">
+            <span class="explorer-muted inline-block rd-4px bg-slate-100/90 px-6px py-1px text-11.5px font-mono italic dark:bg-white/6">
               NULL
             </span>
           );
         }
         if (val === '') {
           return (
-            <span class="inline-block rd-4px bg-slate-100/90 px-6px py-1px text-11px text-slate-400 italic dark:bg-white/6">
+            <span class="explorer-muted inline-block rd-4px bg-slate-100/90 px-6px py-1px text-11.5px italic dark:bg-white/6">
               空串
             </span>
           );
@@ -256,46 +256,36 @@ watch(
 </script>
 
 <template>
-  <NCard size="small" :bordered="false" class="card-wrapper" content-class="flex-col-stretch gap-10px !p-14px">
+  <section class="explorer-panel flex-col-stretch gap-12px p-16px">
     <!-- 极简顶栏：只读样例说明 + 精简状态 + 刷新 -->
     <div class="flex flex-wrap items-center justify-between gap-10px">
-      <div class="flex items-center gap-8px">
-        <span class="text-14px text-slate-800 font-600 dark:text-slate-100">样例数据预览</span>
-        <span class="text-12px text-slate-400">仅展示前 20 条脱敏样例，用于了解表数据形态</span>
+      <div class="flex flex-wrap items-center gap-8px">
+        <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">样例数据预览</h3>
+        <span class="explorer-muted text-12px">仅展示前 20 条脱敏样例，用于了解表数据形态</span>
       </div>
 
       <div class="flex items-center gap-6px text-12px">
-        <span
-          v-if="sampleResult"
-          class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-600 tabular-nums dark:bg-white/8 dark:text-slate-300"
-        >
-          {{ sampleResult.returnedRows }} / 20 条
-        </span>
+        <span v-if="sampleResult" class="explorer-pill tabular-nums">{{ sampleResult.returnedRows }} / 20 条</span>
         <span
           v-if="sampleResult && sampleResult.maskedColumnCount > 0"
-          class="inline-flex items-center gap-3px rd-full bg-amber-500/12 px-8px py-2px text-11px text-amber-700 font-500 tabular-nums dark:bg-amber-400/15 dark:text-amber-300"
+          class="inline-flex items-center gap-3px rd-full bg-amber-500/12 px-8px py-2px text-12px text-amber-700 font-500 tabular-nums dark:bg-amber-400/15 dark:text-amber-300"
         >
-          <icon-carbon-locked class="text-11px" />
+          <icon-carbon-locked class="text-12px" />
           已脱敏 {{ sampleResult.maskedColumnCount }} 列
         </span>
-        <span
-          v-if="sampleResult"
-          class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px text-slate-500 tabular-nums dark:bg-white/8 dark:text-slate-400"
-        >
-          {{ sampleResult.durationMs }} ms
-        </span>
+        <span v-if="sampleResult" class="explorer-pill tabular-nums">{{ sampleResult.durationMs }} ms</span>
         <NTooltip trigger="hover">
           <template #trigger>
-            <icon-carbon-security class="cursor-help text-14px text-primary" />
+            <icon-carbon-security class="cursor-help text-15px text-primary" />
           </template>
           <span>实时动态脱敏保护，不支持条件查询，预览行为已记入审计日志</span>
         </NTooltip>
-        <NButton size="tiny" secondary :loading="loading" @click="loadSample">刷新</NButton>
+        <NButton size="small" secondary :loading="loading" @click="loadSample">刷新</NButton>
       </div>
     </div>
 
-    <!-- 列表主体：与「数据画像」保持完全一致的清爽边框表格样式 -->
-    <div class="overflow-hidden rd-8px border border-slate-200/80 dark:border-white/10">
+    <!-- 列表主体：统一圆角轻框表格样式 -->
+    <div class="explorer-table-wrap">
       <NDataTable
         size="small"
         striped
@@ -309,5 +299,5 @@ watch(
         :max-height="560"
       />
     </div>
-  </NCard>
+  </section>
 </template>

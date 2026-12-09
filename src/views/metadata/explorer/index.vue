@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, h, onActivated, onMounted, ref, watch } from 'vue';
+import { computed, h, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NCheckbox } from 'naive-ui';
+import { type DropdownOption, NCheckbox } from 'naive-ui';
 import {
   fetchCatalogDatabases,
   fetchCatalogSchemas,
@@ -16,6 +16,8 @@ import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
 import { useOrgCategoryTree } from '@/hooks/business/org-category';
 import DatasourceTypeIcon from '../components/datasource-type-icon.vue';
+import { formatCount } from './utils';
+import './explorer.css';
 import HierarchyEntitiesPanel from './modules/hierarchy-entities-panel.vue';
 import SyncScheduleDrawer from './modules/sync-schedule-drawer.vue';
 import TableColumnsTab from './modules/table-columns-tab.vue';
@@ -178,8 +180,10 @@ const dsFilterKeyword = ref('');
 // 顶栏当前数据源表快搜状态
 const quickKeyword = ref('');
 const quickSearching = ref(false);
+const quickFocused = ref(false);
 const quickResults = ref<Api.Metadata.CatalogTreeNode[]>([]);
 const searchPopoverShow = ref(false);
+let quickSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
 let internalRouteSync = false;
 let redirectingToCenter = false;
@@ -246,24 +250,24 @@ function findDatasourceNode(dsId: CommonType.IdType | string | null | undefined)
   return datasourceList.value.find(d => String(d.id) === target);
 }
 
-function syncExplorerTabMeta(dsName?: string) {
+function syncExplorerTabMeta(_dsName?: string) {
   if (route.name !== 'metadata_explorer') return;
-  const labelName = dsName || activeDsName.value;
-  if (labelName) {
-    tabStore.setTabLabel(`${labelName} · 元数据`, EXPLORER_PATH);
-  }
+  tabStore.setTabLabel('元数据探索', EXPLORER_PATH);
   const tab = tabStore.tabs.find(t => t.id === EXPLORER_PATH);
   if (tab) {
     tab.fullPath = route.fullPath;
   }
 }
 
-async function syncRouteQuery(next: {
-  dsId: CommonType.IdType;
-  dbId?: CommonType.IdType | null;
-  schemaId?: CommonType.IdType | null;
-  tableId?: CommonType.IdType | null;
-}) {
+async function syncRouteQuery(
+  next: {
+    dsId: CommonType.IdType;
+    dbId?: CommonType.IdType | null;
+    schemaId?: CommonType.IdType | null;
+    tableId?: CommonType.IdType | null;
+  },
+  historyMode: 'push' | 'replace' = 'push'
+) {
   if (route.name !== 'metadata_explorer') return;
 
   const query: Record<string, string> = {
@@ -282,7 +286,11 @@ async function syncRouteQuery(next: {
   if (!same) {
     internalRouteSync = true;
     try {
-      await router.replace({ path: EXPLORER_PATH, query });
+      if (historyMode === 'replace') {
+        await router.replace({ path: EXPLORER_PATH, query });
+      } else {
+        await router.push({ path: EXPLORER_PATH, query });
+      }
     } finally {
       internalRouteSync = false;
     }
@@ -330,7 +338,11 @@ function applyDatasourceContext(ds: Api.Metadata.CatalogTreeNode, resetTab = tru
   }
 }
 
-async function enterDatasource(ds: Api.Metadata.CatalogTreeNode, updateUrl = true) {
+async function enterDatasource(
+  ds: Api.Metadata.CatalogTreeNode,
+  updateUrl = true,
+  historyMode: 'push' | 'replace' = 'push'
+) {
   applyDatasourceContext(ds, true);
   quickKeyword.value = '';
   quickResults.value = [];
@@ -359,7 +371,7 @@ async function enterDatasource(ds: Api.Metadata.CatalogTreeNode, updateUrl = tru
     };
     dbTab.value = 'schemas';
     if (updateUrl) {
-      await syncRouteQuery({ dsId: ds.id, dbId: virtualDb.dbId });
+      await syncRouteQuery({ dsId: ds.id, dbId: virtualDb.dbId }, historyMode);
     } else {
       lastHydratedFullPath = route.fullPath;
       syncExplorerTabMeta(ds.label);
@@ -368,7 +380,7 @@ async function enterDatasource(ds: Api.Metadata.CatalogTreeNode, updateUrl = tru
   }
 
   if (updateUrl) {
-    await syncRouteQuery({ dsId: ds.id });
+    await syncRouteQuery({ dsId: ds.id }, historyMode);
   } else {
     lastHydratedFullPath = route.fullPath;
     syncExplorerTabMeta(ds.label);
@@ -586,16 +598,19 @@ async function hydrateFromRoute(force = false) {
       const detail = await loadTableDetail(queryTableId, false);
       if (detail) {
         if (String(detail.dsId) !== queryDsId) {
-          await syncRouteQuery({
-            dsId: detail.dsId,
-            dbId: detail.dbId,
-            schemaId: detail.schemaId,
-            tableId: detail.tableId
-          });
+          await syncRouteQuery(
+            {
+              dsId: detail.dsId,
+              dbId: detail.dbId,
+              schemaId: detail.schemaId,
+              tableId: detail.tableId
+            },
+            'replace'
+          );
         }
         return;
       }
-      await enterDatasource(dsHit, true);
+      await enterDatasource(dsHit, true, 'replace');
       return;
     }
 
@@ -649,13 +664,33 @@ async function hydrateFromRoute(force = false) {
     }
 
     // 默认落到绑定的数据源根级
-    await enterDatasource(dsHit, Boolean(queryDbId || querySchemaId || queryTableId));
+    await enterDatasource(dsHit, Boolean(queryDbId || querySchemaId || queryTableId), 'replace');
   } finally {
     initializing.value = false;
   }
 }
 
+function handleQuickKeywordInput() {
+  if (quickSearchTimer) clearTimeout(quickSearchTimer);
+  if (!quickKeyword.value.trim()) {
+    quickResults.value = [];
+    searchPopoverShow.value = false;
+    return;
+  }
+  quickSearchTimer = setTimeout(() => {
+    handleQuickSearch();
+  }, 280);
+}
+
+function handleClearQuickSearch() {
+  if (quickSearchTimer) clearTimeout(quickSearchTimer);
+  quickKeyword.value = '';
+  quickResults.value = [];
+  searchPopoverShow.value = false;
+}
+
 async function handleQuickSearch() {
+  if (quickSearchTimer) clearTimeout(quickSearchTimer);
   const kw = quickKeyword.value.trim();
   if (!kw || !activeDsId.value) {
     quickResults.value = [];
@@ -797,6 +832,65 @@ function handleAfterSynced() {
   }
 }
 
+const tableObjectTypeLabel = computed(() => {
+  const t = tableDetail.value?.objectType;
+  if (t === 'MATERIALIZED_VIEW') return '物化视图';
+  if (t === 'VIEW') return '视图';
+  return '数据表';
+});
+
+const tableSubtitle = computed(() =>
+  (tableDetail.value?.displayComment || tableDetail.value?.displayName || '').trim()
+);
+
+const showEntityRibbon = computed(
+  () =>
+    (viewLevel.value === 'DATABASE' && Boolean(ctx.value.dbId) && !isVirtualDefaultDb.value) ||
+    (viewLevel.value === 'SCHEMA' && Boolean(ctx.value.schemaId)) ||
+    (viewLevel.value === 'TABLE' && Boolean(tableDetail.value))
+);
+
+const showTabBar = computed(() =>
+  Boolean(
+    (viewLevel.value === 'TABLE' && tableDetail.value) ||
+    (viewLevel.value === 'DATASOURCE' && activeDsId.value) ||
+    (viewLevel.value === 'DATABASE' && activeDsId.value && ctx.value.dbId) ||
+    (viewLevel.value === 'SCHEMA' && activeDsId.value && ctx.value.schemaId)
+  )
+);
+
+const tableMoreOptions = computed<DropdownOption[]>(() => [
+  { key: 'ingestion', label: '一键配置贴源接入' },
+  { key: 'schedule', label: '同步调度与执行流水' },
+  { key: 'refresh', label: '刷新表详情' }
+]);
+
+function handleTableMoreSelect(key: string | number) {
+  if (key === 'schedule') {
+    syncDrawerVisible.value = true;
+    return;
+  }
+  if (!tableDetail.value) return;
+  if (key === 'refresh') {
+    loadTableDetail(tableDetail.value.tableId, false);
+    return;
+  }
+  if (key === 'ingestion') {
+    router.push({
+      path: '/integration/jobs',
+      query: {
+        action: 'create',
+        sourceDsId: String(tableDetail.value.dsId),
+        sourceTableId: String(tableDetail.value.tableId),
+        sourceTableName: tableDetail.value.schemaName
+          ? `${tableDetail.value.schemaName}.${tableDetail.value.tableName}`
+          : tableDetail.value.tableName,
+        jobName: `${tableDetail.value.tableName} 贴源接入`
+      }
+    });
+  }
+}
+
 watch(
   () => route.fullPath,
   () => {
@@ -813,15 +907,19 @@ onMounted(() => {
 onActivated(() => {
   hydrateFromRoute(false);
 });
+
+onBeforeUnmount(() => {
+  if (quickSearchTimer) clearTimeout(quickSearchTimer);
+});
 </script>
 
 <template>
   <div class="min-h-560px flex-col-stretch gap-12px">
-    <!-- 单卡片上下文顶栏：返回数据源管理 | 合并式可点击面包屑（含不可清空平级数据源切换） | 库内快搜与同步操作 -->
-    <NCard size="small" :bordered="false" class="card-wrapper" content-class="!px-14px !py-10px">
-      <!-- 主行：左侧返回 + 身份路径，右侧检索 + 操作 -->
-      <div class="min-h-32px flex flex-wrap items-center justify-between gap-x-12px gap-y-8px">
-        <!-- 左侧：返回 + 分隔线 + 合并面包屑 -->
+    <!-- 一体化文档命令头：第 1 行路径与主操作 | 第 2 行实体语义条（按需） | 第 3 行无缝页签栏 -->
+    <header class="explorer-shell shrink-0 overflow-hidden">
+      <!-- 第 1 行：极简工具栏（返回 + 纯净面包屑路径 | 库内快搜 + 单一主按钮 + 溢出菜单） -->
+      <div class="min-h-52px flex flex-wrap items-center justify-between gap-x-14px gap-y-8px px-16px py-10px">
+        <!-- 左侧：返回 + 细竖线 + 纯净层级面包屑 -->
         <div class="min-w-0 flex flex-1 items-center gap-6px">
           <NTooltip trigger="hover">
             <template #trigger>
@@ -841,14 +939,14 @@ onActivated(() => {
             返回数据源管理
           </NTooltip>
 
-          <NDivider vertical class="shrink-0 !mx-2px" />
+          <span class="mx-2px h-16px w-1px shrink-0 bg-slate-200 dark:bg-white/12" aria-hidden="true" />
 
-          <div class="min-w-0 flex flex-wrap items-center gap-4px">
+          <nav aria-label="元数据层级路径" class="min-w-0 flex flex-wrap items-center gap-4px">
             <!-- 锚点 1：已绑定数据源（深层点击名称回数据源根级；右侧 ▾ 始终可平级切库且不可清空） -->
             <button
               v-if="!isRootBreadcrumbMode && activeDsId"
               type="button"
-              class="inline-flex max-w-220px cursor-pointer items-center gap-6px rd-6px border-0 bg-transparent px-4px py-2px text-13px text-slate-600 font-500 transition-colors hover:bg-slate-100 hover:text-primary dark:text-slate-300 dark:hover:bg-white/8"
+              class="explorer-focusable inline-flex max-w-220px cursor-pointer items-center gap-6px rd-6px border-0 bg-transparent px-6px py-3px text-13px text-slate-600 font-500 transition-colors hover:bg-slate-100 hover:text-primary dark:text-slate-300 dark:hover:bg-white/8"
               @click="jumpToDatasource"
             >
               <DatasourceTypeIcon :type="activeDsType" :size="20" class="shrink-0" />
@@ -859,7 +957,7 @@ onActivated(() => {
               v-model:show="dsSwitcherShow"
               trigger="click"
               placement="bottom-start"
-              :width="310"
+              :width="320"
               @update:show="
                 show => {
                   if (!show) dsFilterKeyword = '';
@@ -870,17 +968,17 @@ onActivated(() => {
                 <button
                   v-if="isRootBreadcrumbMode"
                   type="button"
-                  class="inline-flex max-w-280px cursor-pointer items-center gap-6px rd-6px border-0 bg-transparent px-6px py-3px text-15px text-slate-800 font-700 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/8"
+                  class="explorer-focusable inline-flex max-w-280px cursor-pointer items-center gap-6px rd-6px border-0 bg-transparent px-6px py-3px text-15px text-slate-900 font-700 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/8"
                   title="点击切换已接入数据源"
                 >
                   <DatasourceTypeIcon :type="activeDsType" :size="22" class="shrink-0" />
                   <span class="truncate">{{ activeDsName || '加载中...' }}</span>
-                  <icon-carbon-chevron-down class="shrink-0 text-14px text-slate-400" />
+                  <icon-carbon-chevron-down class="explorer-muted shrink-0 text-14px" />
                 </button>
                 <button
                   v-else
                   type="button"
-                  class="inline-flex cursor-pointer items-center justify-center rd-4px border-0 bg-transparent p-3px text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                  class="explorer-focusable explorer-muted inline-flex cursor-pointer items-center justify-center rd-4px border-0 bg-transparent p-4px transition-colors hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-slate-100"
                   title="切换其他数据源"
                   aria-label="切换其他数据源"
                 >
@@ -891,45 +989,51 @@ onActivated(() => {
               <div class="flex flex-col gap-8px">
                 <NInput v-model:value="dsFilterKeyword" size="small" clearable placeholder="筛选数据源名称 / 地址...">
                   <template #prefix>
-                    <icon-carbon-search class="text-13px text-slate-400" />
+                    <icon-carbon-search class="explorer-muted text-13px" />
                   </template>
                 </NInput>
 
                 <NSpin :show="dsLoading">
-                  <div class="max-h-260px flex flex-col gap-4px overflow-y-auto">
-                    <NEmpty
-                      v-if="!dsLoading && filteredDatasourceList.length === 0"
-                      description="无匹配数据源"
-                      size="small"
-                      class="py-16px"
-                    />
-                    <div
-                      v-for="ds in filteredDatasourceList"
-                      :key="String(ds.id)"
-                      class="flex cursor-pointer items-center justify-between gap-8px rd-6px px-8px py-6px transition-colors"
-                      :class="
-                        String(ds.id) === activeDsIdStr
-                          ? 'bg-primary/10 text-primary'
-                          : 'hover:bg-slate-100 dark:hover:bg-white/8'
-                      "
-                      @click="handleSwitchDatasource(ds)"
-                    >
-                      <div class="min-w-0 flex items-center gap-8px">
-                        <DatasourceTypeIcon :type="ds.dsType || 'postgresql'" :size="22" class="shrink-0" />
-                        <div class="min-w-0">
-                          <div class="truncate text-13px font-600">{{ ds.label }}</div>
-                          <div v-if="ds.subLabel" class="truncate text-11px text-slate-400 font-mono">
-                            {{ ds.subLabel }}
+                  <NScrollbar style="max-height: 260px">
+                    <div class="flex flex-col gap-3px pr-4px">
+                      <NEmpty
+                        v-if="!dsLoading && filteredDatasourceList.length === 0"
+                        description="无匹配数据源"
+                        size="small"
+                        class="py-16px"
+                      />
+                      <button
+                        v-for="ds in filteredDatasourceList"
+                        :key="String(ds.id)"
+                        type="button"
+                        class="explorer-focusable w-full flex cursor-pointer items-center justify-between gap-8px rd-6px border-0 px-8px py-7px text-left transition-colors"
+                        :class="
+                          String(ds.id) === activeDsIdStr
+                            ? 'bg-primary/10 text-primary'
+                            : 'bg-transparent hover:bg-slate-100 dark:hover:bg-white/8'
+                        "
+                        @click="handleSwitchDatasource(ds)"
+                      >
+                        <div class="min-w-0 flex items-center gap-8px">
+                          <DatasourceTypeIcon :type="ds.dsType || 'postgresql'" :size="22" class="shrink-0" />
+                          <div class="min-w-0">
+                            <div class="truncate text-13px font-600">{{ ds.label }}</div>
+                            <div v-if="ds.subLabel" class="explorer-muted truncate text-11.5px font-mono">
+                              {{ ds.subLabel }}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-6px">
-                        <NTag v-if="ds.status === 'OFFLINE'" size="tiny" :bordered="false" type="warning">停用</NTag>
-                        <span class="text-11px text-slate-400 tabular-nums">{{ ds.childCount ?? 0 }} 表</span>
-                        <icon-carbon-checkmark v-if="String(ds.id) === activeDsIdStr" class="text-14px text-primary" />
-                      </div>
+                        <div class="flex shrink-0 items-center gap-6px">
+                          <NTag v-if="ds.status === 'OFFLINE'" size="tiny" :bordered="false" type="warning">停用</NTag>
+                          <span class="explorer-muted text-12px tabular-nums">{{ ds.childCount ?? 0 }} 表</span>
+                          <icon-carbon-checkmark
+                            v-if="String(ds.id) === activeDsIdStr"
+                            class="text-14px text-primary"
+                          />
+                        </div>
+                      </button>
                     </div>
-                  </div>
+                  </NScrollbar>
                 </NSpin>
 
                 <div class="border-t border-slate-100 pt-6px text-right dark:border-white/8">
@@ -948,293 +1052,229 @@ onActivated(() => {
             <!-- Level 1 轻元信息：连接摘要 -->
             <span
               v-if="isRootBreadcrumbMode && ctx.dsSummary"
-              class="ml-4px hidden max-w-260px truncate text-12px text-slate-400 font-mono xl:inline-block"
+              class="explorer-muted ml-4px hidden max-w-260px truncate text-12px font-mono xl:inline-block"
               :title="ctx.dsSummary"
             >
               {{ ctx.dsSummary }}
             </span>
 
-            <!-- 锚点 2：数据库（虚拟 default 逻辑库自动隐藏，真 4 层库按引擎展示准确语义徽章） -->
+            <!-- 锚点 2：数据库（虚拟 default 逻辑库自动隐藏） -->
             <template v-if="ctx.dbId && !isVirtualDefaultDb">
-              <span class="select-none px-2px text-slate-300 dark:text-slate-600">/</span>
-              <template v-if="viewLevel === 'DATABASE'">
-                <span class="max-w-220px truncate text-15px text-slate-800 font-700 dark:text-slate-100">
-                  {{ ctx.dbName }}
-                </span>
-                <NTag size="tiny" :bordered="false" type="primary" class="ml-4px shrink-0">
-                  {{ l2SemanticBadge }}
-                </NTag>
-              </template>
+              <icon-carbon-chevron-right class="explorer-muted shrink-0 text-13px opacity-60" aria-hidden="true" />
+              <span
+                v-if="viewLevel === 'DATABASE'"
+                class="max-w-240px truncate text-15px text-slate-900 font-700 dark:text-slate-100"
+              >
+                {{ ctx.dbName }}
+              </span>
               <button
                 v-else
                 type="button"
-                class="max-w-180px cursor-pointer truncate rd-4px border-0 bg-transparent px-4px py-2px text-13px text-slate-600 transition-colors hover:bg-slate-100 hover:text-primary dark:text-slate-300 dark:hover:bg-white/8"
+                class="explorer-focusable max-w-180px cursor-pointer truncate rd-5px border-0 bg-transparent px-5px py-2px text-13px text-slate-600 transition-colors hover:bg-slate-100 hover:text-primary dark:text-slate-300 dark:hover:bg-white/8"
                 @click="jumpToDatabase"
               >
                 {{ ctx.dbName }}
               </button>
             </template>
 
-            <!-- 锚点 3：Schema -->
+            <!-- 锚点 3：Schema（纯净路径，不内嵌编辑控件） -->
             <template v-if="ctx.schemaId">
-              <span class="select-none px-2px text-slate-300 dark:text-slate-600">/</span>
-              <template v-if="viewLevel === 'SCHEMA'">
-                <span class="max-w-220px truncate text-15px text-slate-800 font-700 dark:text-slate-100">
-                  {{ ctx.schemaName }}
-                </span>
-                <NTag size="tiny" :bordered="false" type="info" class="ml-4px shrink-0">Schema</NTag>
-                <NTooltip v-if="ctx.schemaId" trigger="hover">
-                  <template #trigger>
-                    <OrgCategorySelect
-                      :value="ctx.schemaOrgLayerCode || null"
-                      value-field="code"
-                      size="small"
-                      clearable
-                      :disabled="!canEditOrgLayer || savingSchemaLayer"
-                      placeholder="整库标注数据组织分类..."
-                      class="ml-6px shrink-0 !w-164px"
-                      @update:value="handleHeaderSchemaLayerChange"
-                    />
-                  </template>
-                  按整个 Schema 标注数据组织分类：库内未覆写的表与后续新增表自动继承（清空即恢复继承数据源）
-                </NTooltip>
-              </template>
+              <icon-carbon-chevron-right class="explorer-muted shrink-0 text-13px opacity-60" aria-hidden="true" />
+              <span
+                v-if="viewLevel === 'SCHEMA'"
+                class="max-w-240px truncate text-15px text-slate-900 font-700 dark:text-slate-100"
+              >
+                {{ ctx.schemaName }}
+              </span>
               <button
                 v-else
                 type="button"
-                class="max-w-180px cursor-pointer truncate rd-4px border-0 bg-transparent px-4px py-2px text-13px text-slate-600 transition-colors hover:bg-slate-100 hover:text-primary dark:text-slate-300 dark:hover:bg-white/8"
+                class="explorer-focusable max-w-180px cursor-pointer truncate rd-5px border-0 bg-transparent px-5px py-2px text-13px text-slate-600 transition-colors hover:bg-slate-100 hover:text-primary dark:text-slate-300 dark:hover:bg-white/8"
                 @click="jumpToSchema"
               >
                 {{ ctx.schemaName }}
               </button>
             </template>
 
-            <!-- 锚点 4：表（末级加粗等宽展示 + 轻量化对象类型与可点击版本号，与库/Schema 级保持单行一致） -->
+            <!-- 锚点 4：表（纯净等宽末级名称，属性收纳到下方实体身份条） -->
             <template v-if="viewLevel === 'TABLE' && tableDetail">
-              <span class="select-none px-2px text-slate-300 dark:text-slate-600">/</span>
+              <icon-carbon-chevron-right class="explorer-muted shrink-0 text-13px opacity-60" aria-hidden="true" />
               <span
-                class="max-w-320px truncate text-15px text-slate-900 font-700 font-mono dark:text-slate-50"
+                class="max-w-360px truncate text-15px text-slate-900 font-700 font-mono dark:text-slate-50"
                 :title="tableDetail.tableName"
               >
                 {{ tableDetail.tableName }}
               </span>
-              <NTag
-                size="tiny"
-                :bordered="false"
-                :type="tableDetail.objectType === 'MATERIALIZED_VIEW' ? 'warning' : 'info'"
-                class="ml-4px shrink-0"
-              >
-                {{ tableDetail.objectType === 'MATERIALIZED_VIEW' ? '物化视图 (MV)' : tableDetail.objectType }}
-              </NTag>
-              <NTooltip trigger="hover">
-                <template #trigger>
-                  <NTag
-                    size="tiny"
-                    :bordered="false"
-                    type="primary"
-                    class="shrink-0 cursor-pointer"
-                    @click="tableTab = 'versions'"
-                  >
-                    v{{ tableDetail.versionLabel }}
-                  </NTag>
-                </template>
-                查看结构变更历史
-              </NTooltip>
-              <OrgCategoryBadge
-                size="xs"
-                :category-id="tableDetail.effectiveOrgCatId"
-                :code="tableDetail.orgLayerCode"
-                :name="tableDetail.orgCategoryName"
-                :color-token="tableDetail.orgColorToken"
-                :source="tableDetail.orgCatSource"
-                :source-label="tableDetail.orgCatSourceLabel"
-                show-source
-                class="ml-2px shrink-0"
-              />
             </template>
-          </div>
+          </nav>
         </div>
 
-        <!-- 右侧：当前数据源表快搜 + 同步调度 + 同步主操作 -->
+        <!-- 右侧：内嵌式快搜框 | 精密次级操作/溢出菜单 + 唯一主操作（全控件 30px 等高 8px 圆角对齐） -->
         <div class="flex shrink-0 items-center gap-8px">
           <NPopover
             v-model:show="searchPopoverShow"
             trigger="manual"
             placement="bottom-end"
-            :width="420"
+            :width="430"
             @clickoutside="searchPopoverShow = false"
           >
             <template #trigger>
-              <NInput
-                v-model:value="quickKeyword"
-                size="small"
-                clearable
-                placeholder="当前库搜表名 / 注释..."
-                class="shrink-0 !w-220px"
-                @keyup.enter="handleQuickSearch"
-                @clear="
-                  () => {
-                    quickResults = [];
-                    searchPopoverShow = false;
-                  }
-                "
-              >
-                <template #prefix>
-                  <icon-carbon-search class="text-14px text-slate-400" />
-                </template>
-                <template #suffix>
-                  <NButton text size="tiny" type="primary" :loading="quickSearching" @click="handleQuickSearch">
-                    搜表
-                  </NButton>
-                </template>
-              </NInput>
+              <div class="explorer-search-field" :class="{ 'is-focused': quickFocused }">
+                <icon-carbon-search class="explorer-muted shrink-0 text-14px" />
+                <input
+                  v-model="quickKeyword"
+                  type="text"
+                  class="explorer-search-input"
+                  placeholder="搜当前库表名 / 注释"
+                  aria-label="搜索当前数据源下的表名或注释"
+                  @focus="quickFocused = true"
+                  @blur="quickFocused = false"
+                  @input="handleQuickKeywordInput"
+                  @keyup.enter="handleQuickSearch"
+                  @keyup.esc="searchPopoverShow = false"
+                />
+                <NSpin v-if="quickSearching" :size="12" class="shrink-0" />
+                <button
+                  v-else-if="quickKeyword"
+                  type="button"
+                  class="explorer-focusable explorer-muted inline-flex shrink-0 cursor-pointer items-center justify-center rd-full border-0 bg-transparent p-2px transition-colors hover:bg-slate-200/80 hover:text-slate-800 dark:hover:bg-white/12 dark:hover:text-slate-100"
+                  aria-label="清空搜索"
+                  @click="handleClearQuickSearch"
+                >
+                  <icon-carbon-close class="text-12px" />
+                </button>
+              </div>
             </template>
 
             <NSpin :show="quickSearching">
-              <div class="max-h-340px overflow-y-auto">
-                <NEmpty
-                  v-if="!quickSearching && quickResults.length === 0"
-                  description="当前数据源下未匹配到相关表资产"
-                  class="py-20px"
-                />
-                <div v-else class="flex flex-col gap-6px">
-                  <div
-                    v-for="item in quickResults"
-                    :key="item.key"
-                    class="cursor-pointer rd-6px border border-slate-200/70 px-10px py-8px transition-colors hover:border-primary/60 hover:bg-primary/5 dark:border-white/10"
-                    @click="handleDrillTable(item.id)"
-                  >
-                    <div class="flex items-center justify-between gap-6px">
-                      <span class="truncate text-13px font-600 font-mono">{{ item.label }}</span>
-                      <NTag size="tiny" :bordered="false" type="primary">v{{ item.versionLabel }}</NTag>
-                    </div>
-                    <div v-if="item.subLabel" class="mt-2px truncate text-11px text-slate-500">
-                      {{ item.subLabel }}
-                    </div>
-                    <div class="mt-2px truncate text-10px text-slate-400 font-mono">{{ item.fqn }}</div>
+              <NScrollbar style="max-height: 340px">
+                <div class="pr-4px">
+                  <NEmpty
+                    v-if="!quickSearching && quickResults.length === 0"
+                    description="当前数据源下未匹配到相关表资产"
+                    class="py-20px"
+                  />
+                  <div v-else class="flex flex-col gap-6px">
+                    <button
+                      v-for="item in quickResults"
+                      :key="item.key"
+                      type="button"
+                      class="explorer-focusable w-full cursor-pointer rd-8px border border-slate-200/80 bg-transparent px-10px py-8px text-left transition-colors hover:border-primary/60 hover:bg-primary/5 dark:border-white/10"
+                      @click="handleDrillTable(item.id)"
+                    >
+                      <div class="flex items-center justify-between gap-6px">
+                        <span class="truncate text-13px text-slate-900 font-600 font-mono dark:text-slate-100">
+                          {{ item.label }}
+                        </span>
+                        <NTag size="tiny" :bordered="false" type="primary">v{{ item.versionLabel }}</NTag>
+                      </div>
+                      <div v-if="item.subLabel" class="mt-2px truncate text-12px text-slate-700 dark:text-slate-300">
+                        {{ item.subLabel }}
+                      </div>
+                      <div class="explorer-muted mt-2px truncate text-11.5px font-mono">{{ item.fqn }}</div>
+                    </button>
                   </div>
                 </div>
-              </div>
+              </NScrollbar>
             </NSpin>
           </NPopover>
 
-          <NButton v-if="activeDsId" size="small" secondary @click="syncDrawerVisible = true">
-            <template #icon>
-              <icon-carbon-time class="text-14px" />
-            </template>
-            同步调度
-          </NButton>
+          <span v-if="activeDsId" class="h-16px w-1px shrink-0 bg-slate-200/90 dark:bg-white/12" aria-hidden="true" />
 
-          <NButton
+          <!-- 表级：纯图标 ··· 溢出菜单（去冗余“更多”文字，克制对齐） -->
+          <NDropdown
             v-if="viewLevel === 'TABLE' && tableDetail"
-            size="small"
-            type="success"
-            secondary
-            @click="
-              router.push({
-                path: '/integration/jobs',
-                query: {
-                  action: 'create',
-                  sourceDsId: String(tableDetail.dsId),
-                  sourceTableId: String(tableDetail.tableId),
-                  sourceTableName: tableDetail.schemaName
-                    ? `${tableDetail.schemaName}.${tableDetail.tableName}`
-                    : tableDetail.tableName,
-                  jobName: `${tableDetail.tableName} 贴源接入`
-                }
-              })
-            "
+            trigger="click"
+            placement="bottom-end"
+            :options="tableMoreOptions"
+            @select="handleTableMoreSelect"
           >
-            一键配置贴源接入
-          </NButton>
+            <button
+              type="button"
+              class="explorer-action-icon explorer-focusable"
+              aria-label="更多表操作"
+              title="更多操作（贴源接入 / 同步调度 / 刷新详情）"
+            >
+              <icon-carbon-overflow-menu-horizontal class="text-15px" />
+            </button>
+          </NDropdown>
 
-          <NTooltip v-if="viewLevel === 'TABLE' && tableDetail" trigger="hover">
-            <template #trigger>
-              <NButton
-                size="small"
-                secondary
-                aria-label="刷新表详情"
-                @click="loadTableDetail(tableDetail.tableId, false)"
-              >
-                <template #icon>
-                  <icon-carbon-reset class="text-14px" />
-                </template>
-              </NButton>
-            </template>
-            刷新表详情
-          </NTooltip>
+          <!-- 数据源 / 数据库 / Schema 级：同步调度次级入口 -->
+          <button
+            v-else-if="activeDsId"
+            type="button"
+            class="explorer-action-btn explorer-focusable"
+            @click="syncDrawerVisible = true"
+          >
+            <icon-carbon-time class="text-14px" />
+            <span>同步调度</span>
+          </button>
 
+          <!-- 唯一主操作按钮（右侧末尾） -->
           <NTooltip
             v-if="viewLevel === 'TABLE' && tableDetail && hasAuth('metadata:sync:execute')"
             trigger="hover"
             :disabled="!activeDsDisabled"
           >
             <template #trigger>
-              <NButton
-                size="small"
-                type="primary"
-                :disabled="activeDsDisabled"
-                :loading="syncing"
+              <button
+                type="button"
+                class="explorer-primary-btn explorer-focusable"
+                :disabled="activeDsDisabled || syncing"
                 @click="handleSyncCurrentTable"
               >
-                <template #icon>
-                  <icon-carbon-renew class="text-14px" />
-                </template>
-                同步此表
-              </NButton>
+                <icon-carbon-renew class="text-14px" :class="{ 'animate-spin': syncing }" />
+                <span>{{ syncing ? '同步中...' : '同步此表' }}</span>
+              </button>
             </template>
             数据源已停用，请先前往数据源管理启用后再执行同步
           </NTooltip>
 
           <NTooltip v-else-if="activeDsId && hasAuth('metadata:sync:execute') && activeDsDisabled" trigger="hover">
             <template #trigger>
-              <NButton size="small" type="primary" disabled>
-                <template #icon>
-                  <icon-carbon-renew class="text-14px" />
-                </template>
-                立即同步
-              </NButton>
+              <button type="button" class="explorer-primary-btn" disabled>
+                <icon-carbon-renew class="text-14px" />
+                <span>立即同步</span>
+              </button>
             </template>
             数据源已停用，请先前往数据源管理启用后再执行同步
           </NTooltip>
 
-          <NButtonGroup v-else-if="activeDsId && hasAuth('metadata:sync:execute')" size="small">
-            <NButton size="small" type="primary" :loading="syncing" @click="handleDirectQuickSync">
-              <template #icon>
-                <icon-carbon-renew class="text-14px" />
-              </template>
-              立即同步
-            </NButton>
+          <div v-else-if="activeDsId && hasAuth('metadata:sync:execute')" class="explorer-split-primary">
+            <button type="button" class="explorer-focusable px-11px" :disabled="syncing" @click="handleDirectQuickSync">
+              <icon-carbon-renew class="text-14px" :class="{ 'animate-spin': syncing }" />
+              <span>{{ syncing ? '同步中...' : '立即同步' }}</span>
+            </button>
+            <span class="explorer-split-divider" aria-hidden="true" />
             <NPopover
               v-model:show="syncMenuShow"
               trigger="click"
               placement="bottom-end"
-              :width="320"
+              :width="328"
               content-class="!p-6px"
             >
               <template #trigger>
-                <NButton
-                  size="small"
-                  type="primary"
+                <button
+                  type="button"
+                  class="explorer-focusable px-7px"
                   :disabled="syncing"
                   aria-label="选择同步策略"
                   title="选择同步策略（仅新增表 / 全量 / 采集数据量）"
-                  class="!px-6px"
                 >
                   <icon-carbon-chevron-down class="text-13px opacity-90" />
-                </NButton>
+                </button>
               </template>
 
               <div class="flex flex-col gap-2px">
                 <!-- 当前数据库 / Schema 局部作用域快捷项 -->
                 <template v-if="(viewLevel === 'DATABASE' && ctx.dbName) || (viewLevel === 'SCHEMA' && ctx.schemaName)">
-                  <div class="px-8px pb-2px pt-4px text-11px text-slate-400 font-600">
+                  <div class="explorer-muted px-8px pb-2px pt-4px text-11.5px font-600">
                     {{ viewLevel === 'SCHEMA' ? `当前 Schema（${ctx.schemaName}）` : `当前数据库（${ctx.dbName}）` }}
                   </div>
 
                   <button
                     type="button"
-                    class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
+                    class="explorer-focusable flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
                     @click="
                       handleQuickSync({
                         dsId: activeDsId,
@@ -1255,7 +1295,7 @@ onActivated(() => {
                         </span>
                         <NTag size="tiny" :bordered="false" type="success">极速</NTag>
                       </div>
-                      <div class="mt-2px text-11px text-slate-400 leading-snug">
+                      <div class="explorer-muted mt-2px text-11.5px leading-snug">
                         仅扫描本范围新增表，跳过存量老表与统计
                       </div>
                     </div>
@@ -1263,7 +1303,7 @@ onActivated(() => {
 
                   <button
                     type="button"
-                    class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
+                    class="explorer-focusable flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
                     @click="
                       handleQuickSync({
                         dsId: activeDsId,
@@ -1281,7 +1321,7 @@ onActivated(() => {
                       <div class="text-13px text-slate-800 font-600 dark:text-slate-100">
                         全量同步当前{{ viewLevel === 'SCHEMA' ? ' Schema' : '库' }}
                       </div>
-                      <div class="mt-2px text-11px text-slate-400 leading-snug">
+                      <div class="explorer-muted mt-2px text-11.5px leading-snug">
                         对比本范围结构变更与下线，不波及外围库/Schema
                       </div>
                     </div>
@@ -1291,11 +1331,11 @@ onActivated(() => {
                 </template>
 
                 <!-- 整数据源同步选项 -->
-                <div class="px-8px pb-2px pt-4px text-11px text-slate-400 font-600">整数据源</div>
+                <div class="explorer-muted px-8px pb-2px pt-4px text-11.5px font-600">整数据源</div>
 
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
+                  class="explorer-focusable flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
                   @click="
                     handleQuickSync({
                       dsId: activeDsId,
@@ -1312,15 +1352,15 @@ onActivated(() => {
                       <span class="text-13px text-slate-800 font-600 dark:text-slate-100">仅同步新增表（极速）</span>
                       <NTag size="tiny" :bordered="false" type="success">推荐</NTag>
                     </div>
-                    <div class="mt-2px text-11px text-slate-400 leading-snug">
-                      跳过存量老表拉列与统计，适合 Hive / 大库秒级拉新表
+                    <div class="explorer-muted mt-2px text-11.5px leading-snug">
+                      跳过存量老表拉列与统计，适合大库秒级拉新表
                     </div>
                   </div>
                 </button>
 
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
+                  class="explorer-focusable flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
                   @click="
                     handleQuickSync({
                       dsId: activeDsId,
@@ -1334,7 +1374,7 @@ onActivated(() => {
                   <icon-carbon-chart-line class="mt-2px shrink-0 text-15px text-blue-500" />
                   <div class="min-w-0 flex-1">
                     <div class="text-13px text-slate-800 font-600 dark:text-slate-100">仅同步新增表 + 采集数据量</div>
-                    <div class="mt-2px text-11px text-slate-400 leading-snug">
+                    <div class="explorer-muted mt-2px text-11.5px leading-snug">
                       仅拉取新表结构，同时刷新全库每日行数与容量趋势
                     </div>
                   </div>
@@ -1342,7 +1382,7 @@ onActivated(() => {
 
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
+                  class="explorer-focusable flex w-full cursor-pointer items-start gap-8px rd-6px border-0 bg-transparent px-8px py-7px text-left transition-colors hover:bg-slate-100 dark:hover:bg-white/8"
                   @click="
                     handleQuickSync({
                       dsId: activeDsId,
@@ -1353,23 +1393,297 @@ onActivated(() => {
                     })
                   "
                 >
-                  <icon-carbon-renew class="mt-2px shrink-0 text-15px text-slate-500 dark:text-slate-300" />
+                  <icon-carbon-renew class="mt-2px shrink-0 text-15px text-slate-600 dark:text-slate-300" />
                   <div class="min-w-0 flex-1">
                     <div class="text-13px text-slate-800 font-600 dark:text-slate-100">全量同步 + 采集数据量</div>
-                    <div class="mt-2px text-11px text-slate-400 leading-snug">
+                    <div class="explorer-muted mt-2px text-11.5px leading-snug">
                       全库结构对比、下线检测与日数据量采集（大库耗时较长）
                     </div>
                   </div>
                 </button>
               </div>
             </NPopover>
-          </NButtonGroup>
+          </div>
         </div>
       </div>
-    </NCard>
+
+      <!-- 第 2 行：上下文实体语义条（与路径解耦，清晰承接数据库/Schema/表的身份与内联配置） -->
+      <div
+        v-if="showEntityRibbon"
+        class="explorer-ribbon flex flex-wrap items-center justify-between gap-x-12px gap-y-6px px-16px py-8px"
+      >
+        <!-- 数据库级语义条 -->
+        <template v-if="viewLevel === 'DATABASE'">
+          <div class="flex items-center gap-8px">
+            <NTag size="tiny" :bordered="false" type="primary">{{ l2SemanticBadge }}</NTag>
+            <span class="explorer-muted text-12px">已定位至当前数据库层级，可继续下钻 Schema 或浏览全库数据表</span>
+          </div>
+        </template>
+
+        <!-- Schema 级语义条（整库组织分类配置从路径中请出，独立呈现） -->
+        <template v-else-if="viewLevel === 'SCHEMA'">
+          <div class="flex items-center gap-8px">
+            <NTag size="tiny" :bordered="false" type="info">Schema</NTag>
+            <span class="explorer-muted text-12px">库内未单独覆写的表与后续新增表自动继承本层级数据组织分类</span>
+          </div>
+          <div class="flex items-center gap-8px">
+            <span class="explorer-muted shrink-0 text-12px font-500">整库数据组织分类</span>
+            <NTooltip trigger="hover">
+              <template #trigger>
+                <OrgCategorySelect
+                  :value="ctx.schemaOrgLayerCode || null"
+                  value-field="code"
+                  size="small"
+                  clearable
+                  :disabled="!canEditOrgLayer || savingSchemaLayer"
+                  placeholder="继承数据源或自动归类..."
+                  class="shrink-0 !w-184px"
+                  @update:value="handleHeaderSchemaLayerChange"
+                />
+              </template>
+              按整个 Schema 标注数据组织分类：库内未覆写的表与后续新增表自动继承（清空即恢复继承数据源）
+            </NTooltip>
+          </div>
+        </template>
+
+        <!-- 表级语义条（中文对象类型 + 可聚焦版本按钮 + 数据组织分类 + 表中文说明 + 体量摘要） -->
+        <template v-else-if="viewLevel === 'TABLE' && tableDetail">
+          <div class="min-w-0 flex flex-1 flex-wrap items-center gap-8px">
+            <NTag
+              size="tiny"
+              :bordered="false"
+              :type="tableDetail.objectType === 'MATERIALIZED_VIEW' ? 'warning' : 'info'"
+              class="shrink-0"
+            >
+              {{ tableObjectTypeLabel }}
+            </NTag>
+            <NTooltip trigger="hover">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="explorer-focusable inline-flex cursor-pointer items-center rd-4px border-0 bg-primary/10 px-6px py-1px text-11.5px text-primary font-600 tabular-nums transition-colors hover:bg-primary/16"
+                  @click="tableTab = 'versions'"
+                >
+                  v{{ tableDetail.versionLabel }}
+                </button>
+              </template>
+              查看结构变更历史
+            </NTooltip>
+            <OrgCategoryBadge
+              size="xs"
+              :category-id="tableDetail.effectiveOrgCatId"
+              :code="tableDetail.orgLayerCode"
+              :name="tableDetail.orgCategoryName"
+              :color-token="tableDetail.orgColorToken"
+              :source="tableDetail.orgCatSource"
+              :source-label="tableDetail.orgCatSourceLabel"
+              show-source
+              class="shrink-0"
+            />
+            <span v-if="tableSubtitle" class="explorer-muted min-w-0 truncate text-12.5px" :title="tableSubtitle">
+              {{ tableSubtitle }}
+            </span>
+          </div>
+          <div class="explorer-muted shrink-0 text-12px tabular-nums">
+            {{ formatCount(tableDetail.rowCount) }} 行 · {{ tableDetail.columns.length }} 列
+          </div>
+        </template>
+      </div>
+
+      <!-- 第 3 行：无缝一体化页签栏（融入顶栏白底壳体，告别灰背景裸飘页签） -->
+      <div v-if="showTabBar" class="explorer-tabbar px-16px">
+        <!-- Level 4: 表级 7 页签 -->
+        <div
+          v-if="viewLevel === 'TABLE' && tableDetail"
+          role="tablist"
+          class="explorer-tablist-scroll flex items-center gap-22px"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="tableTab === 'overview'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': tableTab === 'overview' }"
+            @click="tableTab = 'overview'"
+          >
+            表概览
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="tableTab === 'columns'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': tableTab === 'columns' }"
+            @click="tableTab = 'columns'"
+          >
+            <span>字段结构</span>
+            <span class="explorer-pill !px-6px !py-0 !text-11px tabular-nums">{{ tableDetail.columns.length }}</span>
+            <NTag v-if="colCommentChangedCount > 0" size="tiny" :bordered="false" type="warning">
+              {{ colCommentChangedCount }} 源已变
+            </NTag>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="tableTab === 'ddl'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': tableTab === 'ddl' }"
+            @click="tableTab = 'ddl'"
+          >
+            DDL 语句
+          </button>
+          <button
+            v-if="hasAuth('governance:lineage:view')"
+            type="button"
+            role="tab"
+            :aria-selected="tableTab === 'lineage'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': tableTab === 'lineage' }"
+            @click="tableTab = 'lineage'"
+          >
+            数据血缘
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="tableTab === 'profile'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': tableTab === 'profile' }"
+            @click="tableTab = 'profile'"
+          >
+            数据画像
+          </button>
+          <button
+            v-if="hasAuth('metadata:sample:preview')"
+            type="button"
+            role="tab"
+            :aria-selected="tableTab === 'sample'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': tableTab === 'sample' }"
+            @click="tableTab = 'sample'"
+          >
+            数据预览
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="tableTab === 'versions'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': tableTab === 'versions' }"
+            @click="tableTab = 'versions'"
+          >
+            变更历史
+          </button>
+        </div>
+
+        <!-- Level 1: 数据源级页签 -->
+        <div
+          v-else-if="viewLevel === 'DATASOURCE' && activeDsId"
+          role="tablist"
+          class="explorer-tablist-scroll flex items-center gap-22px"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="dsTab === 'databases'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': dsTab === 'databases' }"
+            @click="dsTab = 'databases'"
+          >
+            数据库列表
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="dsTab === 'tables'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': dsTab === 'tables' }"
+            @click="dsTab = 'tables'"
+          >
+            全部表与视图
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="dsTab === 'volume'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': dsTab === 'volume' }"
+            @click="dsTab = 'volume'"
+          >
+            整库每日数据量态势
+          </button>
+        </div>
+
+        <!-- Level 2: 数据库级页签 -->
+        <div
+          v-else-if="viewLevel === 'DATABASE' && activeDsId && ctx.dbId"
+          role="tablist"
+          class="explorer-tablist-scroll flex items-center gap-22px"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="dbTab === 'schemas'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': dbTab === 'schemas' }"
+            @click="dbTab = 'schemas'"
+          >
+            {{ isVirtualDefaultDb ? '数据库列表' : 'Schema 列表' }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="dbTab === 'tables'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': dbTab === 'tables' }"
+            @click="dbTab = 'tables'"
+          >
+            库内全部表与视图
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="dbTab === 'volume'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': dbTab === 'volume' }"
+            @click="dbTab = 'volume'"
+          >
+            整库每日数据量态势
+          </button>
+        </div>
+
+        <!-- Level 3: Schema 级页签 -->
+        <div
+          v-else-if="viewLevel === 'SCHEMA' && activeDsId && ctx.schemaId"
+          role="tablist"
+          class="explorer-tablist-scroll flex items-center gap-22px"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="schemaTab === 'tables'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': schemaTab === 'tables' }"
+            @click="schemaTab = 'tables'"
+          >
+            表与视图列表
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="schemaTab === 'volume'"
+            class="explorer-tab-btn"
+            :class="{ 'is-active': schemaTab === 'volume' }"
+            @click="schemaTab = 'volume'"
+          >
+            整库每日数据量态势
+          </button>
+        </div>
+      </div>
+    </header>
 
     <!-- 停用数据源只读提示横幅 -->
-    <NAlert v-if="activeDsDisabled && activeDsId" type="warning" :bordered="false" class="rd-8px">
+    <NAlert v-if="activeDsDisabled && activeDsId" type="warning" :bordered="false" class="rd-10px">
       <div class="flex flex-wrap items-center justify-between gap-8px text-12.5px">
         <span>
           当前数据源「{{ activeDsName }}」已停用，仅支持只读浏览已同步的历史元数据；手动同步与定时采集已自动禁用。
@@ -1381,156 +1695,137 @@ onActivated(() => {
     <!-- 内容区：初始化或实体切换时统一加载态 -->
     <NSpin v-if="initializing && !activeDsId" show class="py-120px" />
 
-    <!-- Level 4: 表详情 7 大核心页签 -->
+    <!-- Level 4: 表详情内容面板 -->
     <NSpin v-else-if="viewLevel === 'TABLE'" :show="tableLoading">
-      <NTabs v-if="tableDetail" v-model:value="tableTab" type="line" animated>
-        <NTabPane name="overview" tab="表概览">
-          <TableOverviewTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId, false)" />
-        </NTabPane>
-        <NTabPane name="columns">
-          <template #tab>
-            <div class="flex items-center gap-6px">
-              <span>字段结构 ({{ tableDetail.columns.length }})</span>
-              <NTag v-if="colCommentChangedCount > 0" size="tiny" :bordered="false" type="warning">
-                {{ colCommentChangedCount }} 源已变
-              </NTag>
-            </div>
-          </template>
-          <TableColumnsTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId, false)" />
-        </NTabPane>
-        <NTabPane name="ddl" tab="DDL 语句">
-          <TableDdlTab :table-detail="tableDetail" />
-        </NTabPane>
-        <NTabPane v-if="hasAuth('governance:lineage:view')" name="lineage" tab="数据血缘">
-          <TableLineageTab
-            :table-detail="tableDetail"
-            @drill-table="handleDrillTable"
-            @updated="loadTableDetail(tableDetail.tableId, false)"
-          />
-        </NTabPane>
-        <NTabPane name="profile" tab="数据画像">
-          <TableProfileTab :table-detail="tableDetail" @updated="loadTableDetail(tableDetail.tableId, false)" />
-        </NTabPane>
-        <NTabPane v-if="hasAuth('metadata:sample:preview')" name="sample" tab="数据预览">
-          <TableSampleTab :table-detail="tableDetail" />
-        </NTabPane>
-        <NTabPane name="versions" tab="变更历史">
-          <TableVersionDiffTab :table-id="tableDetail.tableId" />
-        </NTabPane>
-      </NTabs>
+      <template v-if="tableDetail">
+        <TableOverviewTab
+          v-if="tableTab === 'overview'"
+          :table-detail="tableDetail"
+          @updated="loadTableDetail(tableDetail.tableId, false)"
+        />
+        <TableColumnsTab
+          v-else-if="tableTab === 'columns'"
+          :table-detail="tableDetail"
+          @updated="loadTableDetail(tableDetail.tableId, false)"
+        />
+        <TableDdlTab v-else-if="tableTab === 'ddl'" :table-detail="tableDetail" />
+        <TableLineageTab
+          v-else-if="tableTab === 'lineage' && hasAuth('governance:lineage:view')"
+          :table-detail="tableDetail"
+          @drill-table="handleDrillTable"
+          @updated="loadTableDetail(tableDetail.tableId, false)"
+        />
+        <TableProfileTab
+          v-else-if="tableTab === 'profile'"
+          :table-detail="tableDetail"
+          @updated="loadTableDetail(tableDetail.tableId, false)"
+        />
+        <TableSampleTab
+          v-else-if="tableTab === 'sample' && hasAuth('metadata:sample:preview')"
+          :table-detail="tableDetail"
+        />
+        <TableVersionDiffTab v-else-if="tableTab === 'versions'" :table-id="tableDetail.tableId" />
+      </template>
     </NSpin>
 
-    <!-- Level 1: 数据源级（数据库列表 + 全部表与视图 + 整库每日数据量态势） -->
-    <NTabs v-else-if="viewLevel === 'DATASOURCE' && activeDsId" v-model:value="dsTab" type="line" animated>
-      <NTabPane name="databases" tab="数据库列表">
-        <HierarchyEntitiesPanel
-          mode="databases"
-          :ds-id="activeDsId"
-          :ds-type="activeDsType"
-          :refresh-trigger="refreshTick"
-          @drill-database="handleDrillDatabase"
-        />
-      </NTabPane>
-      <NTabPane name="tables" tab="全部表与视图">
-        <HierarchyEntitiesPanel
-          mode="tables"
-          :ds-id="activeDsId"
-          :refresh-trigger="refreshTick"
-          @drill-table="handleDrillTable"
-        />
-      </NTabPane>
-      <NTabPane name="volume" tab="整库每日数据量态势">
-        <VolumeOverviewPanel
-          :ds-id="activeDsId"
-          :refresh-trigger="refreshTick"
-          @drill-table="handleDrillTable"
-          @trigger-sync="
-            handleQuickSync({
-              dsId: activeDsId,
-              dsName: activeDsName,
-              syncMode: 'FULL',
-              collectStats: true
-            })
-          "
-        />
-      </NTabPane>
-    </NTabs>
+    <!-- Level 1: 数据源级内容面板 -->
+    <template v-else-if="viewLevel === 'DATASOURCE' && activeDsId">
+      <HierarchyEntitiesPanel
+        v-if="dsTab === 'databases'"
+        mode="databases"
+        :ds-id="activeDsId"
+        :ds-type="activeDsType"
+        :refresh-trigger="refreshTick"
+        @drill-database="handleDrillDatabase"
+      />
+      <HierarchyEntitiesPanel
+        v-else-if="dsTab === 'tables'"
+        mode="tables"
+        :ds-id="activeDsId"
+        :refresh-trigger="refreshTick"
+        @drill-table="handleDrillTable"
+      />
+      <VolumeOverviewPanel
+        v-else-if="dsTab === 'volume'"
+        :ds-id="activeDsId"
+        :refresh-trigger="refreshTick"
+        @drill-table="handleDrillTable"
+        @trigger-sync="
+          handleQuickSync({
+            dsId: activeDsId,
+            dsName: activeDsName,
+            syncMode: 'FULL',
+            collectStats: true
+          })
+        "
+      />
+    </template>
 
-    <!-- Level 2: 数据库级（Schema 列表 + 库内全部表 + 每日数据量态势） -->
-    <NTabs v-else-if="viewLevel === 'DATABASE' && activeDsId && ctx.dbId" v-model:value="dbTab" type="line" animated>
-      <NTabPane name="schemas" :tab="isVirtualDefaultDb ? '数据库列表' : 'Schema 列表'">
-        <HierarchyEntitiesPanel
-          mode="schemas"
-          :ds-id="activeDsId"
-          :db-id="ctx.dbId"
-          :refresh-trigger="refreshTick"
-          @drill-schema="handleDrillSchema"
-        />
-      </NTabPane>
-      <NTabPane name="tables" tab="库内全部表与视图">
-        <HierarchyEntitiesPanel
-          mode="tables"
-          :ds-id="activeDsId"
-          :db-id="ctx.dbId"
-          :refresh-trigger="refreshTick"
-          @drill-table="handleDrillTable"
-        />
-      </NTabPane>
-      <NTabPane name="volume" tab="整库每日数据量态势">
-        <VolumeOverviewPanel
-          :ds-id="activeDsId"
-          :db-id="ctx.dbId"
-          :db-name="ctx.dbName || ''"
-          :refresh-trigger="refreshTick"
-          @drill-table="handleDrillTable"
-          @trigger-sync="
-            handleQuickSync({
-              dsId: activeDsId,
-              dsName: activeDsName,
-              syncMode: 'FULL',
-              collectStats: true
-            })
-          "
-        />
-      </NTabPane>
-    </NTabs>
+    <!-- Level 2: 数据库级内容面板 -->
+    <template v-else-if="viewLevel === 'DATABASE' && activeDsId && ctx.dbId">
+      <HierarchyEntitiesPanel
+        v-if="dbTab === 'schemas'"
+        mode="schemas"
+        :ds-id="activeDsId"
+        :db-id="ctx.dbId"
+        :refresh-trigger="refreshTick"
+        @drill-schema="handleDrillSchema"
+      />
+      <HierarchyEntitiesPanel
+        v-else-if="dbTab === 'tables'"
+        mode="tables"
+        :ds-id="activeDsId"
+        :db-id="ctx.dbId"
+        :refresh-trigger="refreshTick"
+        @drill-table="handleDrillTable"
+      />
+      <VolumeOverviewPanel
+        v-else-if="dbTab === 'volume'"
+        :ds-id="activeDsId"
+        :db-id="ctx.dbId"
+        :db-name="ctx.dbName || ''"
+        :refresh-trigger="refreshTick"
+        @drill-table="handleDrillTable"
+        @trigger-sync="
+          handleQuickSync({
+            dsId: activeDsId,
+            dsName: activeDsName,
+            syncMode: 'FULL',
+            collectStats: true
+          })
+        "
+      />
+    </template>
 
-    <!-- Level 3: Schema 级（全部表与视图 + 每日数据量态势） -->
-    <NTabs
-      v-else-if="viewLevel === 'SCHEMA' && activeDsId && ctx.schemaId"
-      v-model:value="schemaTab"
-      type="line"
-      animated
-    >
-      <NTabPane name="tables" tab="表与视图列表">
-        <HierarchyEntitiesPanel
-          mode="tables"
-          :ds-id="activeDsId"
-          :db-id="ctx.dbId"
-          :schema-id="ctx.schemaId"
-          :schema-name="ctx.schemaName"
-          :refresh-trigger="refreshTick"
-          @drill-table="handleDrillTable"
-        />
-      </NTabPane>
-      <NTabPane name="volume" tab="整库每日数据量态势">
-        <VolumeOverviewPanel
-          :ds-id="activeDsId"
-          :db-id="ctx.dbId"
-          :db-name="ctx.dbName || ''"
-          :refresh-trigger="refreshTick"
-          @drill-table="handleDrillTable"
-          @trigger-sync="
-            handleQuickSync({
-              dsId: activeDsId,
-              dsName: activeDsName,
-              syncMode: 'FULL',
-              collectStats: true
-            })
-          "
-        />
-      </NTabPane>
-    </NTabs>
+    <!-- Level 3: Schema 级内容面板 -->
+    <template v-else-if="viewLevel === 'SCHEMA' && activeDsId && ctx.schemaId">
+      <HierarchyEntitiesPanel
+        v-if="schemaTab === 'tables'"
+        mode="tables"
+        :ds-id="activeDsId"
+        :db-id="ctx.dbId"
+        :schema-id="ctx.schemaId"
+        :schema-name="ctx.schemaName"
+        :refresh-trigger="refreshTick"
+        @drill-table="handleDrillTable"
+      />
+      <VolumeOverviewPanel
+        v-else-if="schemaTab === 'volume'"
+        :ds-id="activeDsId"
+        :db-id="ctx.dbId"
+        :db-name="ctx.dbName || ''"
+        :refresh-trigger="refreshTick"
+        @drill-table="handleDrillTable"
+        @trigger-sync="
+          handleQuickSync({
+            dsId: activeDsId,
+            dsName: activeDsName,
+            syncMode: 'FULL',
+            collectStats: true
+          })
+        "
+      />
+    </template>
 
     <!-- 全局右侧抽屉：数据源同步调度与执行流水 -->
     <SyncScheduleDrawer

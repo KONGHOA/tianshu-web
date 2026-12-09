@@ -308,7 +308,7 @@ const local: App.I18n.Schema = {
     metadata: '元数据中心',
     metadata_datasource: '数据源管理',
     metadata_search: '元数据检索',
-    metadata_explorer: '元数据浏览',
+    metadata_explorer: '元数据探索',
     metadata_application: '来源应用系统',
     standard: '数据标准中心',
     standard_overview: '标准总览与依据',

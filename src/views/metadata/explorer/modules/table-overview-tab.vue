@@ -1,7 +1,7 @@
 <script setup lang="tsx">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import type { DataTableColumns, SelectOption, TreeSelectOption } from 'naive-ui';
+import type { DataTableColumns, DropdownOption, SelectOption, TreeSelectOption } from 'naive-ui';
 import {
   fetchBindEntityTags,
   fetchConfirmTableGrading,
@@ -570,7 +570,7 @@ const dailyColumns = computed<DataTableColumns<Api.Metadata.TableDailyVolumePoin
             ? 'text-emerald-600 dark:text-emerald-400'
             : row.rowDelta < 0
               ? 'text-rose-500'
-              : 'text-slate-400'
+              : 'explorer-muted'
         ]}
       >
         {formatDelta(row.rowDelta)}
@@ -645,6 +645,49 @@ function goCatalogPortal() {
   }
 }
 
+const governanceMoreOptions = computed<DropdownOption[]>(() => {
+  const opts: DropdownOption[] = [
+    {
+      key: 'scan',
+      label: scanningTable.value ? '敏感字段识别中...' : '立即识别敏感字段',
+      disabled: scanningTable.value
+    }
+  ];
+  if (!catalogSummary.value?.cataloged && hasAuth('governance:catalog:edit')) {
+    opts.push({
+      key: 'preCatalog',
+      label: preCatalogLoading.value ? '预编目生成中...' : '一键预编目',
+      disabled: preCatalogLoading.value
+    });
+  } else if (catalogSummary.value?.cataloged) {
+    opts.push({
+      key: 'catalogPortal',
+      label: catalogSummary.value.lifecycleStatus === 'ENABLED' ? '查看资源超市' : '前往编目工作台'
+    });
+  }
+  opts.push({ type: 'divider', key: 'div-gov' });
+  opts.push({ key: 'classification', label: '前往数据分类分级' });
+  return opts;
+});
+
+function handleGovernanceMoreSelect(key: string | number) {
+  if (key === 'scan') {
+    handleTriggerTableScan();
+  } else if (key === 'preCatalog') {
+    handleOneClickPreCatalog();
+  } else if (key === 'catalogPortal') {
+    goCatalogPortal();
+  } else if (key === 'classification') {
+    goClassificationWorkbench();
+  }
+}
+
+const dayChoices = [
+  { label: '近 7 天', value: 7 },
+  { label: '近 30 天', value: 30 },
+  { label: '近 90 天', value: 90 }
+] as const;
+
 watch(
   () => props.tableDetail?.tableId,
   val => {
@@ -672,291 +715,255 @@ watch(
 
 <template>
   <div class="flex-col-stretch gap-12px">
-    <!-- 第 1 层：4 张核心资产 KPI 卡片（与数据画像视觉同源，一眼掌握体量与同步状态） -->
-    <NGrid :cols="4" :x-gap="10" :y-gap="10" responsive="screen" item-responsive>
+    <!-- 第 1 层：统一细线分隔 4 列核心资产指标带 -->
+    <section
+      class="explorer-metric-strip grid-cols-1 divide-y divide-slate-200/70 sm:grid-cols-2 lg:grid-cols-4 dark:divide-white/8 lg:divide-x lg:divide-y-0"
+    >
       <!-- 1. 当前行数 -->
-      <NGridItem span="4 s:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
-          <div class="text-12px text-slate-500 dark:text-slate-400">当前行数</div>
-          <div class="mt-6px text-22px text-primary font-700 tabular-nums">
-            {{ formatCount(tableDetail.rowCount) }}
-          </div>
-          <div class="mt-4px text-11px tabular-nums">
-            <template v-if="latestDailyPoint">
-              <span class="text-slate-400">最近日净增</span>
-              <span
-                :class="
-                  latestDailyPoint.rowDelta > 0
-                    ? 'text-emerald-600 font-500 dark:text-emerald-400'
-                    : latestDailyPoint.rowDelta < 0
-                      ? 'text-rose-500 font-500'
-                      : 'text-slate-400'
-                "
-              >
-                {{ formatDelta(latestDailyPoint.rowDelta) }}
-              </span>
-            </template>
-            <span v-else class="text-slate-400">暂无日环比快照</span>
-          </div>
-        </NCard>
-      </NGridItem>
+      <div class="explorer-metric-cell">
+        <div class="explorer-muted text-12px font-500">当前行数</div>
+        <div class="mt-6px text-22px text-primary font-700 tabular-nums">
+          {{ formatCount(tableDetail.rowCount) }}
+        </div>
+        <div class="mt-4px text-12px tabular-nums">
+          <template v-if="latestDailyPoint">
+            <span class="explorer-muted">最近日净增</span>
+            <span
+              :class="
+                latestDailyPoint.rowDelta > 0
+                  ? 'text-emerald-600 font-600 dark:text-emerald-400'
+                  : latestDailyPoint.rowDelta < 0
+                    ? 'text-rose-600 font-600 dark:text-rose-400'
+                    : 'explorer-muted'
+              "
+            >
+              {{ formatDelta(latestDailyPoint.rowDelta) }}
+            </span>
+          </template>
+          <span v-else class="explorer-muted">暂无日环比快照</span>
+        </div>
+      </div>
 
       <!-- 2. 存储容量 -->
-      <NGridItem span="4 s:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
-          <div class="text-12px text-slate-500 dark:text-slate-400">存储容量</div>
-          <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-            {{ formatBytes(tableDetail.storageBytes) }}
-          </div>
-          <div class="mt-4px text-11px text-slate-400 tabular-nums">
-            {{
-              latestDailyPoint ? `最近日变 ${formatBytesDelta(latestDailyPoint.storageDelta)}` : '元数据同步自动采集'
-            }}
-          </div>
-        </NCard>
-      </NGridItem>
+      <div class="explorer-metric-cell">
+        <div class="explorer-muted text-12px font-500">存储容量</div>
+        <div class="mt-6px text-22px text-slate-900 font-700 tabular-nums dark:text-slate-100">
+          {{ formatBytes(tableDetail.storageBytes) }}
+        </div>
+        <div class="explorer-muted mt-4px text-12px tabular-nums">
+          {{ latestDailyPoint ? `最近日变 ${formatBytesDelta(latestDailyPoint.storageDelta)}` : '元数据同步自动采集' }}
+        </div>
+      </div>
 
       <!-- 3. 字段规模 -->
-      <NGridItem span="4 s:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
-          <div class="flex items-center justify-between gap-4px text-12px text-slate-500 dark:text-slate-400">
-            <span>字段规模</span>
-            <NTag v-if="structureSummary.driftCount > 0" size="tiny" :bordered="false" type="warning">
-              {{ structureSummary.driftCount }} 列源注释已变
-            </NTag>
-          </div>
-          <div class="mt-6px text-22px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-            {{ structureSummary.totalCols }}
-            <span class="text-12px text-slate-400 font-normal">列</span>
-          </div>
-          <div class="mt-4px text-11px text-slate-400 tabular-nums">
-            主键 {{ structureSummary.pkCols.length }} 列 · 非空 {{ structureSummary.notNullCount }} 列
-          </div>
-        </NCard>
-      </NGridItem>
+      <div class="explorer-metric-cell">
+        <div class="flex items-center justify-between gap-4px text-12px font-500">
+          <span class="explorer-muted">字段规模</span>
+          <NTag v-if="structureSummary.driftCount > 0" size="tiny" :bordered="false" type="warning">
+            {{ structureSummary.driftCount }} 列源注释已变
+          </NTag>
+        </div>
+        <div class="mt-6px text-22px text-slate-900 font-700 tabular-nums dark:text-slate-100">
+          {{ structureSummary.totalCols }}
+          <span class="explorer-muted text-12px font-normal">列</span>
+        </div>
+        <div class="explorer-muted mt-4px text-12px tabular-nums">
+          主键 {{ structureSummary.pkCols.length }} 列 · 非空 {{ structureSummary.notNullCount }} 列
+        </div>
+      </div>
 
       <!-- 4. 最近同步 -->
-      <NGridItem span="4 s:2 l:1">
-        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-12px">
-          <div class="flex items-center justify-between gap-4px text-12px text-slate-500 dark:text-slate-400">
-            <span>最近同步</span>
-            <DictTag
-              v-if="tableVolume?.latestAnomalyFlag"
-              size="tiny"
-              :bordered="false"
-              :value="tableVolume.latestAnomalyFlag"
-              dict-code="meta_volume_anomaly"
-            />
-          </div>
-          <div class="mt-6px text-20px text-slate-800 font-700 tabular-nums dark:text-slate-100">
-            {{ syncTimeDisplay.date }}
-          </div>
-          <div class="mt-4px text-11px text-slate-400 tabular-nums">
-            {{ syncTimeDisplay.time ? `同步时刻 ${syncTimeDisplay.time}` : '尚未执行元数据同步' }}
-          </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
+      <div class="explorer-metric-cell">
+        <div class="flex items-center justify-between gap-4px text-12px font-500">
+          <span class="explorer-muted">最近同步</span>
+          <DictTag
+            v-if="tableVolume?.latestAnomalyFlag"
+            size="tiny"
+            :bordered="false"
+            :value="tableVolume.latestAnomalyFlag"
+            dict-code="meta_volume_anomaly"
+          />
+        </div>
+        <div class="mt-6px text-20px text-slate-900 font-700 tabular-nums dark:text-slate-100">
+          {{ syncTimeDisplay.date }}
+        </div>
+        <div class="explorer-muted mt-4px text-12px tabular-nums">
+          {{ syncTimeDisplay.time ? `同步时刻 ${syncTimeDisplay.time}` : '尚未执行元数据同步' }}
+        </div>
+      </div>
+    </section>
 
     <!-- 第 2 层：左 60% 资产语义说明 / 右 40% 物理定位与结构摘要 -->
-    <NGrid :cols="24" :x-gap="12" :y-gap="12" responsive="screen" item-responsive>
-      <!-- 左侧：资产语义说明（表注释 + 独立业务含义上下排布，无重复顶栏按钮） -->
-      <NGridItem span="24 l:14">
-        <NCard
-          size="small"
-          :bordered="false"
-          class="card-wrapper h-full"
-          content-class="flex flex-col gap-14px !p-14px"
-        >
-          <template #header>
-            <div class="flex items-center justify-between gap-8px">
-              <span class="text-14px font-600">资产语义说明</span>
-              <span v-if="hasAuth('metadata:catalog:edit')" class="text-11px text-slate-400 font-normal">
-                双击内容或点击右侧按钮就地维护
-              </span>
-            </div>
-          </template>
-
-          <div class="flex flex-col gap-6px">
-            <div class="flex flex-wrap items-center justify-between gap-6px text-12px">
-              <div class="flex items-center gap-6px">
-                <span class="text-slate-700 font-600 dark:text-slate-200">表注释</span>
-                <NTag v-if="tableDetail.sourceCommentChanged === '1'" size="tiny" :bordered="false" type="warning">
-                  源注释已变
-                </NTag>
-                <NTag v-else-if="tableDetail.commentModified" size="tiny" :bordered="false" type="warning">已修订</NTag>
-              </div>
-              <span class="text-11px text-slate-400">简短表名注释 · 修订后悬停可溯源物理注释</span>
-            </div>
-            <CommentInlineCell
-              :display-comment="effectiveTableComment"
-              :source-comment="tableDetail.sourceComment || ''"
-              :comment-modified="Boolean(tableDetail.commentModified)"
-              :source-comment-changed="tableDetail.sourceCommentChanged"
-              :updated-by-name="tableDetail.commentUpdatedByName || ''"
-              :updated-time="tableDetail.commentUpdatedTime || ''"
-              :editable="hasAuth('metadata:catalog:edit')"
-              :saving="savingComment"
-              multiline
-              placeholder="暂无表注释，点击右侧「补充」或双击输入简洁表注释"
-              @save="handleSaveTableComment"
-              @reset="handleResetTableComment"
-              @ack-source-change="handleAckSourceComment"
-            />
-          </div>
-
-          <div class="flex flex-col gap-6px">
-            <div class="flex flex-wrap items-center justify-between gap-6px text-12px">
-              <span class="text-slate-700 font-600 dark:text-slate-200">业务含义</span>
-              <span class="text-11px text-slate-400">独立存储 · 同步永不覆盖</span>
-            </div>
-            <BusinessMeaningCell
-              :value="tableDetail.businessMeaning || ''"
-              :editable="hasAuth('metadata:catalog:edit')"
-              :saving="savingMeaning"
-              multiline
-              placeholder="暂无业务含义，点击右侧「补充」或双击写下业务用途、统计口径、上游来源与使用注意事项"
-              input-placeholder="自由补充该表的业务用途、统计口径、上游来源、更新频次与注意事项"
-              @save="handleSaveTableMeaning"
-            />
-          </div>
-        </NCard>
-      </NGridItem>
-
-      <!-- 右侧：物理定位与结构摘要（极简键值清单，去除顶栏重复项，补齐物理主键、注释覆盖与 FQN 一键复制） -->
-      <NGridItem span="24 l:10">
-        <NCard size="small" :bordered="false" class="card-wrapper h-full" content-class="!p-14px">
-          <template #header>
-            <span class="text-14px font-600">物理定位与结构摘要</span>
-          </template>
-
-          <div class="flex flex-col divide-y divide-slate-100 text-12.5px dark:divide-white/6">
-            <div class="flex items-center justify-between gap-12px pb-9px">
-              <span class="shrink-0 text-slate-500 dark:text-slate-400">所属数据源</span>
-              <span class="truncate text-right text-slate-800 font-500 dark:text-slate-100">
-                {{ tableDetail.dsName || '-' }}
-              </span>
-            </div>
-
-            <div class="flex items-center justify-between gap-12px py-9px">
-              <span class="shrink-0 text-slate-500 dark:text-slate-400">库 / Schema</span>
-              <span class="truncate text-right text-slate-700 font-mono dark:text-slate-200">
-                {{ locationPath || '-' }}
-              </span>
-            </div>
-
-            <div class="flex items-center justify-between gap-12px py-9px">
-              <span class="shrink-0 text-slate-500 dark:text-slate-400">物理主键</span>
-              <div
-                v-if="structureSummary.pkCols.length > 0"
-                class="min-w-0 flex flex-wrap items-center justify-end gap-4px"
-              >
-                <NTag size="tiny" :bordered="false" type="warning">PK</NTag>
-                <span
-                  v-for="pk in structureSummary.pkCols.slice(0, 3)"
-                  :key="pk"
-                  class="truncate text-12px text-slate-800 font-500 font-mono dark:text-slate-100"
-                >
-                  {{ pk }}
-                </span>
-                <span v-if="structureSummary.pkCols.length > 3" class="text-11px text-slate-400">
-                  +{{ structureSummary.pkCols.length - 3 }}
-                </span>
-              </div>
-              <span v-else class="text-slate-400">无物理主键</span>
-            </div>
-
-            <div class="flex items-center justify-between gap-12px py-9px">
-              <span class="shrink-0 text-slate-500 dark:text-slate-400">字段注释覆盖</span>
-              <div class="flex items-center gap-6px tabular-nums">
-                <span class="text-slate-700 font-500 dark:text-slate-200">
-                  {{ structureSummary.commentedCount }} / {{ structureSummary.totalCols }} 列
-                </span>
-                <span
-                  class="rd-full bg-slate-100 px-6px py-1px text-11px text-slate-600 dark:bg-white/8 dark:text-slate-300"
-                >
-                  {{ structureSummary.commentCoveragePct }}%
-                </span>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between gap-12px py-9px">
-              <span class="shrink-0 text-slate-500 dark:text-slate-400">字段业务含义</span>
-              <span class="text-slate-700 font-500 tabular-nums dark:text-slate-200">
-                {{ structureSummary.meaningCount }} / {{ structureSummary.totalCols }} 列
-              </span>
-            </div>
-
-            <div class="flex flex-col gap-6px pt-9px">
-              <div class="flex items-center justify-between gap-8px">
-                <span class="text-slate-500 dark:text-slate-400">全限定名 FQN</span>
-                <NButton text size="tiny" type="primary" @click="handleCopyFqn">
-                  <template #icon>
-                    <icon-carbon-copy class="text-12px" />
-                  </template>
-                  复制
-                </NButton>
-              </div>
-              <div
-                class="break-all rd-6px bg-slate-50 px-8px py-6px text-11.5px text-slate-600 leading-relaxed font-mono dark:bg-white/5 dark:text-slate-300"
-              >
-                {{ tableDetail.fqn || '-' }}
-              </div>
-            </div>
-          </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
-
-    <!-- 第 2.5 层：安全分类分级与治理属性闭环 -->
-    <NCard size="small" :bordered="false" class="card-wrapper" content-class="!p-14px">
-      <template #header>
+    <div class="grid grid-cols-1 gap-12px lg:grid-cols-24">
+      <!-- 左侧：资产语义说明 -->
+      <section class="explorer-panel flex flex-col gap-14px p-16px lg:col-span-14">
         <div class="flex flex-wrap items-center justify-between gap-8px">
-          <div class="flex flex-wrap items-center gap-8px">
-            <span class="text-14px font-600">安全分类分级与治理属性</span>
-            <DictTag
-              v-if="tableDetail.gradingStatus"
-              size="tiny"
-              :bordered="false"
-              :value="tableDetail.gradingStatus"
-              dict-code="gov_grading_status"
-            />
+          <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">资产语义说明</h3>
+          <span v-if="hasAuth('metadata:catalog:edit')" class="explorer-muted text-12px">
+            双击内容或点击右侧按钮就地维护
+          </span>
+        </div>
+
+        <div class="flex flex-col gap-6px">
+          <div class="flex flex-wrap items-center justify-between gap-6px text-12.5px">
+            <div class="flex items-center gap-6px">
+              <span class="text-slate-800 font-600 dark:text-slate-200">表注释</span>
+              <NTag v-if="tableDetail.sourceCommentChanged === '1'" size="tiny" :bordered="false" type="warning">
+                源注释已变
+              </NTag>
+              <NTag v-else-if="tableDetail.commentModified" size="tiny" :bordered="false" type="warning">已修订</NTag>
+            </div>
+            <span class="explorer-muted text-12px">修订后悬停可溯源物理注释</span>
           </div>
-          <div class="flex flex-wrap items-center gap-8px">
-            <NButton size="tiny" type="warning" ghost :loading="scanningTable" @click="handleTriggerTableScan">
-              立即识别敏感字段
-            </NButton>
-            <NButton v-if="canEditGovernance" size="tiny" type="primary" ghost @click="openGradingModal">
-              编辑分类分级
-            </NButton>
-            <NButton
-              v-if="!catalogSummary?.cataloged && hasAuth('governance:catalog:edit')"
-              size="tiny"
-              type="success"
-              ghost
-              :loading="preCatalogLoading"
-              @click="handleOneClickPreCatalog"
+          <CommentInlineCell
+            :display-comment="effectiveTableComment"
+            :source-comment="tableDetail.sourceComment || ''"
+            :comment-modified="Boolean(tableDetail.commentModified)"
+            :source-comment-changed="tableDetail.sourceCommentChanged"
+            :updated-by-name="tableDetail.commentUpdatedByName || ''"
+            :updated-time="tableDetail.commentUpdatedTime || ''"
+            :editable="hasAuth('metadata:catalog:edit')"
+            :saving="savingComment"
+            multiline
+            placeholder="暂无表注释，点击右侧「补充」或双击输入简洁表注释"
+            @save="handleSaveTableComment"
+            @reset="handleResetTableComment"
+            @ack-source-change="handleAckSourceComment"
+          />
+        </div>
+
+        <div class="flex flex-col gap-6px">
+          <div class="flex flex-wrap items-center justify-between gap-6px text-12.5px">
+            <span class="text-slate-800 font-600 dark:text-slate-200">业务含义</span>
+            <span class="explorer-muted text-12px">独立存储 · 同步永不覆盖</span>
+          </div>
+          <BusinessMeaningCell
+            :value="tableDetail.businessMeaning || ''"
+            :editable="hasAuth('metadata:catalog:edit')"
+            :saving="savingMeaning"
+            multiline
+            placeholder="暂无业务含义，点击右侧「补充」或双击写下业务用途、统计口径、上游来源与使用注意事项"
+            input-placeholder="自由补充该表的业务用途、统计口径、上游来源、更新频次与注意事项"
+            @save="handleSaveTableMeaning"
+          />
+        </div>
+      </section>
+
+      <!-- 右侧：物理定位与结构摘要 -->
+      <section class="explorer-panel flex flex-col gap-10px p-16px lg:col-span-10">
+        <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">物理定位与结构摘要</h3>
+
+        <div class="flex flex-col divide-y divide-slate-100 text-12.5px dark:divide-white/8">
+          <div class="flex items-center justify-between gap-12px pb-9px">
+            <span class="explorer-muted shrink-0">所属数据源</span>
+            <span class="truncate text-right text-slate-900 font-500 dark:text-slate-100">
+              {{ tableDetail.dsName || '-' }}
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between gap-12px py-9px">
+            <span class="explorer-muted shrink-0">库 / Schema</span>
+            <span class="truncate text-right text-slate-800 font-mono dark:text-slate-200">
+              {{ locationPath || '-' }}
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between gap-12px py-9px">
+            <span class="explorer-muted shrink-0">物理主键</span>
+            <div
+              v-if="structureSummary.pkCols.length > 0"
+              class="min-w-0 flex flex-wrap items-center justify-end gap-4px"
             >
-              一键预编目
-            </NButton>
-            <NButton
-              v-else-if="catalogSummary?.cataloged"
-              size="tiny"
-              quaternary
-              type="primary"
-              @click="goCatalogPortal"
+              <NTag size="tiny" :bordered="false" type="warning">PK</NTag>
+              <span
+                v-for="pk in structureSummary.pkCols.slice(0, 3)"
+                :key="pk"
+                class="truncate text-12px text-slate-900 font-500 font-mono dark:text-slate-100"
+              >
+                {{ pk }}
+              </span>
+              <span v-if="structureSummary.pkCols.length > 3" class="explorer-muted text-12px">
+                +{{ structureSummary.pkCols.length - 3 }}
+              </span>
+            </div>
+            <span v-else class="explorer-muted">无物理主键</span>
+          </div>
+
+          <div class="flex items-center justify-between gap-12px py-9px">
+            <span class="explorer-muted shrink-0">字段注释覆盖</span>
+            <div class="flex items-center gap-6px tabular-nums">
+              <span class="text-slate-800 font-500 dark:text-slate-200">
+                {{ structureSummary.commentedCount }} / {{ structureSummary.totalCols }} 列
+              </span>
+              <span class="explorer-pill !text-11.5px">{{ structureSummary.commentCoveragePct }}%</span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-12px py-9px">
+            <span class="explorer-muted shrink-0">字段业务含义</span>
+            <span class="text-slate-800 font-500 tabular-nums dark:text-slate-200">
+              {{ structureSummary.meaningCount }} / {{ structureSummary.totalCols }} 列
+            </span>
+          </div>
+
+          <div class="flex flex-col gap-6px pt-9px">
+            <div class="flex items-center justify-between gap-8px">
+              <span class="explorer-muted">全限定名 FQN</span>
+              <NButton text size="tiny" type="primary" @click="handleCopyFqn">
+                <template #icon>
+                  <icon-carbon-copy class="text-12px" />
+                </template>
+                复制
+              </NButton>
+            </div>
+            <div
+              class="break-all rd-6px bg-slate-50 px-9px py-7px text-12px text-slate-700 leading-relaxed font-mono dark:bg-white/5 dark:text-slate-300"
             >
-              {{ catalogSummary.lifecycleStatus === 'ENABLED' ? '查看资源超市' : '前往编目工作台' }}
-            </NButton>
-            <NButton size="tiny" quaternary type="info" @click="goClassificationWorkbench">前往数据分类分级</NButton>
+              {{ tableDetail.fqn || '-' }}
+            </div>
           </div>
         </div>
-      </template>
+      </section>
+    </div>
 
-      <div class="grid grid-cols-1 gap-12px text-12.5px md:grid-cols-2 xl:grid-cols-4">
-        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
-          <span class="text-11px text-slate-400">安全级别</span>
-          <div class="flex flex-wrap items-center gap-6px">
+    <!-- 第 2.5 层：安全分类分级与治理属性（清爽 2 列细线键值清单 + 克制 2 控件操作栏） -->
+    <section class="explorer-panel flex flex-col gap-10px p-16px">
+      <div class="flex flex-wrap items-center justify-between gap-8px">
+        <div class="flex flex-wrap items-center gap-8px">
+          <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">安全分类分级与治理属性</h3>
+          <DictTag
+            v-if="tableDetail.gradingStatus"
+            size="tiny"
+            :bordered="false"
+            :value="tableDetail.gradingStatus"
+            dict-code="gov_grading_status"
+          />
+        </div>
+        <div class="flex items-center gap-8px">
+          <NButton v-if="canEditGovernance" size="small" secondary @click="openGradingModal">
+            <template #icon>
+              <icon-carbon-edit class="text-14px" />
+            </template>
+            编辑分类分级
+          </NButton>
+          <NDropdown
+            trigger="click"
+            placement="bottom-end"
+            :options="governanceMoreOptions"
+            @select="handleGovernanceMoreSelect"
+          >
+            <NButton size="small" secondary :loading="scanningTable || preCatalogLoading">
+              更多治理
+              <icon-carbon-chevron-down class="ml-4px text-13px" />
+            </NButton>
+          </NDropdown>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-x-28px text-12.5px lg:grid-cols-2">
+        <div class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px dark:border-white/8">
+          <span class="explorer-muted shrink-0">安全级别</span>
+          <div class="flex flex-wrap items-center justify-end gap-6px">
             <span
               v-if="currentSecurityLevel"
               class="inline-flex items-center gap-5px text-13px font-600"
@@ -977,7 +984,7 @@ watch(
             >
               记录敏感级 {{ tableDetail.recordSensitivityLevel }}
             </NTag>
-            <span v-else-if="!currentSecurityLevel" class="text-slate-400">未定级</span>
+            <span v-else-if="!currentSecurityLevel" class="explorer-muted">未定级</span>
             <DictTag
               v-if="effectiveNationalTier"
               size="tiny"
@@ -988,16 +995,19 @@ watch(
           </div>
         </div>
 
-        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
-          <span class="text-11px text-slate-400">业务分类目录</span>
-          <span class="truncate text-13px text-slate-800 font-500 dark:text-slate-100">
+        <div class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px dark:border-white/8">
+          <span class="explorer-muted shrink-0">业务分类目录</span>
+          <span
+            class="truncate text-right font-500"
+            :class="currentCategoryName ? 'text-slate-900 dark:text-slate-100' : 'explorer-muted'"
+          >
             {{ currentCategoryName || '未归类' }}
           </span>
         </div>
 
-        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
-          <span class="text-11px text-slate-400">采集手段</span>
-          <div class="flex items-center">
+        <div class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px dark:border-white/8">
+          <span class="explorer-muted shrink-0">采集手段</span>
+          <div class="flex items-center justify-end">
             <DictTag
               v-if="tableDetail.acquireModeCode"
               size="tiny"
@@ -1005,13 +1015,13 @@ watch(
               :value="tableDetail.acquireModeCode"
               dict-code="meta_ga_acquire_mode"
             />
-            <span v-else class="text-slate-400">未标注</span>
+            <span v-else class="explorer-muted">未标注</span>
           </div>
         </div>
 
-        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
-          <span class="text-11px text-slate-400">资产治理标签</span>
-          <div v-if="tableDetail.tags?.length" class="flex flex-wrap items-center gap-4px">
+        <div class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px dark:border-white/8">
+          <span class="explorer-muted shrink-0">资产治理标签</span>
+          <div v-if="tableDetail.tags?.length" class="flex flex-wrap items-center justify-end gap-4px">
             <NTag
               v-for="tag in tableDetail.tags"
               :key="tag.tagId"
@@ -1022,12 +1032,12 @@ watch(
               {{ tag.tagName }}
             </NTag>
           </div>
-          <span v-else class="text-slate-400">暂无标签</span>
+          <span v-else class="explorer-muted">暂无标签</span>
         </div>
 
-        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
-          <span class="text-11px text-slate-400">数据资源目录</span>
-          <div v-if="catalogSummary?.cataloged" class="flex flex-wrap items-center gap-6px">
+        <div class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px dark:border-white/8">
+          <span class="explorer-muted shrink-0">数据资源目录</span>
+          <div v-if="catalogSummary?.cataloged" class="flex flex-wrap items-center justify-end gap-6px">
             <DictTag
               v-if="catalogSummary.lifecycleStatus"
               size="tiny"
@@ -1035,16 +1045,16 @@ watch(
               :value="catalogSummary.lifecycleStatus"
               dict-code="gov_catalog_lifecycle"
             />
-            <span class="truncate text-12px font-mono text-slate-700 dark:text-slate-200">
+            <span class="truncate text-12px text-slate-800 font-mono dark:text-slate-200">
               {{ catalogSummary.resourceBsf || '-' }}
             </span>
           </div>
-          <span v-else class="text-slate-400">未编目</span>
+          <span v-else class="explorer-muted">未编目</span>
         </div>
 
-        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
-          <span class="text-11px text-slate-400">共享属性</span>
-          <div class="flex items-center">
+        <div class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px dark:border-white/8">
+          <span class="explorer-muted shrink-0">共享属性</span>
+          <div class="flex items-center justify-end">
             <DictTag
               v-if="tableDetail.shareType"
               size="tiny"
@@ -1052,13 +1062,15 @@ watch(
               :value="tableDetail.shareType"
               dict-code="meta_share_type"
             />
-            <span v-else class="text-slate-400">未标注</span>
+            <span v-else class="explorer-muted">未标注</span>
           </div>
         </div>
 
-        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
-          <span class="text-11px text-slate-400">保存期限</span>
-          <div class="flex items-center">
+        <div
+          class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px lg:border-b-0 dark:border-white/8"
+        >
+          <span class="explorer-muted shrink-0">保存期限</span>
+          <div class="flex items-center justify-end">
             <DictTag
               v-if="tableDetail.retentionPeriod"
               size="tiny"
@@ -1066,13 +1078,13 @@ watch(
               :value="tableDetail.retentionPeriod"
               dict-code="meta_retention_period"
             />
-            <span v-else class="text-slate-400">未标注</span>
+            <span v-else class="explorer-muted">未标注</span>
           </div>
         </div>
 
-        <div class="flex flex-col gap-4px rd-6px bg-slate-50 px-10px py-8px dark:bg-white/4">
-          <span class="text-11px text-slate-400">更新周期</span>
-          <div class="flex items-center">
+        <div class="flex items-center justify-between gap-12px py-10px">
+          <span class="explorer-muted shrink-0">更新周期</span>
+          <div class="flex items-center justify-end">
             <DictTag
               v-if="tableDetail.updateCycleCode"
               size="tiny"
@@ -1080,19 +1092,19 @@ watch(
               :value="tableDetail.updateCycleCode"
               dict-code="meta_ga_update_cycle"
             />
-            <span v-else class="text-slate-400">未标注</span>
+            <span v-else class="explorer-muted">未标注</span>
           </div>
         </div>
       </div>
 
       <div
         v-if="tableDetail.gradingBasis"
-        class="mt-10px rd-6px bg-slate-50 px-10px py-6px text-12px text-slate-600 dark:bg-white/4 dark:text-slate-300"
+        class="rd-6px bg-slate-50 px-12px py-8px text-12.5px text-slate-700 dark:bg-white/5 dark:text-slate-300"
       >
-        <span class="text-slate-400">定级依据：</span>
+        <span class="explorer-muted font-500">定级依据：</span>
         {{ tableDetail.gradingBasis }}
       </div>
-    </NCard>
+    </section>
 
     <NModal v-model:show="gradingModalVisible" preset="card" title="编辑表级分类分级与标签" class="w-540px">
       <NForm label-placement="left" :label-width="96" size="small">
@@ -1144,7 +1156,7 @@ watch(
         </NFormItem>
         <NFormItem label="锁定防覆盖">
           <NSwitch v-model:value="gradingForm.lock" />
-          <span class="ml-8px text-12px text-slate-400">锁定后自动定级任务不会覆盖当前级别</span>
+          <span class="explorer-muted ml-8px text-12px">锁定后自动定级任务不会覆盖当前级别</span>
         </NFormItem>
       </NForm>
       <template #footer>
@@ -1157,40 +1169,59 @@ watch(
       </template>
     </NModal>
 
-    <!-- 第 3 层：每日数据量变化趋势（图 / 表同卡切换，不重复拉长页面） -->
-    <NCard size="small" :bordered="false" class="card-wrapper" content-class="!p-14px">
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-8px">
-          <div class="flex flex-wrap items-center gap-8px">
-            <span class="text-14px font-600">每日数据量变化趋势</span>
-            <span
-              v-if="hasDailySeries"
-              class="inline-flex items-center rd-full bg-slate-100 px-8px py-2px text-11px tabular-nums dark:bg-white/8"
-              :class="
-                periodNetDelta > 0
-                  ? 'text-emerald-700 dark:text-emerald-300'
-                  : periodNetDelta < 0
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : 'text-slate-500 dark:text-slate-400'
-              "
-            >
-              近 {{ days }} 天累计净增 {{ formatDelta(periodNetDelta) }} 行
-            </span>
-          </div>
+    <!-- 第 3 层：每日数据量变化趋势（图 / 表同卡切换 + macOS 分段控制器） -->
+    <section class="explorer-panel flex flex-col gap-12px p-16px">
+      <div class="flex flex-wrap items-center justify-between gap-8px">
+        <div class="flex flex-wrap items-center gap-8px">
+          <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">每日数据量变化趋势</h3>
+          <span
+            v-if="hasDailySeries"
+            class="explorer-pill tabular-nums"
+            :class="
+              periodNetDelta > 0
+                ? '!text-emerald-700 dark:!text-emerald-300'
+                : periodNetDelta < 0
+                  ? '!text-rose-600 dark:!text-rose-400'
+                  : ''
+            "
+          >
+            近 {{ days }} 天累计净增 {{ formatDelta(periodNetDelta) }} 行
+          </span>
+        </div>
 
-          <div class="flex flex-wrap items-center gap-8px">
-            <NRadioGroup v-model:value="volumeViewMode" size="small">
-              <NRadioButton value="chart">趋势图</NRadioButton>
-              <NRadioButton value="table">明细表</NRadioButton>
-            </NRadioGroup>
-            <NRadioGroup v-model:value="days" size="small">
-              <NRadioButton :value="7">近 7 天</NRadioButton>
-              <NRadioButton :value="30">近 30 天</NRadioButton>
-              <NRadioButton :value="90">近 90 天</NRadioButton>
-            </NRadioGroup>
+        <div class="flex flex-wrap items-center gap-8px">
+          <div class="explorer-segmented" role="group" aria-label="趋势视图切换">
+            <button
+              type="button"
+              class="explorer-seg-btn"
+              :class="{ 'is-selected': volumeViewMode === 'chart' }"
+              @click="volumeViewMode = 'chart'"
+            >
+              趋势图
+            </button>
+            <button
+              type="button"
+              class="explorer-seg-btn"
+              :class="{ 'is-selected': volumeViewMode === 'table' }"
+              @click="volumeViewMode = 'table'"
+            >
+              明细表
+            </button>
+          </div>
+          <div class="explorer-segmented" role="group" aria-label="统计周期">
+            <button
+              v-for="opt in dayChoices"
+              :key="opt.value"
+              type="button"
+              class="explorer-seg-btn"
+              :class="{ 'is-selected': days === opt.value }"
+              @click="days = opt.value"
+            >
+              {{ opt.label }}
+            </button>
           </div>
         </div>
-      </template>
+      </div>
 
       <NSpin :show="volLoading">
         <NEmpty
@@ -1199,10 +1230,7 @@ watch(
           class="py-32px"
         />
         <div v-show="hasDailySeries && volumeViewMode === 'chart'" ref="chartRef" class="h-240px w-full" />
-        <div
-          v-show="hasDailySeries && volumeViewMode === 'table'"
-          class="overflow-hidden rd-8px border border-slate-200/80 dark:border-white/10"
-        >
+        <div v-show="hasDailySeries && volumeViewMode === 'table'" class="explorer-table-wrap">
           <NDataTable
             size="small"
             striped
@@ -1216,6 +1244,6 @@ watch(
           />
         </div>
       </NSpin>
-    </NCard>
+    </section>
   </div>
 </template>
