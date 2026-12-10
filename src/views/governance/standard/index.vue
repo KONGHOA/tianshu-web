@@ -14,7 +14,7 @@ const TAB_TARGET_MAP: Record<string, { path: string; tab?: string }> = {
   publicItems: { path: '/standard/modeling', tab: 'publicItems' },
   logicalModels: { path: '/standard/modeling', tab: 'logicalModels' },
   ruleSandbox: { path: '/standard/modeling', tab: 'ruleSandbox' },
-  compliance: { path: '/standard/compliance', tab: 'compliance' },
+  compliance: { path: '/metadata/search' },
   mapping: { path: '/standard/compliance', tab: 'mapping' },
   quarantine: { path: '/standard/compliance', tab: 'quarantine' },
   approval: { path: '/standard/approval', tab: 'approval' },
@@ -27,10 +27,10 @@ onMounted(() => {
   const qOrderId = typeof route.query.orderId === 'string' ? route.query.orderId.trim() : '';
 
   let target = TAB_TARGET_MAP[qTab];
-  if (!target) {
-    if (qTableId) {
-      target = { path: '/standard/compliance', tab: 'compliance' };
-    } else if (qOrderId) {
+  if (qTableId && (!target || qTab === 'compliance')) {
+    target = { path: '/metadata/explorer', tab: 'columns' };
+  } else if (!target) {
+    if (qOrderId) {
       target = { path: '/standard/approval', tab: 'approval' };
     } else {
       target = { path: '/standard/overview' };

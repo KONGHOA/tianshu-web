@@ -819,15 +819,25 @@ declare namespace Api {
       ddlSql: string;
     }
 
-    interface PhysicalTableOption {
-      tableId: CommonType.IdType;
-      dsId: CommonType.IdType;
-      tableName: string;
-      displayName?: string;
-      fqn?: string;
-      orgLayerCode?: string;
-      recordSensitivityLevel?: string;
-      columnCount: number;
+    interface StdAlignCandidateItem {
+      deId: CommonType.IdType;
+      deInternalId?: string;
+      deCnName?: string;
+      deIdentifier?: string;
+      deDataType?: string;
+      deDataFormat?: string;
+      codeSetId?: CommonType.IdType | null;
+      codeSetCode?: string;
+      codeSetName?: string;
+      dqIds?: CommonType.IdType[];
+      dqNames?: string[];
+      publicItemId?: CommonType.IdType | null;
+      confidenceScore?: number;
+      matchSource?: string;
+      matchReason?: string;
+      priorConfirmCount?: number;
+      priorDistinctUsers?: number;
+      lastConfirmUserName?: string;
     }
 
     interface StdColumnComplianceVo {
@@ -848,11 +858,22 @@ declare namespace Api {
       dqId?: CommonType.IdType | null;
       dqInternalId?: string;
       dqCnName?: string;
+      dqIdsJson?: CommonType.IdType[];
+      dqInternalIds?: string[];
+      dqNames?: string[];
       codeSetId?: CommonType.IdType | null;
       codeSetCode?: string;
       codeSetName?: string;
       sjxbh?: string;
-      mappingSource?: 'MANUAL' | 'AUTO_RECOMMEND' | 'MODEL_INHERIT' | 'CLASSIFICATION_LINK' | string;
+      mappingSource?:
+        | 'PROC_AUTO'
+        | 'MANUAL'
+        | 'AUTO_KB'
+        | 'AUTO_RECOMMEND'
+        | 'MODEL_INHERIT'
+        | 'CLASSIFICATION_LINK'
+        | string;
+      sourceTaskId?: CommonType.IdType | null;
       confirmStatus?: 'UNMAPPED' | 'SUGGESTED' | 'CONFIRMED' | 'EXEMPTED' | string;
       confidenceScore?: number;
       matchReason?: string;
@@ -862,6 +883,7 @@ declare namespace Api {
       sensitivityCategoryCode?: string;
       recognizedEntityType?: string;
       openDirtyCount: number;
+      candidates?: StdAlignCandidateItem[];
     }
   }
 }

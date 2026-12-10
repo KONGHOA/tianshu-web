@@ -1,0 +1,341 @@
+/* 数据标准中心工作区 Apple HIG 共享视觉基元（基础数据标准 / 模型与规则设计） */
+
+.dict-shell,
+.dict-panel {
+  flex-shrink: 0;
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dark .dict-shell,
+.dark .dict-panel {
+  background-color: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.dict-tabbar {
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .dict-tabbar {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+.dict-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #5a6577;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.dark .dict-tab-btn {
+  color: #94a3b8;
+}
+
+.dict-tab-btn:hover {
+  color: #0f172a;
+}
+
+.dark .dict-tab-btn:hover {
+  color: #f8fafc;
+}
+
+.dict-tab-btn.is-active {
+  color: rgb(var(--primary-color));
+  font-weight: 600;
+}
+
+.dict-tab-btn.is-active::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: rgb(var(--primary-color));
+}
+
+.dict-muted {
+  color: #5a6577;
+}
+
+.dark .dict-muted {
+  color: #94a3b8;
+}
+
+.dict-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background-color: #f1f5f9;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.dark .dict-count-pill {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.dict-filter-bar {
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background-color: #fafbfd;
+  padding: 12px 14px;
+}
+
+.dark .dict-filter-bar {
+  border-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+.dict-table-wrap {
+  flex-shrink: 0;
+  overflow-x: auto;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+}
+
+.dark .dict-table-wrap {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.dict-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  height: 28px;
+  border-radius: 7px;
+  background-color: #eef2f6;
+}
+
+.dark .dict-segmented {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.dict-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.dark .dict-seg-btn {
+  color: #b0bac9;
+}
+
+.dict-seg-btn:hover:not(.is-selected) {
+  color: #0f172a;
+}
+
+.dark .dict-seg-btn:hover:not(.is-selected) {
+  color: #f8fafc;
+}
+
+.dict-seg-btn.is-selected {
+  background-color: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.dark .dict-seg-btn.is-selected {
+  background-color: #323236;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.dict-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  background-color: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  box-shadow: 0 1px 1.5px rgba(15, 23, 42, 0.04);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.dict-action-icon:hover:not(:disabled) {
+  background-color: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #0f172a;
+}
+
+.dark .dict-action-icon {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  box-shadow: none;
+}
+
+.dark .dict-action-icon:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.dict-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background-color: rgb(var(--primary-color));
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 1px 2px rgb(var(--primary-color) / 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: filter 0.15s ease;
+}
+
+.dict-primary-btn:hover {
+  filter: brightness(1.07);
+}
+
+.dict-primary-btn:active {
+  filter: brightness(0.95);
+}
+
+.dict-focusable:focus-visible,
+.dict-tab-btn:focus-visible,
+.dict-seg-btn:focus-visible {
+  outline: 2px solid rgb(var(--primary-color));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.dict-subpanel {
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background-color: #ffffff;
+}
+
+.dark .dict-subpanel {
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.02);
+}
+
+.dict-subpanel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .dict-subpanel-head {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.dict-list-row {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.dict-list-row:hover {
+  background-color: #f6f8fb;
+}
+
+.dark .dict-list-row:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.dict-list-row.is-active {
+  border-color: rgb(var(--primary-color) / 0.35);
+  background-color: rgb(var(--primary-color) / 0.06);
+}
+
+.dict-list-row:focus-visible {
+  outline: 2px solid rgb(var(--primary-color));
+  outline-offset: 1px;
+}
+
+.dict-code-block {
+  margin: 0;
+  overflow: auto;
+  border-radius: 8px;
+  background-color: #0f172a;
+  padding: 12px 14px;
+  color: #a7f3d0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dict-modal-group {
+  padding: 14px 16px 8px;
+  border-radius: 10px;
+  background-color: #fafbfd;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.dark .dict-modal-group {
+  background-color: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dict-tab-btn,
+  .dict-seg-btn,
+  .dict-action-icon,
+  .dict-list-row,
+  .dict-primary-btn {
+    transition: none !important;
+  }
+}

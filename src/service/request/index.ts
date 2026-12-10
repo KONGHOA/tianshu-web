@@ -209,7 +209,11 @@ export const request = createFlatRequest(
         return;
       }
 
-      showErrorMsg(request.state, message);
+      showErrorMsg(request.state, message, {
+        duration: 5000,
+        closable: true,
+        keepAliveOnHover: true
+      });
     }
   }
 );

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   fetchDeleteStdDataElement,
   fetchStdDataElementPage,
@@ -300,34 +300,50 @@ function handleDrawerSaved() {
   emit('changed');
 }
 
+let keywordTimer: ReturnType<typeof setTimeout> | null = null;
+
+function handleKeywordInput() {
+  if (keywordTimer) clearTimeout(keywordTimer);
+  keywordTimer = setTimeout(() => {
+    handleSearch();
+  }, 280);
+}
+
 defineExpose({ reload: loadList, openCreate });
 
 onMounted(() => {
   loadDocuments();
   loadList();
 });
+
+onBeforeUnmount(() => {
+  if (keywordTimer) clearTimeout(keywordTimer);
+});
 </script>
 
 <template>
   <div class="flex flex-col gap-12px">
-    <!-- 统一双层工具栏卡片（严格 CSS 网格，彻底杜绝筛选栏折行错位） -->
-    <div
-      class="rounded-8px border border-slate-200/80 bg-slate-50/70 px-12px py-10px dark:border-slate-700/70 dark:bg-slate-800/40"
-    >
-      <!-- 第一行：搜索与多维条件筛选（支持 24 部 GA/T 543 标准按册筛选） -->
+    <!-- 顶部清爽筛选与状态概览条 -->
+    <div class="dict-filter-bar">
+      <!-- 第一行：防抖即时检索与多维筛选 -->
       <div
-        class="grid grid-cols-1 items-center gap-10px md:grid-cols-3 lg:grid-cols-[minmax(190px,1.7fr)_minmax(175px,1.4fr)_102px_122px_108px_auto]"
+        class="grid grid-cols-1 items-center gap-10px md:grid-cols-3 lg:grid-cols-[minmax(200px,1.8fr)_minmax(175px,1.4fr)_102px_122px_108px_auto]"
       >
         <div>
           <NInput
             v-model:value="keyword"
-            placeholder="搜索 DE 编号 / 旧5位码 / 中文名 / 标识符..."
+            placeholder="搜索编号 / 中文名 / 标识符..."
             size="small"
             clearable
             class="w-full"
+            @input="handleKeywordInput"
             @keyup.enter="handleSearch"
             @clear="handleSearch"
-          />
+          >
+            <template #prefix>
+              <icon-carbon-search class="dict-muted text-13px" />
+            </template>
+          </NInput>
         </div>
         <div>
           <NSelect
@@ -377,35 +393,33 @@ onMounted(() => {
         </div>
         <div class="flex items-center justify-end gap-6px">
           <NButton v-if="hasActiveFilter" size="small" quaternary @click="resetFilters">重置</NButton>
-          <NButton size="small" type="primary" secondary @click="handleSearch">查询</NButton>
         </div>
       </div>
 
-      <!-- 第二行：左（严格互斥状态分布 + 独立治理覆盖率），右（快捷筛选 + 主创建按钮） -->
+      <!-- 第二行：左（互斥状态分布 + 治理覆盖），右（快捷筛选） -->
       <div
-        class="mt-10px flex flex-wrap items-center justify-between gap-10px border-t border-slate-200/70 pt-10px dark:border-slate-700/70"
+        class="mt-10px flex flex-wrap items-center justify-between gap-10px border-t border-slate-200/70 pt-10px dark:border-white/8"
       >
-        <div class="flex flex-wrap items-center gap-10px text-12px text-slate-500 dark:text-slate-400">
-          <!-- 维度一：生命周期分布（各分项严格互斥且之和恒等于总数） -->
+        <div class="dict-muted flex flex-wrap items-center gap-10px text-12px">
           <div class="flex flex-wrap items-center gap-8px">
             <span>
               共
-              <b class="mx-2px text-slate-800 tabular-nums dark:text-slate-100">{{ summaryStats.total }}</b>
+              <b class="mx-2px text-slate-900 tabular-nums dark:text-slate-100">{{ summaryStats.total }}</b>
               项
             </span>
             <div
               v-if="summaryStats.buckets.length > 0"
-              class="inline-flex flex-wrap items-center gap-8px rounded-6px border border-slate-200/80 bg-white/90 px-9px py-3px dark:border-slate-700/80 dark:bg-slate-900/50"
+              class="inline-flex flex-wrap items-center gap-8px rd-6px border border-slate-200/80 bg-white px-9px py-3px dark:border-white/10 dark:bg-white/5"
             >
               <template v-for="(item, idx) in summaryStats.buckets" :key="item.key">
                 <span v-if="idx > 0" class="text-slate-300 dark:text-slate-600">·</span>
                 <span class="inline-flex items-center gap-5px">
                   <span class="inline-block h-6px w-6px rounded-full" :class="item.dotClass" />
                   <span>{{ item.label }}</span>
-                  <span class="font-semibold text-slate-700 tabular-nums dark:text-slate-200">{{ item.count }}</span>
+                  <span class="text-slate-800 font-600 tabular-nums dark:text-slate-100">{{ item.count }}</span>
                   <span
                     v-if="item.key === 'published' && summaryStats.publishedChanging > 0"
-                    class="text-11px text-amber-600 dark:text-amber-400"
+                    class="text-11.5px text-amber-600 dark:text-amber-400"
                   >
                     (含{{ summaryStats.publishedChanging }}项变更中)
                   </span>
@@ -414,21 +428,20 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- 维度二：治理配置覆盖（独立属性占比，不参与状态相加） -->
           <template v-if="summaryStats.total > 0">
-            <span class="hidden h-12px w-1px bg-slate-200 sm:inline-block dark:bg-slate-700" />
+            <span class="hidden h-12px w-1px bg-slate-200 sm:inline-block dark:bg-white/12" />
             <div class="flex flex-wrap items-center gap-8px">
-              <span class="text-slate-400 dark:text-slate-500">治理覆盖：</span>
+              <span>治理覆盖：</span>
               <span>
                 关联码表
-                <span class="ml-3px font-medium text-slate-700 tabular-nums dark:text-slate-200">
+                <span class="ml-3px text-slate-800 font-600 tabular-nums dark:text-slate-100">
                   {{ summaryStats.withCodeSet }}/{{ summaryStats.total }}
                 </span>
               </span>
               <span class="text-slate-300 dark:text-slate-600">·</span>
               <span>
                 安全分级
-                <span class="ml-3px font-medium text-slate-700 tabular-nums dark:text-slate-200">
+                <span class="ml-3px text-slate-800 font-600 tabular-nums dark:text-slate-100">
                   {{ summaryStats.withSecurity }}/{{ summaryStats.total }}
                 </span>
               </span>
@@ -436,26 +449,22 @@ onMounted(() => {
           </template>
         </div>
 
-        <div class="flex flex-wrap items-center gap-12px">
-          <NCheckbox v-model:checked="onlySecurity" class="whitespace-nowrap" @update:checked="handleSearch">
-            仅看已配安全分级
-          </NCheckbox>
-          <span class="hidden h-14px w-1px bg-slate-200 sm:inline-block dark:bg-slate-700" />
-          <NButton size="small" type="primary" @click="openCreate">+ 注册数据元</NButton>
-        </div>
+        <NCheckbox v-model:checked="onlySecurity" class="whitespace-nowrap" @update:checked="handleSearch">
+          仅看已配安全分级
+        </NCheckbox>
       </div>
     </div>
 
-    <!-- 圆角边框数据元清单表 -->
+    <!-- 圆角轻框数据元清单表 -->
     <NSpin :show="loading">
-      <div class="overflow-x-auto rounded-8px border border-slate-200 dark:border-slate-700">
-        <NTable size="small" :bordered="false" :single-line="false">
+      <div class="dict-table-wrap">
+        <NTable size="small" striped :bordered="false" :single-line="false">
           <thead>
             <tr>
-              <th class="w-54px text-center">序号</th>
-              <th class="w-136px">内部标识符</th>
+              <th class="w-54px text-center">#</th>
+              <th class="w-140px">内部标识符</th>
               <th>中文名称 / 语义结构</th>
-              <th class="w-145px">表示词与类型格式</th>
+              <th class="w-150px">表示词与类型格式</th>
               <th class="w-265px">可执行治理绑定</th>
               <th class="w-108px">
                 <div class="inline-flex items-center gap-4px">
@@ -463,7 +472,7 @@ onMounted(() => {
                   <NTooltip trigger="hover" :style="{ maxWidth: '300px' }">
                     <template #trigger>
                       <span
-                        class="inline-flex h-14px w-14px cursor-help items-center justify-center rounded-full border border-slate-300 font-normal text-10px text-slate-400 dark:border-slate-600"
+                        class="dict-muted inline-flex h-15px w-15px cursor-help items-center justify-center rounded-full border border-slate-300 text-11px font-normal dark:border-slate-600"
                       >
                         ?
                       </span>
@@ -483,14 +492,14 @@ onMounted(() => {
           </thead>
           <tbody>
             <tr v-for="(row, idx) in list" :key="String(row.deId)">
-              <td class="text-center font-mono text-12px text-slate-400 tabular-nums">
+              <td class="dict-muted text-center text-12px font-mono tabular-nums">
                 {{ (pageNum - 1) * pageSize + idx + 1 }}
               </td>
               <td>
-                <div class="font-mono font-semibold text-13px text-primary">{{ row.internalId }}</div>
+                <div class="text-13px text-primary font-600 font-mono">{{ row.internalId }}</div>
                 <div
                   v-if="row.legacyId && row.legacyId !== row.internalId"
-                  class="mt-2px font-mono text-11px text-slate-400"
+                  class="dict-muted mt-2px text-11.5px font-mono"
                 >
                   旧 {{ row.legacyId }}
                 </div>
@@ -500,24 +509,24 @@ onMounted(() => {
               </td>
               <td>
                 <div class="flex flex-wrap items-center gap-6px">
-                  <span class="font-semibold text-13px text-slate-800 dark:text-slate-100">{{ row.cnName }}</span>
+                  <span class="text-13px text-slate-900 font-600 dark:text-slate-100">{{ row.cnName }}</span>
                   <span
-                    class="rounded bg-slate-100 px-5px py-1px font-mono text-11px text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    class="rd-4px bg-slate-100 px-6px py-1px text-11.5px text-slate-700 font-mono dark:bg-white/8 dark:text-slate-300"
                   >
                     {{ row.identifier }}
                   </span>
                 </div>
-                <div class="mt-3px text-11px text-slate-400">
-                  <span>{{ row.cnPinyin || '-' }}</span>
+                <div class="dict-muted mt-3px text-12px">
+                  <span>{{ row.cnPinyin || '—' }}</span>
                   <span class="mx-4px">·</span>
-                  <span>对象：{{ row.objectClass || '-' }}</span>
+                  <span>对象：{{ row.objectClass || '—' }}</span>
                   <span class="mx-4px">/</span>
-                  <span>特性：{{ row.propertyTerm || '-' }}</span>
+                  <span>特性：{{ row.propertyTerm || '—' }}</span>
                 </div>
               </td>
               <td>
-                <div class="font-medium text-12px text-slate-700 dark:text-slate-200">{{ row.repTerm }}</div>
-                <div class="mt-2px font-mono text-11px text-slate-500">
+                <div class="text-12.5px text-slate-800 font-500 dark:text-slate-200">{{ row.repTerm }}</div>
+                <div class="dict-muted mt-2px text-12px font-mono">
                   {{ row.dataType }} · {{ row.dataFormat }}{{ row.unit ? ` (${row.unit})` : '' }}
                 </div>
               </td>
@@ -546,9 +555,9 @@ onMounted(() => {
                     {{ formatSecurityBadge(row) }}
                   </NTag>
                 </div>
-                <span v-else class="text-11px text-slate-400">未配置绑定</span>
+                <span v-else class="dict-muted text-12px">未配置绑定</span>
               </td>
-              <td class="font-mono text-12px text-slate-600 dark:text-slate-300">
+              <td class="text-12px text-slate-700 font-mono dark:text-slate-300">
                 <NTooltip trigger="hover">
                   <template #trigger>
                     <span class="cursor-help border-b border-dashed border-slate-300 dark:border-slate-600">
@@ -567,12 +576,15 @@ onMounted(() => {
                   <NTag size="small" :bordered="false" :type="STD_STATUS_TAG_MAP[row.status] || 'default'">
                     {{ row.status }}
                   </NTag>
-                  <NTag
+                  <button
                     v-if="row.activeOrderId"
-                    size="tiny"
-                    :bordered="false"
-                    :type="row.activeOrderStatus === 'RETURNED' ? 'error' : 'warning'"
-                    class="cursor-pointer"
+                    type="button"
+                    class="dict-focusable inline-flex cursor-pointer items-center rd-4px border-0 px-6px py-1px text-11.5px font-500 transition-colors"
+                    :class="
+                      row.activeOrderStatus === 'RETURNED'
+                        ? 'bg-rose-500/12 text-rose-600 hover:bg-rose-500/18 dark:text-rose-400'
+                        : 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/18 dark:text-amber-300'
+                    "
                     @click="emit('viewOrder', row.activeOrderId)"
                   >
                     {{
@@ -580,7 +592,7 @@ onMounted(() => {
                         ? '退回待改'
                         : formatPendingReviewLabel(row.activeOrderRequiredRole, row.activeOrderStage)
                     }}
-                  </NTag>
+                  </button>
                 </div>
               </td>
               <td>
@@ -629,24 +641,16 @@ onMounted(() => {
             </tr>
           </tbody>
         </NTable>
-        <NEmpty v-if="!loading && list.length === 0" description="暂无符合条件的数据元" class="py-32px" />
+        <NEmpty v-if="!loading && list.length === 0" description="暂无符合条件的数据元" class="py-36px" />
       </div>
 
       <!-- 服务端分页栏 -->
       <div
         v-if="total > 0"
-        class="mt-12px flex flex-wrap items-center justify-between gap-8px text-12px text-slate-500"
+        class="dict-muted mt-12px flex flex-wrap items-center justify-between gap-8px text-12px tabular-nums"
       >
         <span>
-          显示第
-          <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">{{ (pageNum - 1) * pageSize + 1 }}</b>
-          -
-          <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">
-            {{ Math.min(pageNum * pageSize, total) }}
-          </b>
-          条，共
-          <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">{{ total }}</b>
-          条
+          显示第 {{ (pageNum - 1) * pageSize + 1 }}–{{ Math.min(pageNum * pageSize, total) }} 条，共 {{ total }} 条
         </span>
         <NPagination
           v-model:page="pageNum"

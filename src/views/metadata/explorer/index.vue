@@ -265,6 +265,7 @@ async function syncRouteQuery(
     dbId?: CommonType.IdType | null;
     schemaId?: CommonType.IdType | null;
     tableId?: CommonType.IdType | null;
+    tab?: string;
   },
   historyMode: 'push' | 'replace' = 'push'
 ) {
@@ -276,12 +277,14 @@ async function syncRouteQuery(
   if (next.dbId) query.dbId = String(next.dbId);
   if (next.schemaId) query.schemaId = String(next.schemaId);
   if (next.tableId) query.tableId = String(next.tableId);
+  if (next.tab) query.tab = next.tab;
 
   const same =
     normalizeQueryId(route.query.dsId) === (query.dsId || '') &&
     normalizeQueryId(route.query.dbId) === (query.dbId || '') &&
     normalizeQueryId(route.query.schemaId) === (query.schemaId || '') &&
-    normalizeQueryId(route.query.tableId) === (query.tableId || '');
+    normalizeQueryId(route.query.tableId) === (query.tableId || '') &&
+    (!next.tab || normalizeQueryId(route.query.tab) === next.tab);
 
   if (!same) {
     internalRouteSync = true;
@@ -556,6 +559,41 @@ async function hydrateFromRoute(force = false) {
   const queryDbId = normalizeQueryId(route.query.dbId);
   const querySchemaId = normalizeQueryId(route.query.schemaId);
   const queryTableId = normalizeQueryId(route.query.tableId);
+
+  if (!queryDsId && queryTableId) {
+    initializing.value = true;
+    try {
+      if (datasourceList.value.length === 0) {
+        await loadDatasources();
+      }
+      viewLevel.value = 'TABLE';
+      const queryTab = normalizeQueryId(route.query.tab);
+      if (['overview', 'columns', 'ddl', 'lineage', 'profile', 'sample', 'versions'].includes(queryTab)) {
+        tableTab.value = queryTab as typeof tableTab.value;
+      } else {
+        tableTab.value = 'columns';
+      }
+      tableDetail.value = null;
+      const detail = await loadTableDetail(queryTableId, false);
+      if (detail) {
+        await syncRouteQuery(
+          {
+            dsId: detail.dsId,
+            dbId: detail.dbId,
+            schemaId: detail.schemaId,
+            tableId: detail.tableId,
+            tab: tableTab.value
+          },
+          'replace'
+        );
+        return;
+      }
+      await redirectMissingDatasource('目标物理表不存在或已删除，已返回数据源管理');
+      return;
+    } finally {
+      initializing.value = false;
+    }
+  }
 
   if (!queryDsId) {
     await redirectMissingDatasource('请先从数据源管理选择要浏览的数据源');

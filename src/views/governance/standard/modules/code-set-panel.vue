@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   fetchDeleteStdCodeItem,
   fetchDeleteStdCodeSet,
@@ -530,23 +530,58 @@ const displayRows = computed(() =>
   }))
 );
 
+let csSearchTimer: ReturnType<typeof setTimeout> | null = null;
+let itemSearchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function handleCsKeywordInput() {
+  if (csSearchTimer) clearTimeout(csSearchTimer);
+  csSearchTimer = setTimeout(() => {
+    handleCsSearch();
+  }, 260);
+}
+
+function handleItemKeywordInput() {
+  if (itemSearchTimer) clearTimeout(itemSearchTimer);
+  itemSearchTimer = setTimeout(() => {
+    handleItemSearch();
+  }, 260);
+}
+
+const csEffectiveFromValue = computed<string | null>({
+  get: () => (csForm.value.effectiveFrom ? String(csForm.value.effectiveFrom) : null),
+  set: val => {
+    csForm.value.effectiveFrom = val || '';
+  }
+});
+
+const csEffectiveToValue = computed<string | null>({
+  get: () => (csForm.value.effectiveTo ? String(csForm.value.effectiveTo) : null),
+  set: val => {
+    csForm.value.effectiveTo = val || '';
+  }
+});
+
 defineExpose({ reload: loadList, openCreate: openCreateCodeSet });
 
 onMounted(loadList);
+
+onBeforeUnmount(() => {
+  if (csSearchTimer) clearTimeout(csSearchTimer);
+  if (itemSearchTimer) clearTimeout(itemSearchTimer);
+});
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-12px lg:grid-cols-12">
-    <!-- 左侧标准代码集目录 -->
-    <div
-      class="flex flex-col gap-10px rounded-8px border border-slate-200/90 bg-slate-50/50 p-12px lg:col-span-4 dark:border-slate-700/80 dark:bg-slate-800/30"
+  <div class="grid grid-cols-1 gap-14px lg:grid-cols-12">
+    <!-- 左侧标准代码集目录（NScrollbar 消除原生滚动条 + 键盘可达列表项） -->
+    <aside
+      class="flex flex-col gap-10px rd-10px border border-[rgba(15,23,42,0.08)] bg-[#fafbfd] p-12px lg:col-span-4 dark:border-white/8 dark:bg-white/3"
     >
       <div class="flex items-center justify-between gap-8px">
         <div class="flex items-center gap-6px">
-          <span class="font-semibold text-13px text-slate-700 dark:text-slate-200">代码集目录</span>
-          <NTag size="tiny" type="info" :bordered="false">{{ csTotal }}</NTag>
+          <span class="text-13.5px text-slate-900 font-600 dark:text-slate-100">代码集目录</span>
+          <span class="dict-count-pill tabular-nums">{{ csTotal }}</span>
         </div>
-        <NButton size="small" type="primary" @click="openCreateCodeSet">+ 新增代码集</NButton>
       </div>
 
       <div class="flex flex-col gap-6px">
@@ -556,9 +591,14 @@ onMounted(loadList);
           clearable
           placeholder="搜索编码 / 名称 / 标准号..."
           class="w-full"
+          @input="handleCsKeywordInput"
           @keyup.enter="handleCsSearch"
           @clear="handleCsSearch"
-        />
+        >
+          <template #prefix>
+            <icon-carbon-search class="dict-muted text-13px" />
+          </template>
+        </NInput>
         <div class="grid grid-cols-12 gap-6px">
           <div class="col-span-6">
             <NSelect
@@ -584,53 +624,56 @@ onMounted(loadList);
       </div>
 
       <NSpin :show="loading">
-        <div class="max-h-520px flex flex-col gap-6px overflow-y-auto pr-2px">
-          <div
-            v-for="cs in codeSets"
-            :key="String(cs.codeSetId)"
-            class="cursor-pointer rounded-6px border p-10px transition-all"
-            :class="
-              String(selectedId) === String(cs.codeSetId)
-                ? 'border-primary border-l-3px bg-white shadow-xs dark:bg-slate-900/70'
-                : 'border-slate-200/80 bg-white/80 hover:border-primary/40 dark:border-slate-700/70 dark:bg-slate-900/30'
-            "
-            @click="selectCodeSet(cs.codeSetId)"
-          >
-            <div class="flex items-center justify-between gap-6px">
-              <span class="truncate font-semibold text-13px text-slate-800 dark:text-slate-100">
-                {{ cs.codeSetName }}
-              </span>
-              <div class="flex shrink-0 items-center gap-4px">
-                <NTag
-                  v-if="cs.activeOrderId"
-                  size="tiny"
-                  :bordered="false"
-                  :type="cs.activeOrderStatus === 'RETURNED' ? 'error' : 'warning'"
-                >
-                  {{
-                    cs.activeOrderStatus === 'RETURNED'
-                      ? '退回待改'
-                      : formatPendingReviewLabel(cs.activeOrderRequiredRole, cs.activeOrderStage)
-                  }}
-                </NTag>
-                <NTag size="tiny" :bordered="false" :type="STD_STATUS_TAG_MAP[cs.status] || 'default'">
-                  {{ cs.status }}
-                </NTag>
+        <NScrollbar style="max-height: 540px">
+          <div class="flex flex-col gap-6px pr-4px">
+            <button
+              v-for="cs in codeSets"
+              :key="String(cs.codeSetId)"
+              type="button"
+              class="dict-focusable w-full cursor-pointer rd-8px border p-10px text-left transition-all"
+              :class="
+                String(selectedId) === String(cs.codeSetId)
+                  ? 'border-primary/70 bg-white shadow-xs dark:bg-white/10'
+                  : 'border-[rgba(15,23,42,0.08)] bg-white/85 hover:border-primary/40 dark:border-white/8 dark:bg-white/4'
+              "
+              @click="selectCodeSet(cs.codeSetId)"
+            >
+              <div class="flex items-center justify-between gap-6px">
+                <span class="truncate text-13px text-slate-900 font-600 dark:text-slate-100">
+                  {{ cs.codeSetName }}
+                </span>
+                <div class="flex shrink-0 items-center gap-4px">
+                  <NTag
+                    v-if="cs.activeOrderId"
+                    size="tiny"
+                    :bordered="false"
+                    :type="cs.activeOrderStatus === 'RETURNED' ? 'error' : 'warning'"
+                  >
+                    {{
+                      cs.activeOrderStatus === 'RETURNED'
+                        ? '退回待改'
+                        : formatPendingReviewLabel(cs.activeOrderRequiredRole, cs.activeOrderStage)
+                    }}
+                  </NTag>
+                  <NTag size="tiny" :bordered="false" :type="STD_STATUS_TAG_MAP[cs.status] || 'default'">
+                    {{ cs.status }}
+                  </NTag>
+                </div>
               </div>
-            </div>
-            <div class="mt-4px flex flex-wrap items-center gap-6px text-11px text-slate-500">
-              <span class="font-mono text-slate-600 dark:text-slate-300">{{ cs.codeSetCode }}</span>
-              <span>V{{ cs.majorVer }}.{{ cs.minorVer }}</span>
-              <NTag size="tiny" :bordered="false" :type="cs.structureType === 'TREE' ? 'info' : 'default'">
-                {{ cs.structureType === 'TREE' ? '树形' : '平铺' }}
-              </NTag>
-              <span>{{ cs.itemCount }} 码值 · {{ cs.refCount }} DE引用</span>
-            </div>
+              <div class="dict-muted mt-5px flex flex-wrap items-center gap-6px text-11.5px tabular-nums">
+                <span class="text-slate-700 font-mono dark:text-slate-300">{{ cs.codeSetCode }}</span>
+                <span>V{{ cs.majorVer }}.{{ cs.minorVer }}</span>
+                <NTag size="tiny" :bordered="false" :type="cs.structureType === 'TREE' ? 'info' : 'default'">
+                  {{ cs.structureType === 'TREE' ? '树形' : '平铺' }}
+                </NTag>
+                <span>{{ cs.itemCount }} 码值 · {{ cs.refCount }} 项引用</span>
+              </div>
+            </button>
+            <NEmpty v-if="!loading && codeSets.length === 0" description="暂无标准代码集" class="py-28px" />
           </div>
-          <NEmpty v-if="!loading && codeSets.length === 0" description="暂无标准代码集" class="py-24px" />
-        </div>
+        </NScrollbar>
         <div v-if="csTotal > csPageSize" class="mt-10px flex items-center justify-between gap-6px">
-          <span class="text-11px text-slate-400">共 {{ csTotal }} 个</span>
+          <span class="dict-muted text-12px tabular-nums">共 {{ csTotal }} 个</span>
           <NPagination
             v-model:page="csPageNum"
             :page-size="csPageSize"
@@ -641,20 +684,20 @@ onMounted(loadList);
           />
         </div>
       </NSpin>
-    </div>
+    </aside>
 
     <!-- 右侧详情工作区 -->
     <div
-      class="rounded-8px border border-slate-200/90 bg-white p-14px lg:col-span-8 dark:border-slate-700/80 dark:bg-slate-900/30"
+      class="rd-10px border border-[rgba(15,23,42,0.08)] bg-white p-14px lg:col-span-8 dark:border-white/8 dark:bg-white/2"
     >
       <NSpin :show="detailLoading">
         <template v-if="detail">
           <div
-            class="flex flex-wrap items-start justify-between gap-10px border-b border-slate-200/80 pb-12px dark:border-slate-700"
+            class="flex flex-wrap items-start justify-between gap-10px border-b border-slate-200/80 pb-12px dark:border-white/8"
           >
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-8px">
-                <span class="font-semibold text-16px text-slate-800 dark:text-slate-100">
+                <span class="text-16px text-slate-900 font-600 dark:text-slate-100">
                   {{ detail.codeSet.codeSetName }}
                 </span>
                 <NTag size="small" type="primary" :bordered="false" class="font-mono">
@@ -674,18 +717,18 @@ onMounted(loadList);
                   }}
                 </NTag>
               </div>
-              <div class="mt-8px flex flex-wrap items-center gap-6px text-11px">
-                <NTag size="tiny" :bordered="false">文号：{{ detail.codeSet.stdRef || '未填' }}</NTag>
-                <NTag size="tiny" :bordered="false">级别：{{ detail.codeSet.stdLevel }}</NTag>
+              <div class="mt-8px flex flex-wrap items-center gap-6px text-12px">
+                <span class="dict-count-pill">文号：{{ detail.codeSet.stdRef || '未填' }}</span>
+                <span class="dict-count-pill">级别：{{ detail.codeSet.stdLevel }}</span>
                 <NTag size="tiny" type="info" :bordered="false">
                   转码：{{ detail.codeSet.transcodeMode }} (阈值 {{ detail.codeSet.lookupThreshold }})
                 </NTag>
-                <NTag size="tiny" :bordered="false">
+                <span class="dict-count-pill">
                   未命中：{{ detail.codeSet.unmatchedDefaultPolicy
                   }}{{ detail.codeSet.fallbackCodeValue ? ` · 兜底 ${detail.codeSet.fallbackCodeValue}` : '' }}
-                </NTag>
+                </span>
               </div>
-              <div v-if="detail.codeSet.description" class="mt-6px text-12px text-slate-500 dark:text-slate-300">
+              <div v-if="detail.codeSet.description" class="dict-muted mt-6px text-12.5px">
                 {{ detail.codeSet.description }}
               </div>
             </div>
@@ -697,7 +740,7 @@ onMounted(loadList);
                 </NButton>
               </template>
               <template v-else>
-                <NButton size="small" @click="openEditCodeSet">
+                <NButton size="small" secondary @click="openEditCodeSet">
                   {{ detail.codeSet.status === '标准' ? '发起变更审批' : '编辑属性' }}
                 </NButton>
                 <NButton
@@ -745,61 +788,81 @@ onMounted(loadList);
 
           <NTabs type="line" size="small" class="mt-8px">
             <NTabPane name="items" :tab="`码值明细 (${detail.codeSet.itemCount ?? itemTotal})`">
-              <div class="mb-8px flex flex-wrap items-center justify-between gap-8px">
+              <div class="mb-10px flex flex-wrap items-center justify-between gap-8px">
                 <div class="flex flex-wrap items-center gap-8px">
-                  <NRadioGroup v-model:value="viewMode" size="small">
-                    <NRadioButton value="flat">平铺视图</NRadioButton>
-                    <NRadioButton value="tree">树形层级视图</NRadioButton>
-                  </NRadioGroup>
+                  <div class="dict-segmented" role="group" aria-label="码值展示方式">
+                    <button
+                      type="button"
+                      class="dict-seg-btn"
+                      :class="{ 'is-selected': viewMode === 'flat' }"
+                      @click="viewMode = 'flat'"
+                    >
+                      平铺视图
+                    </button>
+                    <button
+                      type="button"
+                      class="dict-seg-btn"
+                      :class="{ 'is-selected': viewMode === 'tree' }"
+                      @click="viewMode = 'tree'"
+                    >
+                      树形层级
+                    </button>
+                  </div>
                   <NInput
                     v-model:value="itemKeyword"
                     size="small"
                     clearable
                     placeholder="搜索码值 / 中文含义 / 简称..."
                     class="!w-220px"
+                    @input="handleItemKeywordInput"
                     @keyup.enter="handleItemSearch"
                     @clear="handleItemSearch"
-                  />
-                  <NButton size="small" secondary @click="handleItemSearch">检索</NButton>
+                  >
+                    <template #prefix>
+                      <icon-carbon-search class="dict-muted text-13px" />
+                    </template>
+                  </NInput>
                 </div>
-                <NButton size="small" type="primary" secondary @click="openCreateItem">新增码值</NButton>
+                <NButton size="small" secondary @click="openCreateItem">+ 新增码值</NButton>
               </div>
 
               <NSpin :show="itemsLoading">
-                <div class="overflow-x-auto rounded-6px border border-slate-200 dark:border-slate-700">
-                  <NTable size="small" :bordered="false" :single-line="false">
+                <div class="dict-table-wrap">
+                  <NTable size="small" striped :bordered="false" :single-line="false">
                     <thead>
                       <tr>
-                        <th class="w-54px text-center">序号</th>
+                        <th class="w-54px text-center">#</th>
                         <th class="w-140px">码值</th>
                         <th>中文含义 / 路径</th>
-                        <th class="w-110px">简称 / 英文</th>
-                        <th class="w-130px">状态与历史继任</th>
+                        <th class="w-120px">简称 / 英文</th>
+                        <th class="w-135px">状态与历史继任</th>
                         <th class="w-110px">操作</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr v-for="(row, idx) in displayRows" :key="String(row.item.itemId)">
-                        <td class="text-center font-mono text-12px text-slate-400 tabular-nums">
+                        <td class="dict-muted text-center text-12px font-mono tabular-nums">
                           {{ (itemPageNum - 1) * itemPageSize + idx + 1 }}
                         </td>
-                        <td class="font-mono font-semibold text-13px">
+                        <td class="text-13px text-slate-900 font-600 font-mono dark:text-slate-100">
                           <span :style="{ paddingLeft: `${row.depth * 14}px` }">
                             {{ row.depth > 0 ? '└ ' : '' }}{{ row.item.codeValue }}
                           </span>
                         </td>
                         <td>
-                          <div class="font-medium text-13px">{{ row.item.codeName }}</div>
+                          <div class="text-13px text-slate-900 font-500 dark:text-slate-100">
+                            {{ row.item.codeName }}
+                          </div>
                           <div
                             v-if="row.item.fullPath && row.item.fullPath !== row.item.codeName"
-                            class="text-11px text-slate-400"
+                            class="dict-muted mt-2px text-11.5px"
                           >
                             {{ row.item.fullPath }}
                           </div>
                         </td>
-                        <td class="text-12px text-slate-500">
-                          {{ row.item.shortName || '-' }}
-                          <div v-if="row.item.enName" class="text-11px text-slate-400">{{ row.item.enName }}</div>
+                        <td class="dict-muted text-12px">
+                          {{ row.item.shortName || '—' }}
+                          <div v-if="row.item.enName" class="mt-2px text-11.5px">{{ row.item.enName }}</div>
                         </td>
                         <td>
                           <NTag
@@ -809,7 +872,10 @@ onMounted(loadList);
                           >
                             {{ row.item.validFlag === '1' ? '现行有效' : '历史废止' }}
                           </NTag>
-                          <div v-if="row.item.successorCode" class="mt-2px font-mono text-11px text-amber-600">
+                          <div
+                            v-if="row.item.successorCode"
+                            class="mt-2px text-11.5px text-amber-600 font-mono dark:text-amber-400"
+                          >
                             继任 → {{ row.item.successorCode }}
                           </div>
                         </td>
@@ -838,20 +904,13 @@ onMounted(loadList);
 
                 <div
                   v-if="itemTotal > 0"
-                  class="mt-10px flex flex-wrap items-center justify-between gap-8px text-12px text-slate-500"
+                  class="dict-muted mt-10px flex flex-wrap items-center justify-between gap-8px text-12px tabular-nums"
                 >
                   <span>
-                    显示第
-                    <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">
-                      {{ (itemPageNum - 1) * itemPageSize + 1 }}
-                    </b>
-                    -
-                    <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">
-                      {{ Math.min(itemPageNum * itemPageSize, itemTotal) }}
-                    </b>
-                    条，共
-                    <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">{{ itemTotal }}</b>
-                    条
+                    显示第 {{ (itemPageNum - 1) * itemPageSize + 1 }}–{{
+                      Math.min(itemPageNum * itemPageSize, itemTotal)
+                    }}
+                    条，共 {{ itemTotal }} 条
                   </span>
                   <NPagination
                     v-model:page="itemPageNum"
@@ -874,11 +933,8 @@ onMounted(loadList);
                 <b>(x)</b>
                 将自动级联更新；存在引用时本代码集严禁物理删除。
               </NAlert>
-              <div
-                v-if="detail.referencingElements.length > 0"
-                class="overflow-x-auto rounded-6px border border-slate-200 dark:border-slate-700"
-              >
-                <NTable size="small" :bordered="false">
+              <div v-if="detail.referencingElements.length > 0" class="dict-table-wrap">
+                <NTable size="small" striped :bordered="false">
                   <thead>
                     <tr>
                       <th>内部标识符</th>
@@ -890,7 +946,7 @@ onMounted(loadList);
                           <NTooltip trigger="hover" :style="{ maxWidth: '280px' }">
                             <template #trigger>
                               <span
-                                class="inline-flex h-14px w-14px cursor-help items-center justify-center rounded-full border border-slate-300 font-normal text-10px text-slate-400 dark:border-slate-600"
+                                class="dict-muted inline-flex h-15px w-15px cursor-help items-center justify-center rounded-full border border-slate-300 text-11px font-normal dark:border-slate-600"
                               >
                                 ?
                               </span>
@@ -907,8 +963,8 @@ onMounted(loadList);
                   </thead>
                   <tbody>
                     <tr v-for="de in detail.referencingElements" :key="String(de.deId)">
-                      <td class="font-mono font-semibold text-primary">{{ de.internalId }}</td>
-                      <td class="font-medium">{{ de.cnName }}</td>
+                      <td class="text-primary font-600 font-mono">{{ de.internalId }}</td>
+                      <td class="font-500">{{ de.cnName }}</td>
                       <td class="font-mono">{{ de.identifier }}</td>
                       <td class="font-mono">V{{ de.versionLabel }}</td>
                       <td>
@@ -929,17 +985,22 @@ onMounted(loadList);
     </div>
 
     <!-- 代码集主档弹窗 -->
-    <NModal v-model:show="csModalShow" preset="card" title="维护标准代码集（全属性零删减）" class="w-760px">
-      <div class="flex-col gap-10px">
+    <NModal
+      v-model:show="csModalShow"
+      preset="card"
+      :title="csForm.codeSetId ? '编辑标准代码集' : '新增标准代码集'"
+      class="w-760px"
+    >
+      <div class="flex flex-col gap-12px">
         <div
           v-if="csBannerError"
           role="alert"
           aria-live="assertive"
-          class="rounded-6px border border-rose-300 bg-rose-50 px-12px py-8px text-12px font-medium text-rose-700 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+          class="rd-8px border border-rose-300 bg-rose-50 px-12px py-8px text-12px text-rose-700 font-medium dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
         >
           {{ csBannerError }}
         </div>
-        <div class="grid grid-cols-2 gap-10px">
+        <div class="dict-modal-group grid grid-cols-2 gap-x-12px gap-y-4px">
           <NFormItem
             label="代码集唯一编码"
             required
@@ -973,7 +1034,7 @@ onMounted(loadList);
           <NFormItem label="标准文号" :show-feedback="false">
             <NInput v-model:value="csForm.stdRef" placeholder="如 GB/T 2261.1-2003" size="small" />
           </NFormItem>
-          <NFormItem label="关联标准依据文档" :show-feedback="false">
+          <NFormItem label="关联标准文档" :show-feedback="false">
             <NSelect
               v-model:value="csForm.docId"
               :options="docs.map(d => ({ label: `${d.docCode} · ${d.docName}`, value: d.docId }))"
@@ -1027,10 +1088,26 @@ onMounted(loadList);
             <NInput v-model:value="csForm.ownerOrg" size="small" />
           </NFormItem>
           <NFormItem label="生效日期" :show-feedback="false">
-            <NInput v-model:value="csForm.effectiveFrom" placeholder="YYYY-MM-DD" size="small" />
+            <NDatePicker
+              v-model:formatted-value="csEffectiveFromValue"
+              type="date"
+              value-format="yyyy-MM-dd"
+              clearable
+              placeholder="选择生效日期"
+              size="small"
+              class="w-full"
+            />
           </NFormItem>
           <NFormItem label="失效日期" :show-feedback="false">
-            <NInput v-model:value="csForm.effectiveTo" placeholder="YYYY-MM-DD" size="small" />
+            <NDatePicker
+              v-model:formatted-value="csEffectiveToValue"
+              type="date"
+              value-format="yyyy-MM-dd"
+              clearable
+              placeholder="选择失效日期"
+              size="small"
+              class="w-full"
+            />
           </NFormItem>
           <NFormItem label="口径说明" class="col-span-2" :show-feedback="false">
             <NInput v-model:value="csForm.description" type="textarea" :rows="2" size="small" />
@@ -1061,14 +1138,19 @@ onMounted(loadList);
             暂存草稿
           </NButton>
           <NButton size="small" type="primary" :loading="csSaving" @click="handleSaveCodeSet(true)">
-            {{ csForm.status === '标准' ? '提交 Staging 变更审批' : '保存并提交审批' }}
+            {{ csForm.status === '标准' ? '提交变更审批' : '保存并提交审批' }}
           </NButton>
         </NSpace>
       </template>
     </NModal>
 
     <!-- 码值明细弹窗 -->
-    <NModal v-model:show="itemModalShow" preset="card" title="维护码值明细（含树形父级与历史废止继任）" class="w-600px">
+    <NModal
+      v-model:show="itemModalShow"
+      preset="card"
+      :title="itemForm.itemId ? '编辑码值明细' : '新增码值明细'"
+      class="w-600px"
+    >
       <div class="flex-col gap-10px">
         <div
           v-if="itemBannerError"

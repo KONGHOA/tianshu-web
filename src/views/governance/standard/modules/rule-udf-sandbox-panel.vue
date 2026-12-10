@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   fetchDeleteStdUdfRule,
   fetchRunStdRuleSandbox,
@@ -168,7 +168,31 @@ async function handleRunSandbox() {
   }
 }
 
-defineExpose({ reload: loadAll });
+let keywordTimer: ReturnType<typeof setTimeout> | null = null;
+function handleKeywordInput() {
+  if (keywordTimer) clearTimeout(keywordTimer);
+  keywordTimer = setTimeout(loadAll, 280);
+}
+onBeforeUnmount(() => {
+  if (keywordTimer) clearTimeout(keywordTimer);
+});
+
+/** 去掉选项文案末尾的英文编码括号，如「清洗与归一化 (CLEAN)」→「清洗与归一化」 */
+function plainLabel(options: Array<{ label: string; value: string }>, value?: string) {
+  const hit = options.find(o => o.value === value);
+  return hit ? hit.label.replace(/\s*\([A-Z0-9_]+\)$/, '') : value || '-';
+}
+const ruleCategoryOptions = RULE_CATEGORY_OPTIONS.map(o => ({
+  ...o,
+  label: plainLabel(RULE_CATEGORY_OPTIONS, o.value)
+}));
+const implTypeOptions = IMPL_TYPE_OPTIONS.map(o => ({ ...o, label: plainLabel(IMPL_TYPE_OPTIONS, o.value) }));
+const dialectLabel = (d: string) => DIALECT_OPTIONS.find(o => o.value === d)?.label || d;
+const deSelectOptions = computed(() =>
+  dataElements.value.map(d => ({ label: `${d.internalId} · ${d.cnName}`, value: d.deId }))
+);
+
+defineExpose({ reload: loadAll, openCreateRule });
 
 onMounted(async () => {
   await loadAll();
@@ -178,225 +202,251 @@ onMounted(async () => {
 
 <template>
   <div class="grid grid-cols-1 gap-12px lg:grid-cols-12">
-    <!-- 左侧：规则与多引擎 UDF 注册中心 -->
-    <NCard size="small" title="治理算子与多引擎 UDF 注册中心（支持数据元绑定2引用）" class="lg:col-span-7">
-      <template v-if="canEditRule" #header-extra>
-        <NButton size="small" type="primary" @click="openCreateRule">注册自定义清洗规则 / UDF</NButton>
-      </template>
+    <!-- 左侧：清洗规则与自定义函数目录 -->
+    <section class="dict-subpanel min-w-0 overflow-hidden lg:col-span-7">
+      <div class="dict-subpanel-head">
+        <div class="flex items-center gap-6px">
+          <span class="text-13px text-slate-800 font-600 dark:text-slate-100">规则目录</span>
+          <span class="dict-count-pill tabular-nums">{{ rules.length }}</span>
+        </div>
+      </div>
 
-      <div class="mb-10px flex gap-8px">
+      <div class="flex flex-wrap items-center gap-8px px-12px pt-10px">
         <NInput
           v-model:value="keyword"
           size="small"
           clearable
-          placeholder="搜索规则编码/名称..."
-          class="w-220px"
-          @keyup.enter="loadAll"
-        />
+          placeholder="搜索规则编码 / 名称"
+          class="min-w-160px flex-1"
+          @input="handleKeywordInput"
+          @clear="loadAll"
+        >
+          <template #prefix>
+            <icon-carbon-search class="dict-muted text-14px" />
+          </template>
+        </NInput>
         <NSelect
           v-model:value="categoryFilter"
           size="small"
           clearable
-          placeholder="规则分类"
-          :options="RULE_CATEGORY_OPTIONS"
-          class="w-180px"
+          placeholder="全部分类"
+          :options="ruleCategoryOptions"
+          class="!w-160px"
           @update:value="loadAll"
         />
-        <NButton size="small" @click="loadAll">查询</NButton>
       </div>
 
       <NSpin :show="loading">
-        <div class="max-h-560px overflow-y-auto flex-col gap-8px">
-          <div
-            v-for="r in rules"
-            :key="String(r.ruleId)"
-            class="rounded-6px border border-slate-200 p-10px dark:border-slate-700"
-          >
-            <div class="flex items-start justify-between gap-8px">
-              <div>
+        <NScrollbar style="max-height: 600px">
+          <ul class="m-0 flex-col-stretch gap-0 p-8px">
+            <li
+              v-for="r in rules"
+              :key="String(r.ruleId)"
+              class="group flex items-start justify-between gap-8px border-b border-slate-100 rounded-8px px-10px py-10px last:border-b-0 dark:border-white/6 hover:bg-slate-50/80 dark:hover:bg-white/4"
+            >
+              <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-6px">
-                  <span class="font-mono font-semibold text-primary text-13px">{{ r.ruleCode }}</span>
-                  <span class="font-semibold text-13px">{{ r.ruleName }}</span>
-                  <NTag size="tiny" type="info">{{ r.ruleCategory }}</NTag>
-                  <NTag size="tiny" :type="r.implType === 'ENGINE_UDF' ? 'warning' : 'success'">{{ r.implType }}</NTag>
-                  <NTag v-if="r.isBuiltin === '1'" size="tiny" :bordered="false">系统预置</NTag>
+                  <span class="text-13px text-slate-900 font-600 dark:text-slate-100">{{ r.ruleName }}</span>
+                  <span class="text-12px text-primary font-mono">{{ r.ruleCode }}</span>
+                  <span v-if="r.isBuiltin === '1'" class="dict-count-pill">系统预置</span>
                 </div>
-                <div class="mt-4px text-12px text-slate-500">{{ r.description || '-' }}</div>
-                <div v-if="r.funcSignature" class="mt-2px font-mono text-11px text-slate-400">
-                  签名：{{ r.funcSignature }}
-                  <span v-if="r.jarUri">· JAR: {{ r.jarUri }}</span>
+                <div class="dict-muted mt-4px flex flex-wrap items-center gap-x-6px text-12px">
+                  <span>{{ plainLabel(RULE_CATEGORY_OPTIONS, r.ruleCategory) }}</span>
+                  <span>· {{ plainLabel(IMPL_TYPE_OPTIONS, r.implType) }}</span>
+                  <template v-if="r.dialectImplJson && Object.keys(r.dialectImplJson).length">
+                    <span>· {{ Object.keys(r.dialectImplJson).map(dialectLabel).join(' / ') }}</span>
+                  </template>
                 </div>
-                <div v-if="r.dialectImplJson" class="mt-4px flex flex-wrap gap-4px">
-                  <NTag
-                    v-for="d in Object.keys(r.dialectImplJson)"
-                    :key="d"
-                    size="tiny"
-                    :bordered="false"
-                    class="font-mono"
-                  >
-                    {{ d }}
-                  </NTag>
+                <p v-if="r.description" class="m-0 mt-4px text-12px text-slate-700 leading-18px dark:text-slate-300">
+                  {{ r.description }}
+                </p>
+                <div v-if="r.funcSignature" class="dict-muted mt-2px truncate text-12px font-mono">
+                  {{ r.funcSignature }}
                 </div>
               </div>
-              <NSpace v-if="canEditRule || (r.isBuiltin !== '1' && canRemoveRule)" size="small">
+              <div
+                v-if="canEditRule || (r.isBuiltin !== '1' && canRemoveRule)"
+                class="flex shrink-0 items-center gap-2px"
+              >
                 <NButton v-if="canEditRule" size="tiny" quaternary type="primary" @click="openEditRule(r)">
                   编辑
                 </NButton>
                 <NPopconfirm v-if="r.isBuiltin !== '1' && canRemoveRule" @positive-click="handleDeleteRule(r.ruleId)">
                   <template #trigger>
-                    <NButton size="tiny" quaternary type="error">删</NButton>
+                    <NButton size="tiny" quaternary type="error">删除</NButton>
                   </template>
-                  确认删除自定义规则/UDF {{ r.ruleCode }}？
+                  确认删除规则 {{ r.ruleCode }}？
                 </NPopconfirm>
-              </NSpace>
-            </div>
-          </div>
-        </div>
+              </div>
+            </li>
+            <NEmpty v-if="!loading && rules.length === 0" description="暂无匹配的规则" class="py-40px" />
+          </ul>
+        </NScrollbar>
       </NSpin>
-    </NCard>
+    </section>
 
-    <!-- 右侧：双轨归一化 & 数据元规则链多方言编译沙盒 -->
-    <NCard size="small" title="双轨归一化与规则链多方言实时沙盒" class="lg:col-span-5">
-      <div class="flex-col gap-10px">
-        <div class="grid grid-cols-2 gap-8px">
-          <NFormItem label="数据归一化算子" :show-feedback="false">
-            <NSelect
-              v-model:value="sandboxForm.normRuleType"
-              :options="NORM_RULE_OPTIONS"
-              size="small"
-              @update:value="applyNormPreset"
-            />
-          </NFormItem>
-          <NFormItem label="倒序编码测试 (DE内部标识)" :show-feedback="false">
-            <NInput v-model:value="sandboxForm.internalId" size="small" class="font-mono" />
-          </NFormItem>
-          <NFormItem label="测试关联数据元规则链" :show-feedback="false">
-            <NSelect
-              v-model:value="sandboxForm.deId"
-              :options="dataElements.map(d => ({ label: `${d.internalId} · ${d.cnName}`, value: d.deId }))"
-              clearable
-              filterable
-              size="small"
-            />
-          </NFormItem>
-          <NFormItem label="目标编译方言" :show-feedback="false">
-            <NSelect v-model:value="sandboxForm.dialect" :options="DIALECT_OPTIONS" size="small" />
-          </NFormItem>
-          <NFormItem label="测试输入原值" class="col-span-2" :show-feedback="false">
-            <NInputGroup>
-              <NInput v-model:value="sandboxForm.rawValue" size="small" />
-              <NButton size="small" type="primary" :loading="sandboxRunning" @click="handleRunSandbox">
-                立即试跑编译
-              </NButton>
-            </NInputGroup>
-          </NFormItem>
-        </div>
+    <!-- 右侧：规则试运行 -->
+    <section class="dict-subpanel min-w-0 overflow-hidden lg:col-span-5">
+      <div class="dict-subpanel-head">
+        <span class="text-13px text-slate-800 font-600 dark:text-slate-100">规则试运行</span>
+        <span class="dict-muted text-12px">输入样例值，查看归一化结果与生成的加工语句</span>
+      </div>
+
+      <div class="flex-col-stretch gap-12px p-14px">
+        <NForm label-placement="top" size="small" :show-feedback="false">
+          <div class="grid grid-cols-2 gap-x-10px gap-y-10px">
+            <NFormItem label="归一化方式">
+              <NSelect
+                v-model:value="sandboxForm.normRuleType"
+                :options="NORM_RULE_OPTIONS"
+                @update:value="applyNormPreset"
+              />
+            </NFormItem>
+            <NFormItem label="目标数据库">
+              <NSelect v-model:value="sandboxForm.dialect" :options="DIALECT_OPTIONS" />
+            </NFormItem>
+            <NFormItem label="关联数据元">
+              <NSelect v-model:value="sandboxForm.deId" :options="deSelectOptions" clearable filterable />
+            </NFormItem>
+            <NFormItem label="数据元内部标识">
+              <NInput v-model:value="sandboxForm.internalId" class="font-mono" />
+            </NFormItem>
+            <NFormItem label="样例原值" class="col-span-2">
+              <NInputGroup>
+                <NInput v-model:value="sandboxForm.rawValue" class="font-mono" @keyup.enter="handleRunSandbox" />
+                <NButton type="primary" :loading="sandboxRunning" @click="handleRunSandbox">
+                  <template #icon>
+                    <icon-carbon-play />
+                  </template>
+                  试运行
+                </NButton>
+              </NInputGroup>
+            </NFormItem>
+          </div>
+        </NForm>
 
         <template v-if="sandboxResp">
-          <div class="grid grid-cols-2 gap-8px rounded bg-slate-50 p-10px text-12px dark:bg-slate-800/70">
-            <div>
-              <div class="text-slate-400">归一化输出（原值须同步保留）</div>
-              <div class="mt-2px font-mono font-semibold text-emerald-600">
+          <div class="dict-modal-group grid grid-cols-2 gap-10px !pb-12px">
+            <div class="min-w-0">
+              <div class="dict-muted text-12px">归一化结果</div>
+              <div class="mt-2px break-all text-13px text-emerald-700 font-600 font-mono dark:text-emerald-400">
                 {{ sandboxResp.normalizedValue || '-' }}
               </div>
             </div>
-            <div>
-              <div class="text-slate-400">归一化倒序编码</div>
-              <div class="mt-2px font-mono font-semibold text-amber-600">{{ sandboxResp.reversedNormCode || '-' }}</div>
+            <div class="min-w-0">
+              <div class="dict-muted text-12px">归一化倒序编码</div>
+              <div class="mt-2px break-all text-13px text-amber-700 font-600 font-mono dark:text-amber-400">
+                {{ sandboxResp.reversedNormCode || '-' }}
+              </div>
             </div>
           </div>
 
           <div v-if="sandboxResp.sandboxResult">
-            <div class="mb-4px flex items-center justify-between text-12px">
-              <span class="font-semibold">数据元规则链逐步骤执行轨迹</span>
-              <NTag size="tiny" :type="sandboxResp.sandboxResult.validatePassed ? 'success' : 'error'">
-                终态: {{ sandboxResp.sandboxResult.finalFlag }} · 脱敏: {{ sandboxResp.sandboxResult.maskedValue }}
-              </NTag>
+            <div class="mb-6px flex flex-wrap items-center justify-between gap-6px text-12px">
+              <span class="text-slate-800 font-600 dark:text-slate-100">执行步骤</span>
+              <span class="dict-muted inline-flex items-center gap-4px">
+                <span
+                  class="h-6px w-6px rounded-full"
+                  :class="sandboxResp.sandboxResult.validatePassed ? 'bg-emerald-500' : 'bg-red-500'"
+                />
+                {{ sandboxResp.sandboxResult.validatePassed ? '校验通过' : '校验未通过' }}
+                · 脱敏后 {{ sandboxResp.sandboxResult.maskedValue }}
+              </span>
             </div>
-            <div class="flex-col gap-4px">
-              <div
+            <ol class="m-0 flex-col-stretch gap-4px p-0">
+              <li
                 v-for="t in sandboxResp.sandboxResult.traces"
                 :key="t.stepIndex"
-                class="rounded border border-slate-200 px-8px py-4px text-11px dark:border-slate-700"
+                class="list-none border border-slate-200 rounded-8px px-10px py-6px text-12px dark:border-white/10"
               >
-                <span class="font-mono font-semibold">#{{ t.stepIndex }} [{{ t.stage }}] {{ t.ruleCode }}</span>
-                <span class="mx-6px text-slate-400">→</span>
-                <span class="font-mono text-primary">{{ t.outputValue }}</span>
-                <div class="text-slate-400">{{ t.note }}</div>
-              </div>
-            </div>
+                <div class="flex flex-wrap items-center gap-6px">
+                  <span class="dict-muted tabular-nums">{{ t.stepIndex }}</span>
+                  <span class="text-slate-800 font-mono dark:text-slate-100">{{ t.ruleCode }}</span>
+                  <span class="dict-muted">→</span>
+                  <span class="break-all text-primary font-mono">{{ t.outputValue }}</span>
+                </div>
+                <div v-if="t.note" class="dict-muted mt-2px">{{ t.note }}</div>
+              </li>
+            </ol>
           </div>
 
           <div v-if="sandboxResp.compiledChain">
-            <div class="mb-4px font-semibold text-12px">
-              多方言加工 SQL 编译输出（{{ sandboxResp.compiledChain.dialect.toUpperCase() }}）
+            <div class="mb-6px text-12px text-slate-800 font-600 dark:text-slate-100">
+              生成的加工语句 · {{ dialectLabel(sandboxResp.compiledChain.dialect) }}
             </div>
-            <pre class="max-h-260px overflow-auto rounded bg-slate-900 p-10px font-mono text-11px text-emerald-300">{{
-              sandboxResp.compiledChain.compiledSelectSql
-            }}</pre>
+            <pre class="dict-code-block max-h-280px">{{ sandboxResp.compiledChain.compiledSelectSql }}</pre>
           </div>
         </template>
       </div>
-    </NCard>
+    </section>
 
-    <!-- 注册/编辑 UDF 弹窗 -->
-    <NModal v-model:show="modalShow" preset="card" title="注册清洗规则 / 多引擎自定义 UDF" class="w-720px">
-      <div class="grid grid-cols-2 gap-10px">
-        <NFormItem label="规则唯一编码" required :show-feedback="false">
-          <NInput v-model:value="form.ruleCode" placeholder="如 UDF_GA_STD_ADDRESS" size="small" />
-        </NFormItem>
-        <NFormItem label="展示名称" required :show-feedback="false">
-          <NInput v-model:value="form.ruleName" size="small" />
-        </NFormItem>
-        <NFormItem label="规则分类" :show-feedback="false">
-          <NSelect v-model:value="form.ruleCategory" :options="RULE_CATEGORY_OPTIONS" size="small" />
-        </NFormItem>
-        <NFormItem label="实现形态" :show-feedback="false">
-          <NSelect v-model:value="form.implType" :options="IMPL_TYPE_OPTIONS" size="small" />
-        </NFormItem>
-        <NFormItem label="Apache Doris 表达式/UDF 调用" class="col-span-2" :show-feedback="false">
-          <NInput
-            v-model:value="form.dorisExpr"
-            placeholder="使用 ${col} 占位，如 ga_udf.std_addr(${col})"
-            size="small"
-            class="font-mono"
-          />
-        </NFormItem>
-        <NFormItem label="PostgreSQL 16 表达式/UDF 调用" class="col-span-2" :show-feedback="false">
-          <NInput
-            v-model:value="form.postgresExpr"
-            placeholder="如 ga_std_addr(${col})"
-            size="small"
-            class="font-mono"
-          />
-        </NFormItem>
-        <NFormItem label="达梦 DM8 表达式/UDF 调用" :show-feedback="false">
-          <NInput v-model:value="form.dm8Expr" size="small" class="font-mono" />
-        </NFormItem>
-        <NFormItem label="Spark SQL 表达式/UDF 调用" :show-feedback="false">
-          <NInput v-model:value="form.sparkExpr" size="small" class="font-mono" />
-        </NFormItem>
-        <NFormItem label="UDF 函数签名" :show-feedback="false">
-          <NInput v-model:value="form.funcSignature" size="small" class="font-mono" />
-        </NFormItem>
-        <NFormItem label="UDF JAR / 插件地址" :show-feedback="false">
-          <NInput v-model:value="form.jarUri" placeholder="如 hdfs:///tianshu/udf/xxx.jar" size="small" />
-        </NFormItem>
-        <NFormItem label="沙盒示例输入" :show-feedback="false">
-          <NInput v-model:value="form.sampleInput" size="small" />
-        </NFormItem>
-        <NFormItem label="沙盒预期输出" :show-feedback="false">
-          <NInput v-model:value="form.sampleOutput" size="small" />
-        </NFormItem>
-        <NFormItem label="规则说明" class="col-span-2" :show-feedback="false">
-          <NInput v-model:value="form.description" type="textarea" :rows="2" size="small" />
-        </NFormItem>
-      </div>
+    <!-- 注册/编辑规则弹窗 -->
+    <NModal
+      v-model:show="modalShow"
+      preset="card"
+      :title="form.ruleId ? '编辑清洗规则' : '注册清洗规则'"
+      class="!w-720px"
+    >
+      <NForm label-placement="top" size="small" :show-feedback="false">
+        <div class="flex-col-stretch gap-12px">
+          <div class="grid grid-cols-2 gap-10px">
+            <NFormItem label="规则编码" required>
+              <NInput v-model:value="form.ruleCode" placeholder="如 UDF_GA_STD_ADDRESS" class="font-mono" />
+            </NFormItem>
+            <NFormItem label="规则名称" required>
+              <NInput v-model:value="form.ruleName" />
+            </NFormItem>
+            <NFormItem label="规则分类">
+              <NSelect v-model:value="form.ruleCategory" :options="ruleCategoryOptions" />
+            </NFormItem>
+            <NFormItem label="实现方式">
+              <NSelect v-model:value="form.implType" :options="implTypeOptions" />
+            </NFormItem>
+          </div>
+
+          <div class="dict-modal-group">
+            <div class="mb-8px text-12px text-slate-800 font-600 dark:text-slate-100">各数据库调用表达式</div>
+            <div class="dict-muted mb-10px text-12px">用 ${col} 代表待处理的列，未填写的数据库不可使用该规则。</div>
+            <div class="grid grid-cols-2 gap-10px pb-6px">
+              <NFormItem label="Apache Doris">
+                <NInput v-model:value="form.dorisExpr" placeholder="如 ga_udf.std_addr(${col})" class="font-mono" />
+              </NFormItem>
+              <NFormItem label="PostgreSQL 16">
+                <NInput v-model:value="form.postgresExpr" placeholder="如 ga_std_addr(${col})" class="font-mono" />
+              </NFormItem>
+              <NFormItem label="达梦 DM8">
+                <NInput v-model:value="form.dm8Expr" class="font-mono" />
+              </NFormItem>
+              <NFormItem label="Spark SQL">
+                <NInput v-model:value="form.sparkExpr" class="font-mono" />
+              </NFormItem>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-10px">
+            <NFormItem label="函数签名">
+              <NInput v-model:value="form.funcSignature" class="font-mono" />
+            </NFormItem>
+            <NFormItem label="函数包地址">
+              <NInput v-model:value="form.jarUri" placeholder="如 hdfs:///tianshu/udf/xxx.jar" />
+            </NFormItem>
+            <NFormItem label="示例输入">
+              <NInput v-model:value="form.sampleInput" />
+            </NFormItem>
+            <NFormItem label="预期输出">
+              <NInput v-model:value="form.sampleOutput" />
+            </NFormItem>
+            <NFormItem label="规则说明" class="col-span-2">
+              <NInput v-model:value="form.description" type="textarea" :rows="2" />
+            </NFormItem>
+          </div>
+        </div>
+      </NForm>
       <template #footer>
-        <NSpace justify="end">
+        <div class="flex justify-end gap-8px">
           <NButton size="small" @click="modalShow = false">取消</NButton>
-          <NButton size="small" type="primary" :loading="saving" @click="handleSaveRule">保存规则/UDF</NButton>
-        </NSpace>
+          <NButton size="small" type="primary" :loading="saving" @click="handleSaveRule">保存</NButton>
+        </div>
       </template>
     </NModal>
   </div>

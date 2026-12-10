@@ -335,12 +335,17 @@ export const CONFIRM_STATUS_MAP: Record<
 > = {
   CONFIRMED: { label: '已落标', type: 'success' },
   SUGGESTED: { label: '待审推荐', type: 'warning' },
-  EXEMPTED: { label: '误报豁免', type: 'default' },
-  UNMAPPED: { label: '未贯标', type: 'default' }
+  EXEMPTED: { label: '已豁免', type: 'default' },
+  UNMAPPED: { label: '未落标', type: 'default' }
 };
 
 export const MAPPING_SOURCE_LABEL_MAP: Record<string, string> = {
-  CLASSIFICATION_LINK: '智能分类反推',
+  PROC_AUTO: '加工自动落标',
+  CLASSIFICATION_LINK: '敏感识别反推',
+  AUTO_KB: '历史共识推荐',
+  AUTO_SEMANTIC: '语义词林推荐',
+  AUTO_ENTITY: '实体识别推荐',
+  AUTO_LEXICAL: '词法相似推荐',
   AUTO_RECOMMEND: '智能推荐',
   MODEL_INHERIT: '模型继承',
   MANUAL: '人工落标'

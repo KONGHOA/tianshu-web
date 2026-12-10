@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   fetchDeleteStdQualifier,
   fetchStdDeprecate,
@@ -223,31 +223,47 @@ async function handleConfirmDeprecate() {
 
 defineExpose({ reload: loadList, openCreate });
 
+let keywordTimer: ReturnType<typeof setTimeout> | null = null;
+
+function handleKeywordInput() {
+  if (keywordTimer) clearTimeout(keywordTimer);
+  keywordTimer = setTimeout(() => {
+    handleSearch();
+  }, 280);
+}
+
 onMounted(() => {
   loadDocuments();
   loadList();
+});
+
+onBeforeUnmount(() => {
+  if (keywordTimer) clearTimeout(keywordTimer);
 });
 </script>
 
 <template>
   <div class="flex flex-col gap-12px">
-    <!-- 统一双层工具栏卡片 -->
-    <div
-      class="rounded-8px border border-slate-200/80 bg-slate-50/70 px-12px py-10px dark:border-slate-700/70 dark:bg-slate-800/40"
-    >
+    <!-- 清爽检索与状态概览条 -->
+    <div class="dict-filter-bar">
       <div
-        class="grid grid-cols-1 items-center gap-10px md:grid-cols-3 lg:grid-cols-[minmax(190px,1.8fr)_minmax(175px,1.4fr)_116px_102px_auto]"
+        class="grid grid-cols-1 items-center gap-10px md:grid-cols-3 lg:grid-cols-[minmax(200px,1.8fr)_minmax(175px,1.4fr)_120px_104px_auto]"
       >
         <div>
           <NInput
             v-model:value="keyword"
-            placeholder="搜索 DQ 编码 / 中文名 / 最短不重标识符..."
+            placeholder="搜索编号 / 中文名 / 标识符..."
             size="small"
             clearable
             class="w-full"
+            @input="handleKeywordInput"
             @keyup.enter="handleSearch"
             @clear="handleSearch"
-          />
+          >
+            <template #prefix>
+              <icon-carbon-search class="dict-muted text-13px" />
+            </template>
+          </NInput>
         </div>
         <div>
           <NSelect
@@ -290,34 +306,32 @@ onMounted(() => {
         </div>
         <div class="flex items-center justify-end gap-6px">
           <NButton v-if="hasActiveFilter" size="small" quaternary @click="resetFilters">重置</NButton>
-          <NButton size="small" type="primary" secondary @click="handleSearch">查询</NButton>
-          <NButton size="small" type="primary" @click="openCreate">+ 注册限定词</NButton>
         </div>
       </div>
 
       <div
-        class="mt-10px flex flex-wrap items-center justify-between gap-8px border-t border-slate-200/70 pt-8px text-12px text-slate-500 dark:border-slate-700/70 dark:text-slate-400"
+        class="dict-muted mt-10px flex flex-wrap items-center justify-between gap-8px border-t border-slate-200/70 pt-9px text-12px dark:border-white/8"
       >
         <div class="flex flex-wrap items-center gap-10px">
           <div class="flex flex-wrap items-center gap-8px">
             <span>
               共
-              <b class="mx-2px text-slate-800 tabular-nums dark:text-slate-100">{{ summaryStats.total }}</b>
+              <b class="mx-2px text-slate-900 tabular-nums dark:text-slate-100">{{ summaryStats.total }}</b>
               项限定词
             </span>
             <div
               v-if="summaryStats.buckets.length > 0"
-              class="inline-flex flex-wrap items-center gap-8px rounded-6px border border-slate-200/80 bg-white/90 px-9px py-3px dark:border-slate-700/80 dark:bg-slate-900/50"
+              class="inline-flex flex-wrap items-center gap-8px rd-6px border border-slate-200/80 bg-white px-9px py-3px dark:border-white/10 dark:bg-white/5"
             >
               <template v-for="(item, idx) in summaryStats.buckets" :key="item.key">
                 <span v-if="idx > 0" class="text-slate-300 dark:text-slate-600">·</span>
                 <span class="inline-flex items-center gap-5px">
                   <span class="inline-block h-6px w-6px rounded-full" :class="item.dotClass" />
                   <span>{{ item.label }}</span>
-                  <span class="font-semibold text-slate-700 tabular-nums dark:text-slate-200">{{ item.count }}</span>
+                  <span class="text-slate-800 font-600 tabular-nums dark:text-slate-100">{{ item.count }}</span>
                   <span
                     v-if="item.key === 'published' && summaryStats.publishedChanging > 0"
-                    class="text-11px text-amber-600 dark:text-amber-400"
+                    class="text-11.5px text-amber-600 dark:text-amber-400"
                   >
                     (含{{ summaryStats.publishedChanging }}项变更中)
                   </span>
@@ -326,30 +340,29 @@ onMounted(() => {
             </div>
           </div>
           <template v-if="summaryStats.total > 0 && summaryStats.disambiguated > 0">
-            <span class="hidden h-12px w-1px bg-slate-200 sm:inline-block dark:bg-slate-700" />
+            <span class="hidden h-12px w-1px bg-slate-200 sm:inline-block dark:bg-white/12" />
             <span>
-              已触发消歧
-              <span class="ml-3px font-medium text-slate-700 tabular-nums dark:text-slate-200">
+              已自动消歧
+              <span class="ml-3px text-slate-800 font-600 tabular-nums dark:text-slate-100">
                 {{ summaryStats.disambiguated }}/{{ summaryStats.total }}
               </span>
             </span>
           </template>
         </div>
-        <span class="text-11px text-slate-400">遵循拼音首字母最短不重自动消歧算法</span>
       </div>
     </div>
 
-    <!-- 圆角边框限定词表 -->
+    <!-- 圆角轻框限定词表 -->
     <NSpin :show="loading">
-      <div class="overflow-x-auto rounded-8px border border-slate-200 dark:border-slate-700">
-        <NTable size="small" :bordered="false" :single-line="false">
+      <div class="dict-table-wrap">
+        <NTable size="small" striped :bordered="false" :single-line="false">
           <thead>
             <tr>
-              <th class="w-54px text-center">序号</th>
-              <th class="w-110px">内部标识符</th>
+              <th class="w-54px text-center">#</th>
+              <th class="w-114px">内部标识符</th>
               <th class="w-170px">限定词中文名</th>
-              <th class="w-130px">最短不重标识符</th>
-              <th class="w-90px">语义分类</th>
+              <th class="w-130px">标识符</th>
+              <th class="w-96px">语义分类</th>
               <th>定义说明与消歧轨迹</th>
               <th class="w-80px">版本</th>
               <th class="w-148px">状态与审批</th>
@@ -358,30 +371,30 @@ onMounted(() => {
           </thead>
           <tbody>
             <tr v-for="(row, idx) in list" :key="String(row.dqId)">
-              <td class="text-center font-mono text-12px text-slate-400 tabular-nums">
+              <td class="dict-muted text-center text-12px font-mono tabular-nums">
                 {{ (pageNum - 1) * pageSize + idx + 1 }}
               </td>
-              <td class="font-mono font-semibold text-13px text-primary">{{ row.internalId }}</td>
+              <td class="text-13px text-primary font-600 font-mono">{{ row.internalId }}</td>
               <td>
-                <div class="font-semibold text-13px text-slate-800 dark:text-slate-100">{{ row.cnName }}</div>
-                <div class="mt-2px text-11px text-slate-400">{{ row.cnPinyin || '-' }}</div>
+                <div class="text-13px text-slate-900 font-600 dark:text-slate-100">{{ row.cnName }}</div>
+                <div class="dict-muted mt-2px text-12px">{{ row.cnPinyin || '—' }}</div>
               </td>
               <td>
                 <NTag size="small" type="info" :bordered="false" class="font-mono">{{ row.identifier }}</NTag>
               </td>
               <td>
-                <NTag size="tiny" :bordered="false">{{ row.category || '-' }}</NTag>
+                <NTag size="tiny" :bordered="false">{{ row.category || '—' }}</NTag>
               </td>
               <td>
-                <div class="text-12px text-slate-700 dark:text-slate-200">{{ row.description || '-' }}</div>
+                <div class="text-12.5px text-slate-800 dark:text-slate-200">{{ row.description || '—' }}</div>
                 <div
                   v-if="row.disambigNote"
-                  class="mt-4px inline-block rounded bg-emerald-50 px-6px py-2px text-11px text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                  class="mt-4px inline-block rd-4px bg-emerald-500/10 px-6px py-2px text-11.5px text-emerald-700 dark:text-emerald-300"
                 >
                   {{ row.disambigNote }}
                 </div>
               </td>
-              <td class="font-mono text-12px text-slate-600 dark:text-slate-300">
+              <td class="text-12px text-slate-700 font-mono dark:text-slate-300">
                 V{{ row.majorVer }}.{{ row.minorVer }}
               </td>
               <td>
@@ -389,12 +402,15 @@ onMounted(() => {
                   <NTag size="small" :bordered="false" :type="STD_STATUS_TAG_MAP[row.status] || 'default'">
                     {{ row.status }}
                   </NTag>
-                  <NTag
+                  <button
                     v-if="row.activeOrderId"
-                    size="tiny"
-                    :bordered="false"
-                    :type="row.activeOrderStatus === 'RETURNED' ? 'error' : 'warning'"
-                    class="cursor-pointer"
+                    type="button"
+                    class="dict-focusable inline-flex cursor-pointer items-center rd-4px border-0 px-6px py-1px text-11.5px font-500 transition-colors"
+                    :class="
+                      row.activeOrderStatus === 'RETURNED'
+                        ? 'bg-rose-500/12 text-rose-600 hover:bg-rose-500/18 dark:text-rose-400'
+                        : 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/18 dark:text-amber-300'
+                    "
                     @click="emit('viewOrder', row.activeOrderId)"
                   >
                     {{
@@ -402,7 +418,7 @@ onMounted(() => {
                         ? '退回待改'
                         : formatPendingReviewLabel(row.activeOrderRequiredRole, row.activeOrderStage)
                     }}
-                  </NTag>
+                  </button>
                 </div>
               </td>
               <td>
@@ -451,24 +467,16 @@ onMounted(() => {
             </tr>
           </tbody>
         </NTable>
-        <NEmpty v-if="!loading && list.length === 0" description="暂无符合条件的限定词" class="py-32px" />
+        <NEmpty v-if="!loading && list.length === 0" description="暂无符合条件的限定词" class="py-36px" />
       </div>
 
       <!-- 服务端分页栏 -->
       <div
         v-if="total > 0"
-        class="mt-12px flex flex-wrap items-center justify-between gap-8px text-12px text-slate-500"
+        class="dict-muted mt-12px flex flex-wrap items-center justify-between gap-8px text-12px tabular-nums"
       >
         <span>
-          显示第
-          <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">{{ (pageNum - 1) * pageSize + 1 }}</b>
-          -
-          <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">
-            {{ Math.min(pageNum * pageSize, total) }}
-          </b>
-          条，共
-          <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">{{ total }}</b>
-          条
+          显示第 {{ (pageNum - 1) * pageSize + 1 }}–{{ Math.min(pageNum * pageSize, total) }} 条，共 {{ total }} 条
         </span>
         <NPagination
           v-model:page="pageNum"

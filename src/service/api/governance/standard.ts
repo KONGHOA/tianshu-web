@@ -797,14 +797,6 @@ export function fetchCompileModelDdl(
   });
 }
 
-export function fetchStdPhysicalTables(keyword?: string) {
-  return request<Api.GovernanceStandard.PhysicalTableOption[]>({
-    url: '/governance/standard/model/physical-tables',
-    method: 'get',
-    params: { keyword }
-  });
-}
-
 export function fetchStdTableColumnCompliance(tableId: CommonType.IdType) {
   return request<Api.GovernanceStandard.StdColumnComplianceVo[]>({
     url: `/governance/standard/model/column-compliance/${tableId}`,
@@ -824,11 +816,15 @@ export function fetchConfirmStdColumnMapping(data: {
   columnId: CommonType.IdType;
   deId: CommonType.IdType;
   dqId?: CommonType.IdType | null;
+  dqIdsJson?: CommonType.IdType[];
   publicItemId?: CommonType.IdType | null;
   codeSetId?: CommonType.IdType | null;
   mappingSource?: string;
   triggerLineageSecurityScan?: boolean;
   remark?: string;
+  recommendedTop1DeId?: CommonType.IdType | null;
+  recommendedScore?: number | null;
+  actionType?: string;
 }) {
   return request<Record<string, any>>({
     url: '/governance/standard/model/column-compliance/confirm',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue';
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { NButton, NPopconfirm, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
@@ -134,6 +134,15 @@ function handleSearch() {
   reload();
 }
 
+let keywordTimer: ReturnType<typeof setTimeout> | null = null;
+function handleKeywordInput() {
+  if (keywordTimer) clearTimeout(keywordTimer);
+  keywordTimer = setTimeout(handleSearch, 280);
+}
+onBeforeUnmount(() => {
+  if (keywordTimer) clearTimeout(keywordTimer);
+});
+
 function handlePageSizeChange(size: number) {
   pageSize.value = size;
   pageNum.value = 1;
@@ -238,18 +247,18 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdPublicItemVo
     render: (_r, rowIndex) =>
       h(
         'span',
-        { class: 'font-mono text-12px text-slate-400 tabular-nums' },
+        { class: 'dict-muted font-mono text-12px tabular-nums' },
         (pageNum.value - 1) * pageSize.value + rowIndex + 1
       )
   },
   {
-    title: '项编码 (DI)',
+    title: '项编码',
     key: 'itemCode',
     width: 112,
     render: r => h('span', { class: 'font-mono font-semibold text-primary' }, r.item.itemCode)
   },
   {
-    title: '胶囊组合（限定词链 + 数据元）',
+    title: '组成（限定词 + 数据元）',
     key: 'capsule',
     minWidth: 260,
     render: r =>
@@ -270,7 +279,7 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdPublicItemVo
         ]),
         h('div', { class: 'flex items-center gap-8px text-12px' }, [
           h('span', { class: 'font-semibold' }, r.item.itemName),
-          h('span', { class: 'font-mono text-slate-500' }, r.item.itemIdent)
+          h('span', { class: 'dict-muted font-mono' }, r.item.itemIdent)
         ])
       ])
   },
@@ -326,7 +335,7 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdPublicItemVo
     key: 'modelRefCount',
     width: 90,
     align: 'center',
-    render: r => h(NTag, { size: 'small', bordered: false }, { default: () => `${r.modelRefCount ?? 0} 次` })
+    render: r => h('span', { class: 'tabular-nums text-12px' }, `${r.modelRefCount ?? 0} 次`)
   },
   ...(canEditItem.value || canRemoveItem.value
     ? [
@@ -339,7 +348,7 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdPublicItemVo
               canEditItem.value
                 ? h(
                     NButton,
-                    { size: 'tiny', secondary: true, type: 'primary', onClick: () => openEdit(r) },
+                    { size: 'tiny', quaternary: true, type: 'primary', onClick: () => openEdit(r) },
                     { default: () => '编辑' }
                   )
                 : null,
@@ -349,8 +358,8 @@ const columns = computed<DataTableColumns<Api.GovernanceStandard.StdPublicItemVo
                     { onPositiveClick: () => handleDelete(r.item.itemId) },
                     {
                       trigger: () =>
-                        h(NButton, { size: 'tiny', secondary: true, type: 'error' }, { default: () => '删除' }),
-                      default: () => '确认删除该公共数据项？（若已被逻辑模型引用将自动安全阻断）'
+                        h(NButton, { size: 'tiny', quaternary: true, type: 'error' }, { default: () => '删除' }),
+                      default: () => '确认删除该公共数据项？已被逻辑模型引用的项将无法删除。'
                     }
                   )
                 : null
@@ -369,44 +378,48 @@ defineExpose({ reload, openCreate });
 
 <template>
   <div class="flex-col-stretch gap-12px">
-    <div class="flex flex-wrap items-center justify-between gap-8px">
-      <div class="flex flex-wrap items-center gap-8px">
-        <NInput
-          v-model:value="keyword"
-          size="small"
-          clearable
-          placeholder="搜索项编码 / 中文名 / 标识符..."
-          class="!w-240px"
-          @keyup.enter="handleSearch"
-          @clear="handleSearch"
-        />
-        <NSelect
-          v-model:value="filterDeId"
-          size="small"
-          clearable
-          filterable
-          placeholder="按基准数据元筛选"
-          :options="deOptions"
-          class="!w-260px"
-          @focus="loadDicts"
-          @update:value="handleSearch"
-        />
-        <NButton size="small" secondary @click="handleSearch">查询</NButton>
-      </div>
-      <NButton v-if="canEditItem" size="small" type="primary" @click="openCreate">+ 胶囊组装公共数据项</NButton>
+    <div class="dict-filter-bar flex flex-wrap items-center gap-8px">
+      <NInput
+        v-model:value="keyword"
+        size="small"
+        clearable
+        placeholder="搜索项编码 / 中文名 / 标识符"
+        class="!w-260px"
+        @input="handleKeywordInput"
+        @clear="handleSearch"
+      >
+        <template #prefix>
+          <icon-carbon-search class="dict-muted text-14px" />
+        </template>
+      </NInput>
+      <NSelect
+        v-model:value="filterDeId"
+        size="small"
+        clearable
+        filterable
+        placeholder="按基准数据元筛选"
+        :options="deOptions"
+        class="!w-260px"
+        @focus="loadDicts"
+        @update:value="handleSearch"
+      />
+      <span class="dict-muted ml-auto text-12px tabular-nums">共 {{ total }} 项</span>
     </div>
 
-    <NDataTable
-      size="small"
-      striped
-      :loading="loading"
-      :columns="columns"
-      :data="rows"
-      :row-key="r => r.item.itemId"
-      :scroll-x="960"
-    />
+    <div class="dict-table-wrap">
+      <NDataTable
+        size="small"
+        striped
+        :bordered="false"
+        :loading="loading"
+        :columns="columns"
+        :data="rows"
+        :row-key="r => r.item.itemId"
+        :scroll-x="960"
+      />
+    </div>
 
-    <div v-if="total > 0" class="flex flex-wrap items-center justify-between gap-8px text-12px text-slate-500">
+    <div v-if="total > 0" class="dict-muted flex flex-wrap items-center justify-between gap-8px text-12px">
       <span>
         显示第
         <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">{{ (pageNum - 1) * pageSize + 1 }}</b>
@@ -432,24 +445,24 @@ defineExpose({ reload, openCreate });
     <NModal
       v-model:show="modalShow"
       preset="card"
-      :title="form.itemId ? '编辑公共数据项' : '胶囊组装公共数据项'"
+      :title="form.itemId ? '编辑公共数据项' : '新建公共数据项'"
       class="!w-720px"
     >
-      <div class="mb-12px rounded-8px bg-slate-50 p-10px dark:bg-slate-800/60">
-        <div class="text-11px text-slate-500">业务模型字段实时拼装预览（防重签名自动校验）：</div>
-        <div class="mt-4px flex flex-wrap items-center gap-10px">
-          <span class="font-semibold text-14px text-primary">{{ composedPreview.itemName }}</span>
-          <NTag size="small" type="info" bordered>{{ composedPreview.itemIdent }}</NTag>
-          <span class="font-mono text-11px text-slate-400">签名: {{ composedPreview.signature }}</span>
+      <div class="dict-modal-group mb-14px !pb-12px">
+        <div class="dict-muted text-12px">组装预览</div>
+        <div class="mt-6px flex flex-wrap items-center gap-10px">
+          <span class="text-15px text-primary font-semibold">{{ composedPreview.itemName }}</span>
+          <span class="dict-count-pill font-mono">{{ composedPreview.itemIdent }}</span>
+          <span class="dict-muted font-mono text-12px">签名 {{ composedPreview.signature }}</span>
         </div>
       </div>
 
       <NForm label-placement="top" size="small">
         <div class="grid grid-cols-1 gap-x-12px md:grid-cols-2">
-          <NFormItem label="基准标准数据元 (DE)" required>
-            <NSelect v-model:value="form.deId" filterable :options="deOptions" placeholder="选择基准标准数据元" />
+          <NFormItem label="基准数据元" required>
+            <NSelect v-model:value="form.deId" filterable :options="deOptions" placeholder="选择基准数据元" />
           </NFormItem>
-          <NFormItem label="有序限定词链 (DQ，按选择先后顺序拼接)">
+          <NFormItem label="限定词（按选择顺序拼接）">
             <NSelect
               v-model:value="form.dqIdsJson"
               multiple
@@ -459,7 +472,7 @@ defineExpose({ reload, openCreate });
               placeholder="可选：如 户籍 / 居住 / 嫌疑人"
             />
           </NFormItem>
-          <NFormItem label="选用数据元同义词（可选，留空用正式中文名）">
+          <NFormItem label="选用同义词（留空使用正式中文名）">
             <NInput v-model:value="form.synonymUsed" placeholder="如：身份证号" />
           </NFormItem>
           <NFormItem label="匹配方式">
@@ -478,19 +491,19 @@ defineExpose({ reload, openCreate });
             :checked="form.defaultNotNull === '1'"
             @update:checked="v => (form.defaultNotNull = v ? '1' : '0')"
           >
-            默认非空 (NOT NULL)
+            默认非空
           </NCheckbox>
           <NCheckbox :checked="form.defaultMulti === '1'" @update:checked="v => (form.defaultMulti = v ? '1' : '0')">
             默认多值项
           </NCheckbox>
           <NCheckbox :checked="form.defaultQuery === '1'" @update:checked="v => (form.defaultQuery = v ? '1' : '0')">
-            默认查询条件 (SFCXTJ)
+            默认作为查询条件
           </NCheckbox>
           <NCheckbox
             :checked="form.defaultSubscribe === '1'"
             @update:checked="v => (form.defaultSubscribe = v ? '1' : '0')"
           >
-            默认布控订阅 (SFDYTJ)
+            默认支持布控订阅
           </NCheckbox>
         </div>
 
@@ -516,7 +529,7 @@ defineExpose({ reload, openCreate });
       <template #footer>
         <div class="flex justify-end gap-8px">
           <NButton size="small" @click="modalShow = false">取消</NButton>
-          <NButton size="small" type="primary" :loading="saving" @click="handleSave">保存公共数据项</NButton>
+          <NButton size="small" type="primary" :loading="saving" @click="handleSave">保存</NButton>
         </div>
       </template>
     </NModal>

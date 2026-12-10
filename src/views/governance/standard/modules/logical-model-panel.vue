@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue';
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { NButton, NPopconfirm, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
@@ -41,6 +41,46 @@ const modelTotal = ref(0);
 const models = ref<Api.GovernanceStandard.StdLogicalModel[]>([]);
 const selectedModelId = ref<CommonType.IdType | null>(null);
 const detail = ref<Api.GovernanceStandard.StdLogicalModelDetail | null>(null);
+const fieldKeyword = ref('');
+const fieldPageNum = ref(1);
+const fieldPageSize = ref(20);
+
+const filteredFields = computed(() => {
+  const list = detail.value?.fields || [];
+  const q = fieldKeyword.value.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(
+    f =>
+      f.field.itemName?.toLowerCase().includes(q) ||
+      f.field.itemIdent?.toLowerCase().includes(q) ||
+      f.field.sjxbh?.toLowerCase().includes(q) ||
+      f.deCnName?.toLowerCase().includes(q) ||
+      f.deInternalId?.toLowerCase().includes(q) ||
+      f.codeSetCode?.toLowerCase().includes(q)
+  );
+});
+
+const pagedFields = computed(() => {
+  const start = (fieldPageNum.value - 1) * fieldPageSize.value;
+  return filteredFields.value.slice(start, start + fieldPageSize.value);
+});
+
+watch(
+  () => filteredFields.value.length,
+  len => {
+    const maxPage = Math.max(1, Math.ceil(len / fieldPageSize.value));
+    if (fieldPageNum.value > maxPage) fieldPageNum.value = maxPage;
+  }
+);
+
+function handleFieldKeywordUpdate() {
+  fieldPageNum.value = 1;
+}
+
+function handleFieldPageSizeChange(size: number) {
+  fieldPageSize.value = size;
+  fieldPageNum.value = 1;
+}
 
 function launchModelIntegration() {
   if (!detail.value?.model) return;
@@ -190,8 +230,32 @@ function handleSearch() {
   reload();
 }
 
+let keywordTimer: ReturnType<typeof setTimeout> | null = null;
+function handleKeywordInput() {
+  if (keywordTimer) clearTimeout(keywordTimer);
+  keywordTimer = setTimeout(handleSearch, 280);
+}
+onBeforeUnmount(() => {
+  if (keywordTimer) clearTimeout(keywordTimer);
+});
+
+const MODEL_STATUS_META: Record<string, { label: string; dot: string }> = {
+  DRAFT: { label: '草稿', dot: '#94A3B8' },
+  PUBLISHED: { label: '已发布', dot: '#16A34A' },
+  DEPRECATED: { label: '已废止', dot: '#DC2626' }
+};
+function modelStatusMeta(status?: string) {
+  return MODEL_STATUS_META[status || ''] || { label: status || '-', dot: '#94A3B8' };
+}
+const modelStatusOptions = MODEL_STATUS_OPTIONS.map(o => ({ ...o, label: modelStatusMeta(o.value).label }));
+
 async function selectModel(modelId: CommonType.IdType) {
+  const isModelChanged = String(selectedModelId.value) !== String(modelId);
   selectedModelId.value = modelId;
+  if (isModelChanged) {
+    fieldKeyword.value = '';
+    fieldPageNum.value = 1;
+  }
   loadingDetail.value = true;
   try {
     const res = await fetchStdLogicalModelDetail(modelId);
@@ -248,6 +312,33 @@ async function handleSaveModel() {
     }
   } finally {
     savingModel.value = false;
+  }
+}
+
+const modelMoreOptions = computed(() => [
+  { label: '基于模型发起接入', key: 'integrate' },
+  ...(canEditModel.value ? [{ label: '编辑模型信息', key: 'edit' }] : []),
+  ...(canRemoveModel.value
+    ? [
+        { type: 'divider', key: 'd1' },
+        { label: '删除模型', key: 'delete' }
+      ]
+    : [])
+]);
+
+function handleModelMoreSelect(key: string) {
+  const model = detail.value?.model;
+  if (!model) return;
+  if (key === 'integrate') launchModelIntegration();
+  else if (key === 'edit') openEditModel(model);
+  else if (key === 'delete') {
+    window.$dialog?.warning({
+      title: '删除逻辑模型',
+      content: `确认删除「${model.modelName}」及其全部字段？此操作不可恢复。`,
+      positiveText: '删除',
+      negativeText: '取消',
+      onPositiveClick: () => handleDeleteModel(model.modelId)
+    });
   }
 }
 
@@ -316,7 +407,7 @@ async function handleSaveField() {
     });
     if (!res.error) {
       window.$message?.success(
-        fieldForm.fieldId ? '字段已更新（若变更 DE 已自动重发 SJXBH）' : '字段已添加并核发 SJXBH'
+        fieldForm.fieldId ? '字段已更新（更换数据元时已重新核发数据项编码）' : '字段已添加并核发数据项编码'
       );
       fieldModalShow.value = false;
       await selectModel(modelId);
@@ -357,7 +448,7 @@ async function handleBatchImport() {
     if (!res.error && res.data) {
       detail.value = res.data;
       importModalShow.value = false;
-      window.$message?.success(`已批量引入 ${selectedPublicItemIds.value.length} 个公共数据项并核发 SJXBH`);
+      window.$message?.success(`已批量引入 ${selectedPublicItemIds.value.length} 个公共数据项并核发数据项编码`);
       await reload();
       emit('changed');
     }
@@ -374,7 +465,7 @@ async function handleFixLinkWith() {
     const res = await fetchFixModelLinkWithPairs(modelId);
     if (!res.error && res.data) {
       detail.value = res.data;
-      window.$message?.success('已完成 Link-with 强配对就近补齐与相邻重排');
+      window.$message?.success('已补齐缺失的强关联字段并调整为相邻顺序');
       await reload();
       emit('changed');
     }
@@ -409,16 +500,21 @@ async function runCompileDdl() {
 async function copyDdlSql() {
   if (!ddlResult.value?.ddlSql) return;
   await navigator.clipboard.writeText(ddlResult.value.ddlSql);
-  window.$message?.success('DDL 脚本已复制到剪贴板');
+  window.$message?.success('建表语句已复制到剪贴板');
 }
 
 const fieldColumns = computed<DataTableColumns<Api.GovernanceStandard.EnrichedModelField>>(() => [
   {
-    title: '序',
-    key: 'sortNum',
-    width: 55,
+    title: '序号',
+    key: 'index',
+    width: 56,
     align: 'center',
-    render: r => r.field.sortNum
+    render: (_r, rowIndex) =>
+      h(
+        'span',
+        { class: 'dict-muted font-mono text-12px tabular-nums' },
+        (fieldPageNum.value - 1) * fieldPageSize.value + rowIndex + 1
+      )
   },
   {
     title: '数据项名称 / 物理列名',
@@ -429,20 +525,20 @@ const fieldColumns = computed<DataTableColumns<Api.GovernanceStandard.EnrichedMo
         h('div', { class: 'flex items-center gap-6px' }, [
           h('span', { class: 'font-semibold text-13px' }, r.field.itemName),
           r.field.isNotNull === '1'
-            ? h(NTag, { size: 'tiny', type: 'warning', bordered: false }, { default: () => 'NN' })
+            ? h(NTag, { size: 'tiny', type: 'warning', bordered: false }, { default: () => '非空' })
             : null
         ]),
         h('span', { class: 'font-mono text-12px text-primary' }, r.field.itemIdent)
       ])
   },
   {
-    title: 'GA/DSJ 230 SJXBH',
+    title: '数据项编码',
     key: 'sjxbh',
     width: 195,
-    render: r => h('span', { class: 'font-mono text-11px text-slate-600 dark:text-slate-300' }, r.field.sjxbh || '-')
+    render: r => h('span', { class: 'dict-muted font-mono text-12px' }, r.field.sjxbh || '-')
   },
   {
-    title: '绑定标准 DE / DQ / 码表',
+    title: '绑定标准（限定词 / 数据元 / 代码集）',
     key: 'std',
     minWidth: 210,
     render: r =>
@@ -466,7 +562,7 @@ const fieldColumns = computed<DataTableColumns<Api.GovernanceStandard.EnrichedMo
           ? h(
               NTag,
               { size: 'tiny', type: 'warning', bordered: false },
-              { default: () => `双轨归一:${r.normCode || ''}` }
+              { default: () => `双轨归一 ${r.normCode || ''}` }
             )
           : null
       ])
@@ -488,8 +584,8 @@ const fieldColumns = computed<DataTableColumns<Api.GovernanceStandard.EnrichedMo
               canEditModel.value
                 ? h(
                     NButton,
-                    { size: 'tiny', secondary: true, type: 'primary', onClick: () => openEditField(r) },
-                    { default: () => '改' }
+                    { size: 'tiny', quaternary: true, type: 'primary', onClick: () => openEditField(r) },
+                    { default: () => '编辑' }
                   )
                 : null,
               canRemoveModel.value
@@ -498,7 +594,7 @@ const fieldColumns = computed<DataTableColumns<Api.GovernanceStandard.EnrichedMo
                     { onPositiveClick: () => handleDeleteField(r.field.fieldId) },
                     {
                       trigger: () =>
-                        h(NButton, { size: 'tiny', secondary: true, type: 'error' }, { default: () => '删' }),
+                        h(NButton, { size: 'tiny', quaternary: true, type: 'error' }, { default: () => '移除' }),
                       default: () => '确认移除该逻辑模型字段？'
                     }
                   )
@@ -517,78 +613,76 @@ defineExpose({ reload, openCreateModel });
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-12px xl:grid-cols-12">
-    <!-- 左侧：业务标准集 / 逻辑模型主档列表 -->
-    <div class="flex-col-stretch gap-10px xl:col-span-4">
-      <div class="flex items-center justify-between gap-8px">
+  <div class="grid grid-cols-1 items-start gap-12px xl:grid-cols-12">
+    <!-- 左侧：逻辑模型目录 -->
+    <aside class="dict-subpanel flex-col-stretch overflow-hidden xl:col-span-4">
+      <div class="dict-subpanel-head">
         <div class="flex items-center gap-6px">
-          <span class="font-semibold text-13px text-slate-700 dark:text-slate-200">逻辑模型目录</span>
-          <NTag size="tiny" type="info" :bordered="false">{{ modelTotal }}</NTag>
+          <span class="text-13px text-slate-800 font-600 dark:text-slate-100">模型目录</span>
+          <span class="dict-count-pill tabular-nums">{{ modelTotal }}</span>
         </div>
-        <NButton v-if="canEditModel" size="small" type="primary" @click="openCreateModel">+ 新建模型</NButton>
       </div>
 
-      <div class="flex flex-wrap items-center gap-6px">
+      <div class="flex flex-wrap items-center gap-6px px-12px pt-10px">
         <NInput
           v-model:value="keyword"
           size="small"
           clearable
-          placeholder="搜索模型名 / 编码..."
-          class="flex-1"
-          @keyup.enter="handleSearch"
+          placeholder="搜索模型名 / 编码"
+          class="min-w-140px flex-1"
+          @input="handleKeywordInput"
           @clear="handleSearch"
-        />
+        >
+          <template #prefix>
+            <icon-carbon-search class="dict-muted text-14px" />
+          </template>
+        </NInput>
         <OrgCategorySelect
           v-model:value="filterLayer"
           value-field="code"
           size="small"
           clearable
           placeholder="数据组织分类"
-          class="!w-145px"
+          class="!w-140px"
           @update:value="handleSearch"
         />
       </div>
 
       <NSpin :show="loadingModels">
-        <div class="max-h-520px flex-col-stretch gap-8px overflow-y-auto pr-4px">
-          <div
-            v-for="m in models"
-            :key="String(m.modelId)"
-            class="cursor-pointer rounded-8px border p-10px transition-all"
-            :class="
-              String(selectedModelId) === String(m.modelId)
-                ? 'border-primary bg-primary/5 shadow-sm'
-                : 'border-slate-200 hover:border-primary/40 dark:border-slate-700'
-            "
-            @click="selectModel(m.modelId)"
-          >
-            <div class="flex items-center justify-between gap-6px">
-              <span class="font-semibold text-13px">{{ m.modelName }}</span>
-              <NTag size="tiny" :type="m.status === 'PUBLISHED' ? 'success' : 'info'" bordered>{{ m.status }}</NTag>
-            </div>
-            <div class="mt-4px flex flex-wrap items-center gap-6px text-11px text-slate-500">
-              <span class="font-mono text-primary">{{ m.modelCode }}</span>
-              <span>· {{ resolveOrgCategoryName(m.orgLayerCode, null, '资源库') }}</span>
-              <span>· {{ m.fieldCount ?? 0 }} 字段</span>
-            </div>
-            <div class="mt-6px flex items-center justify-between">
-              <span class="text-11px text-slate-400">v{{ m.versionLabel }} · {{ m.businessDomain || '通用域' }}</span>
-              <NSpace v-if="canEditModel || canRemoveModel" size="small" @click.stop>
-                <NButton v-if="canEditModel" size="tiny" text type="primary" @click="openEditModel(m)">编辑</NButton>
-                <NPopconfirm v-if="canRemoveModel" @positive-click="handleDeleteModel(m.modelId)">
-                  <template #trigger>
-                    <NButton size="tiny" text type="error">删除</NButton>
-                  </template>
-                  确认删除逻辑模型「{{ m.modelName }}」及其全部字段？
-                </NPopconfirm>
-              </NSpace>
-            </div>
-          </div>
+        <NScrollbar style="max-height: 540px">
+          <div class="flex-col-stretch gap-4px p-8px">
+            <button
+              v-for="m in models"
+              :key="String(m.modelId)"
+              type="button"
+              class="dict-list-row"
+              :class="{ 'is-active': String(selectedModelId) === String(m.modelId) }"
+              :aria-pressed="String(selectedModelId) === String(m.modelId)"
+              @click="selectModel(m.modelId)"
+            >
+              <div class="flex items-center justify-between gap-6px">
+                <span class="truncate text-13px text-slate-900 font-600 dark:text-slate-100">{{ m.modelName }}</span>
+                <span class="dict-muted inline-flex shrink-0 items-center gap-4px text-12px">
+                  <span class="h-6px w-6px rounded-full" :style="{ backgroundColor: modelStatusMeta(m.status).dot }" />
+                  {{ modelStatusMeta(m.status).label }}
+                </span>
+              </div>
+              <div class="dict-muted mt-4px flex flex-wrap items-center gap-x-6px text-12px">
+                <span class="text-primary font-mono">{{ m.modelCode }}</span>
+                <span>· {{ resolveOrgCategoryName(m.orgLayerCode, null, '资源库') }}</span>
+                <span class="tabular-nums">· {{ m.fieldCount ?? 0 }} 字段</span>
+                <span>· v{{ m.versionLabel }}</span>
+              </div>
+            </button>
 
-          <NEmpty v-if="!loadingModels && models.length === 0" description="暂无逻辑模型" />
-        </div>
-        <div v-if="modelTotal > modelPageSize" class="mt-10px flex items-center justify-between gap-6px">
-          <span class="text-11px text-slate-400">共 {{ modelTotal }} 个模型</span>
+            <NEmpty v-if="!loadingModels && models.length === 0" description="暂无逻辑模型" class="py-40px" />
+          </div>
+        </NScrollbar>
+        <div
+          v-if="modelTotal > modelPageSize"
+          class="flex items-center justify-between gap-6px border-t border-slate-100 px-12px py-8px dark:border-white/8"
+        >
+          <span class="dict-muted text-12px tabular-nums">共 {{ modelTotal }} 个模型</span>
           <NPagination
             v-model:page="modelPageNum"
             :page-size="modelPageSize"
@@ -599,73 +693,163 @@ defineExpose({ reload, openCreateModel });
           />
         </div>
       </NSpin>
-    </div>
+    </aside>
 
-    <!-- 右侧：模型字段明细 + 动态 Link-with 体检 + 4 方言 DDL 编译 -->
-    <div class="flex-col-stretch gap-10px xl:col-span-8">
+    <!-- 右侧：模型字段明细 -->
+    <section class="dict-subpanel min-w-0 overflow-hidden xl:col-span-8">
       <NSpin :show="loadingDetail">
         <template v-if="detail">
-          <div
-            class="flex flex-wrap items-center justify-between gap-8px rounded-8px bg-slate-50 p-10px dark:bg-slate-800/50"
-          >
-            <div>
-              <div class="flex items-center gap-8px">
-                <span class="font-semibold text-15px">{{ detail.model.modelName }}</span>
-                <NTag size="tiny" type="primary" bordered>{{ detail.model.modelCode }}</NTag>
+          <div class="flex flex-wrap items-start justify-between gap-10px px-16px pb-12px pt-14px">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-8px">
+                <h2 class="m-0 text-15px text-slate-900 font-600 dark:text-slate-100">{{ detail.model.modelName }}</h2>
+                <span class="dict-count-pill font-mono">{{ detail.model.modelCode }}</span>
                 <OrgCategoryBadge size="xs" :code="detail.model.orgLayerCode" fallback="资源库" />
+                <span class="dict-muted inline-flex items-center gap-4px text-12px">
+                  <span
+                    class="h-6px w-6px rounded-full"
+                    :style="{ backgroundColor: modelStatusMeta(detail.model.status).dot }"
+                  />
+                  {{ modelStatusMeta(detail.model.status).label }}
+                </span>
               </div>
-              <div class="mt-2px text-12px text-slate-500">
-                {{ detail.model.description || '按业务模型规范组装标准集，自动核发数据项编码并校验强关联字段成对相邻' }}
-              </div>
+              <p class="dict-muted m-0 mt-4px text-12px leading-18px">
+                v{{ detail.model.versionLabel }} · {{ detail.model.businessDomain || '通用域' }}
+                <template v-if="detail.model.description">· {{ detail.model.description }}</template>
+              </p>
             </div>
-            <NSpace size="small">
-              <NButton v-if="canEditModel" size="small" type="info" secondary @click="openImportPublicItems">
-                批量引入公共数据项
-              </NButton>
-              <NButton v-if="canEditModel" size="small" type="primary" secondary @click="openCreateField">
-                + 组装字段
-              </NButton>
-              <NButton size="small" type="success" secondary @click="launchModelIntegration">基于模型发起接入</NButton>
-              <NButton size="small" type="primary" @click="openCompileDdl">编译四方言 DDL</NButton>
-            </NSpace>
+
+            <div class="flex flex-wrap items-center gap-6px">
+              <template v-if="canEditModel">
+                <NButton size="small" secondary @click="openImportPublicItems">引入公共数据项</NButton>
+                <NButton size="small" secondary @click="openCreateField">添加字段</NButton>
+              </template>
+              <NButton size="small" type="primary" @click="openCompileDdl">生成建表语句</NButton>
+              <NDropdown
+                trigger="click"
+                placement="bottom-end"
+                :options="modelMoreOptions"
+                @select="handleModelMoreSelect"
+              >
+                <button type="button" class="dict-action-icon dict-focusable" aria-label="更多操作">
+                  <icon-carbon-overflow-menu-horizontal class="text-15px" />
+                </button>
+              </NDropdown>
+            </div>
           </div>
 
-          <!-- 动态 Link-with 体检预警条 -->
-          <NAlert
-            v-if="detail.linkWithViolations.length > 0"
-            type="warning"
-            :title="`动态强关联体检发现 ${detail.linkWithViolations.length} 项配对违规（要求强关联数据元成对相邻）`"
-            class="mt-10px"
-          >
-            <div class="flex flex-col gap-6px">
-              <div v-for="(v, i) in detail.linkWithViolations" :key="i" class="text-12px">
-                <NTag size="tiny" :type="v.violationType === 'MISSING_PAIR' ? 'error' : 'warning'" class="mr-6px">
-                  {{ v.violationType === 'MISSING_PAIR' ? '缺失配对' : '未相邻' }}
-                </NTag>
-                {{ v.message }}
-              </div>
-              <div v-if="canEditModel" class="mt-4px">
-                <NButton size="tiny" type="warning" :loading="fixingLinkWith" @click="handleFixLinkWith">
-                  一键自动补齐缺失配对并相邻重排
+          <div class="px-16px pb-16px">
+            <!-- 强关联字段体检 -->
+            <div
+              v-if="detail.linkWithViolations.length > 0"
+              class="mb-12px border border-amber-200 rounded-10px bg-amber-50/70 px-14px py-10px dark:border-amber-500/30 dark:bg-amber-500/8"
+              role="status"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-8px">
+                <span class="text-13px text-amber-800 font-600 dark:text-amber-300">
+                  {{ detail.linkWithViolations.length }} 项强关联字段未成对或未相邻
+                </span>
+                <NButton
+                  v-if="canEditModel"
+                  size="tiny"
+                  type="warning"
+                  secondary
+                  :loading="fixingLinkWith"
+                  @click="handleFixLinkWith"
+                >
+                  一键补齐并调整顺序
                 </NButton>
               </div>
+              <ul class="m-0 mt-6px flex-col gap-4px p-0">
+                <li
+                  v-for="(v, i) in detail.linkWithViolations"
+                  :key="i"
+                  class="flex items-start gap-6px text-12px text-slate-700 dark:text-slate-300"
+                >
+                  <span
+                    class="mt-5px h-6px w-6px shrink-0 rounded-full"
+                    :class="v.violationType === 'MISSING_PAIR' ? 'bg-red-500' : 'bg-amber-500'"
+                  />
+                  <span>
+                    <b class="font-600">{{ v.violationType === 'MISSING_PAIR' ? '缺失配对' : '未相邻' }}</b>
+                    · {{ v.message }}
+                  </span>
+                </li>
+              </ul>
             </div>
-          </NAlert>
-          <NAlert v-else type="success" class="mt-10px" title="动态 Link-with 强配对与相邻顺序校验通过（0 项违规）" />
+            <div class="dict-filter-bar mb-12px flex flex-wrap items-center justify-between gap-8px">
+              <NInput
+                v-model:value="fieldKeyword"
+                size="small"
+                clearable
+                placeholder="搜索字段名 / 列名 / 数据项编码 / 数据元"
+                class="!w-280px"
+                @update:value="handleFieldKeywordUpdate"
+              >
+                <template #prefix>
+                  <icon-carbon-search class="dict-muted text-14px" />
+                </template>
+              </NInput>
+              <div class="flex flex-wrap items-center gap-12px text-12px">
+                <span
+                  v-if="detail.linkWithViolations.length === 0"
+                  class="inline-flex items-center gap-5px text-emerald-700 dark:text-emerald-400"
+                >
+                  <icon-carbon-checkmark-filled class="text-14px" />
+                  强关联字段均已成对且相邻
+                </span>
+                <span class="dict-muted tabular-nums">
+                  共 {{ filteredFields.length }} 个字段
+                  <template v-if="fieldKeyword.trim()">（总计 {{ detail.fields.length }}）</template>
+                </span>
+              </div>
+            </div>
 
-          <NDataTable
-            class="mt-10px"
-            size="small"
-            striped
-            :columns="fieldColumns"
-            :data="detail.fields"
-            :row-key="r => r.field.fieldId"
-            :scroll-x="880"
-          />
+            <div class="dict-table-wrap">
+              <NDataTable
+                size="small"
+                striped
+                :bordered="false"
+                :columns="fieldColumns"
+                :data="pagedFields"
+                :row-key="r => r.field.fieldId"
+                :scroll-x="880"
+              />
+            </div>
+
+            <div
+              v-if="filteredFields.length > 0"
+              class="dict-muted mt-12px flex flex-wrap items-center justify-between gap-8px text-12px"
+            >
+              <span>
+                显示第
+                <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">
+                  {{ (fieldPageNum - 1) * fieldPageSize + 1 }}
+                </b>
+                -
+                <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">
+                  {{ Math.min(fieldPageNum * fieldPageSize, filteredFields.length) }}
+                </b>
+                条，共
+                <b class="mx-2px text-slate-700 tabular-nums dark:text-slate-200">{{ filteredFields.length }}</b>
+                个字段
+              </span>
+              <NPagination
+                v-model:page="fieldPageNum"
+                v-model:page-size="fieldPageSize"
+                :item-count="filteredFields.length"
+                :page-sizes="[20, 50, 100]"
+                show-size-picker
+                show-quick-jumper
+                size="small"
+                @update:page-size="handleFieldPageSizeChange"
+              />
+            </div>
+          </div>
         </template>
-        <NEmpty v-else description="请在左侧选择或新建一个逻辑模型" class="py-60px" />
+        <NEmpty v-else description="请在左侧选择或新建一个逻辑模型" class="py-80px" />
       </NSpin>
-    </div>
+    </section>
 
     <!-- 新建/编辑逻辑模型主档弹窗 -->
     <NModal
@@ -676,7 +860,7 @@ defineExpose({ reload, openCreateModel });
     >
       <NForm label-placement="top" size="small">
         <div class="grid grid-cols-1 gap-x-12px md:grid-cols-2">
-          <NFormItem label="模型唯一编码（映射物理建议表名）" required>
+          <NFormItem label="模型编码（建议与物理表名一致）" required>
             <NInput v-model:value="modelForm.modelCode" placeholder="如：dwd_ga_person_base" />
           </NFormItem>
           <NFormItem label="模型中文名称" required>
@@ -697,12 +881,12 @@ defineExpose({ reload, openCreateModel });
             <NInput v-model:value="modelForm.versionLabel" placeholder="1.0" />
           </NFormItem>
           <NFormItem label="模型状态">
-            <NSelect v-model:value="modelForm.status" :options="MODEL_STATUS_OPTIONS" />
+            <NSelect v-model:value="modelForm.status" :options="modelStatusOptions" />
           </NFormItem>
           <NFormItem label="责任单位">
             <NInput v-model:value="modelForm.ownerOrg" />
           </NFormItem>
-          <NFormItem label="引用标准文号汇总">
+          <NFormItem label="引用标准">
             <NInput v-model:value="modelForm.refStandards" />
           </NFormItem>
         </div>
@@ -722,19 +906,19 @@ defineExpose({ reload, openCreateModel });
     <NModal
       v-model:show="fieldModalShow"
       preset="card"
-      :title="fieldForm.fieldId ? '编辑模型字段' : '组装模型字段'"
+      :title="fieldForm.fieldId ? '编辑模型字段' : '添加模型字段'"
       class="!w-640px"
     >
       <NForm label-placement="top" size="small">
         <div class="grid grid-cols-1 gap-x-12px md:grid-cols-2">
-          <NFormItem label="关联标准数据元（切换将重发数据项编码）" required>
+          <NFormItem label="关联数据元（更换后将重新核发数据项编码）" required>
             <NSelect v-model:value="fieldForm.deId" filterable :options="deOptions" />
           </NFormItem>
-          <NFormItem label="有序限定词链 (DQ)">
+          <NFormItem label="限定词（按选择顺序拼接）">
             <NSelect v-model:value="fieldForm.dqIdsJson" multiple filterable clearable :options="dqOptions" />
           </NFormItem>
-          <NFormItem label="人工覆写标识符（留空自动拼装并防重）">
-            <NInput v-model:value="fieldForm.customItemIdent" placeholder="可选，留空自动生成" />
+          <NFormItem label="自定义标识符（留空自动生成）">
+            <NInput v-model:value="fieldForm.customItemIdent" placeholder="留空将自动拼装并去重" />
           </NFormItem>
           <NFormItem label="排序号">
             <NInputNumber v-model:value="fieldForm.sortNum" :min="0" class="w-full" placeholder="留空自动递增" />
@@ -751,7 +935,7 @@ defineExpose({ reload, openCreateModel });
             :checked="fieldForm.isNotNull === '1'"
             @update:checked="v => (fieldForm.isNotNull = v ? '1' : '0')"
           >
-            非空 (NOT NULL)
+            非空
           </NCheckbox>
           <NCheckbox :checked="fieldForm.isMulti === '1'" @update:checked="v => (fieldForm.isMulti = v ? '1' : '0')">
             多值项
@@ -779,9 +963,9 @@ defineExpose({ reload, openCreateModel });
     </NModal>
 
     <!-- 批量引入公共数据项弹窗 -->
-    <NModal v-model:show="importModalShow" preset="card" title="从公共数据项词库批量引入" class="!w-580px">
-      <div class="mb-8px text-12px text-slate-500">
-        选择需要复用的公共数据项，将自动核发全新不可变数据项编码并执行同表标识符防重：
+    <NModal v-model:show="importModalShow" preset="card" title="引入公共数据项" class="!w-580px">
+      <div class="dict-muted mb-8px text-12px">
+        选择要复用的公共数据项，引入后将自动核发数据项编码并检查同表标识符重复。
       </div>
       <NSelect
         v-model:value="selectedPublicItemIds"
@@ -789,24 +973,22 @@ defineExpose({ reload, openCreateModel });
         filterable
         clearable
         :options="publicItemOptions"
-        placeholder="搜索并多选公共数据项..."
+        placeholder="搜索并多选公共数据项"
       />
       <template #footer>
         <div class="flex justify-end gap-8px">
           <NButton size="small" @click="importModalShow = false">取消</NButton>
-          <NButton size="small" type="primary" :loading="importingItems" @click="handleBatchImport">
-            确认批量引入
-          </NButton>
+          <NButton size="small" type="primary" :loading="importingItems" @click="handleBatchImport">确认引入</NButton>
         </div>
       </template>
     </NModal>
 
     <!-- 四方言 DDL 编译预览抽屉 -->
     <NDrawer v-model:show="ddlDrawerShow" width="760">
-      <NDrawerContent title="四方言标准建表 DDL 编译器（PG16 / Doris / DM8 / MySQL）" closable>
+      <NDrawerContent title="生成建表语句" closable>
         <div class="flex-col-stretch gap-12px">
-          <div class="flex flex-wrap items-center justify-between gap-10px">
-            <NSpace align="center">
+          <div class="dict-filter-bar flex flex-wrap items-center justify-between gap-10px">
+            <div class="flex flex-wrap items-center gap-12px">
               <NSelect
                 v-model:value="ddlDialect"
                 size="small"
@@ -814,27 +996,40 @@ defineExpose({ reload, openCreateModel });
                 class="!w-160px"
                 @update:value="runCompileDdl"
               />
-              <NCheckbox v-model:checked="includeGa240" @update:checked="runCompileDdl">
-                标准管理公共列（6 列）
-              </NCheckbox>
+              <NCheckbox v-model:checked="includeGa240" @update:checked="runCompileDdl">标准管理公共列</NCheckbox>
               <NCheckbox v-model:checked="includeDualTrack" @update:checked="runCompileDdl">
-                _raw / _std_flag / _norm 双轨列
+                原值与标准化双轨列
               </NCheckbox>
-            </NSpace>
-            <NButton size="small" type="primary" secondary @click="copyDdlSql">复制 DDL</NButton>
+            </div>
+            <NButton size="small" secondary :disabled="!ddlResult" @click="copyDdlSql">
+              <template #icon>
+                <icon-carbon-copy />
+              </template>
+              复制
+            </NButton>
           </div>
 
           <NSpin :show="compilingDdl">
             <div v-if="ddlResult" class="flex-col-stretch gap-8px">
-              <div class="flex flex-wrap gap-8px text-12px text-slate-500">
-                <NTag size="small" type="primary" bordered>表名: {{ ddlResult.tableName }}</NTag>
-                <NTag size="small" type="info" bordered>业务字段: {{ ddlResult.businessFieldCount }}</NTag>
-                <NTag size="small" type="success" bordered>编译总列数: {{ ddlResult.generatedColumnCount }}</NTag>
+              <div class="dict-muted flex flex-wrap items-center gap-x-14px gap-y-4px text-12px">
+                <span>
+                  表名
+                  <b class="ml-4px text-slate-800 font-mono dark:text-slate-100">{{ ddlResult.tableName }}</b>
+                </span>
+                <span>
+                  业务字段
+                  <b class="ml-4px text-slate-800 tabular-nums dark:text-slate-100">
+                    {{ ddlResult.businessFieldCount }}
+                  </b>
+                </span>
+                <span>
+                  总列数
+                  <b class="ml-4px text-slate-800 tabular-nums dark:text-slate-100">
+                    {{ ddlResult.generatedColumnCount }}
+                  </b>
+                </span>
               </div>
-              <pre
-                class="max-h-520px overflow-auto rounded-8px bg-slate-900 p-14px text-12px text-emerald-300 font-mono leading-relaxed"
-                >{{ ddlResult.ddlSql }}</pre
-              >
+              <pre class="dict-code-block max-h-560px">{{ ddlResult.ddlSql }}</pre>
             </div>
           </NSpin>
         </div>

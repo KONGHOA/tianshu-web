@@ -182,7 +182,7 @@ function healthAction(key: string) {
   if (key === 'coverage' || key === 'description') {
     router.push('/catalog/workbench');
   } else if (key === 'standardMapping') {
-    router.push('/standard/compliance');
+    router.push('/metadata/search');
   } else {
     router.push('/governance/classification');
   }
