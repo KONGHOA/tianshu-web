@@ -44,6 +44,20 @@ export function fetchGetProcTaskDetail(taskId: CommonType.IdType) {
   });
 }
 
+export function fetchGetProcTaskTranscodeReport(taskId: CommonType.IdType) {
+  return request<Api.Processing.ProcTaskTranscodeReport>({
+    url: `/processing/task/${taskId}/transcode-report`,
+    method: 'get'
+  });
+}
+
+export function fetchSampleProcTaskTranscodeReport(taskId: CommonType.IdType) {
+  return request<Api.Processing.ProcTaskTranscodeReport>({
+    url: `/processing/task/${taskId}/transcode-report/sample`,
+    method: 'post'
+  });
+}
+
 export function fetchSaveProcTaskDraft(data: {
   task: Api.Processing.ProcTask;
   columns?: Api.Processing.ProcTaskColumn[];

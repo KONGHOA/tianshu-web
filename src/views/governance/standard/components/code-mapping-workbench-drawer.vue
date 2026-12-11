@@ -2,9 +2,11 @@
 import { computed, ref, watch } from 'vue';
 import {
   fetchBatchConfirmCrosswalk,
+  fetchDiscoverCodeSets,
   fetchExportCoFillExcel,
   fetchImportCoFillExcel,
   fetchPreviewMaskedSamples,
+  fetchResolveSourceSystem,
   fetchSearchPhysicalColumns,
   fetchSniffAndMatchCodes,
   fetchStdCodeSets,
@@ -18,15 +20,26 @@ defineOptions({ name: 'StdCodeMappingWorkbenchDrawer' });
 interface Props {
   defaultCodeSetId?: CommonType.IdType | null;
   defaultSourceSetId?: CommonType.IdType | null;
+  defaultColumnId?: CommonType.IdType | null;
+  defaultColumnLabel?: string;
+  defaultSourceSystemCode?: string;
+  autoSniff?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   defaultCodeSetId: null,
-  defaultSourceSetId: null
+  defaultSourceSetId: null,
+  defaultColumnId: null,
+  defaultColumnLabel: '',
+  defaultSourceSystemCode: '',
+  autoSniff: false
 });
 
 const show = defineModel<boolean>('show', { default: false });
-const emit = defineEmits<{ (e: 'saved'): void }>();
+const emit = defineEmits<{
+  (e: 'saved'): void;
+  (e: 'codeSetSelected', codeSetId: CommonType.IdType): void;
+}>();
 const { hasAuth } = useAuth();
 const canBatchConfirm = computed(() => hasAuth('governance:standard:mapping'));
 const canExportCoFill = computed(() => hasAuth(['governance:standard:export', 'governance:standard:mapping']));
@@ -52,6 +65,8 @@ const configCollapsed = ref(false);
 const configError = ref('');
 const sniffing = ref(false);
 const confirming = ref(false);
+const discovering = ref(false);
+const discoverResp = ref<Api.GovernanceStandard.StdCodeSetDiscoverVo | null>(null);
 const sniffResp = ref<Api.GovernanceStandard.StdSniffMatchVo | null>(null);
 const activeBucket = ref<'ALL' | 'HIGH_CONFIDENCE' | 'MEDIUM_REVIEW' | 'LOW_DIRTY'>('ALL');
 
@@ -199,6 +214,7 @@ watch([codeSetId, sniffMode, columnId, sourceSetId, manualText], () => {
 async function initData() {
   configError.value = '';
   configCollapsed.value = false;
+  discoverResp.value = null;
   const [csRes, srcRes, colRes, appRes] = await Promise.all([
     fetchStdCodeSets(),
     fetchStdSourceCodeSets(),
@@ -207,7 +223,6 @@ async function initData() {
   ]);
   if (!csRes.error && csRes.data) {
     codeSets.value = csRes.data;
-    codeSetId.value = props.defaultCodeSetId || csRes.data[0]?.codeSetId || null;
   }
   if (!srcRes.error && srcRes.data) {
     sourceSets.value = srcRes.data;
@@ -215,18 +230,121 @@ async function initData() {
   if (!appRes.error && appRes.data) {
     applications.value = appRes.data;
   }
+  if (!colRes.error && colRes.data) {
+    physCols.value = colRes.data;
+  }
+
+  if (props.defaultSourceSystemCode?.trim()) {
+    sourceSystemCode.value = props.defaultSourceSystemCode.trim();
+  }
+
   if (props.defaultSourceSetId) {
     sniffMode.value = 'sourceSet';
     sourceSetId.value = props.defaultSourceSetId;
+    columnId.value = null;
+    const hitSrc = sourceSets.value.find(s => String(s.sourceSetId) === String(props.defaultSourceSetId));
+    if (hitSrc?.sourceSystemCode && !props.defaultSourceSystemCode?.trim()) {
+      sourceSystemCode.value = hitSrc.sourceSystemCode;
+    }
+  } else if (props.defaultColumnId) {
+    sniffMode.value = 'column';
+    columnId.value = props.defaultColumnId;
+    sourceSetId.value = null;
+    if (!physCols.value.some(c => String(c.columnId) === String(props.defaultColumnId))) {
+      const [tbl, col] = (props.defaultColumnLabel || '').split('.');
+      physCols.value = [
+        {
+          columnId: props.defaultColumnId,
+          tableId: '',
+          tableName: tbl || '当前源表',
+          columnName: col || props.defaultColumnLabel || String(props.defaultColumnId),
+          displayComment: '来自当前上下文'
+        },
+        ...physCols.value
+      ];
+    }
   } else {
     sniffMode.value = 'column';
     sourceSetId.value = null;
   }
-  if (!colRes.error && colRes.data) {
-    physCols.value = colRes.data;
+
+  if (props.defaultCodeSetId) {
+    codeSetId.value = props.defaultCodeSetId;
+  } else if (props.defaultColumnId || props.defaultSourceSetId) {
+    codeSetId.value = null;
+  } else {
+    codeSetId.value = codeSets.value[0]?.codeSetId || null;
   }
+
   sniffResp.value = null;
   editableRows.value = [];
+
+  if (props.defaultCodeSetId && (props.defaultColumnId || props.defaultSourceSetId) && props.autoSniff) {
+    await handleSniff();
+  } else if (!props.defaultCodeSetId && (props.defaultColumnId || props.defaultSourceSetId)) {
+    await handleDiscoverCodeSets();
+  }
+}
+
+watch(columnId, async newColId => {
+  if (!newColId || props.defaultSourceSystemCode?.trim()) return;
+  const col = physCols.value.find(c => String(c.columnId) === String(newColId));
+  if (!col?.tableId) return;
+  const { data, error } = await fetchResolveSourceSystem({ tableId: col.tableId });
+  if (!error && data?.sourceSystemCode) {
+    sourceSystemCode.value = data.sourceSystemCode;
+  }
+});
+
+async function handleDiscoverCodeSets() {
+  configError.value = '';
+  const payload: Parameters<typeof fetchDiscoverCodeSets>[0] = {
+    allowLiveSample: true,
+    topK: 5
+  };
+  if (sniffMode.value === 'column') {
+    if (!columnId.value) {
+      configError.value = '请先选择待分析的物理列，或切换至非标码表/手工粘贴模式后再智能推荐代码集';
+      window.$message?.warning(configError.value);
+      return;
+    }
+    payload.columnId = columnId.value;
+  } else if (sniffMode.value === 'sourceSet') {
+    if (!sourceSetId.value) {
+      configError.value = '请先选择客户非标码表后再推荐最匹配的标准代码集';
+      window.$message?.warning(configError.value);
+      return;
+    }
+    payload.sourceSetId = sourceSetId.value;
+  } else {
+    const manualValues = parseManualValues();
+    if (!manualValues.length) {
+      configError.value = '请先在下方文本域输入至少一行源值样本（如：0,男,500）';
+      window.$message?.warning(configError.value);
+      return;
+    }
+    payload.manualValues = manualValues;
+  }
+
+  discovering.value = true;
+  try {
+    const { data, error } = await fetchDiscoverCodeSets(payload);
+    if (!error && data) {
+      discoverResp.value = data;
+      if (!data.candidates?.length) {
+        window.$message?.info('未在全量标准代码集中找到明显匹配项，可手工选择代码集或先将客户码表升格为扩展代码集');
+      }
+    }
+  } finally {
+    discovering.value = false;
+  }
+}
+
+async function applyDiscoveredCodeSet(cand: Api.GovernanceStandard.CodeSetDiscoverCandidate) {
+  if (!cand.codeSetId) return;
+  codeSetId.value = cand.codeSetId;
+  emit('codeSetSelected', cand.codeSetId);
+  await handleSniff();
 }
 
 async function searchCols() {
@@ -441,6 +559,11 @@ async function handleImportFileChange(e: Event) {
     fd.append('file', file);
     fd.append('codeSetId', String(codeSetId.value));
     fd.append('sourceSystemCode', sourceSystemCode.value.trim() || '*');
+    if (sniffResp.value?.dsId) fd.append('dsId', String(sniffResp.value.dsId));
+    if (sniffResp.value?.tableId) fd.append('tableId', String(sniffResp.value.tableId));
+    if (sniffResp.value?.columnId) fd.append('columnId', String(sniffResp.value.columnId));
+    if (sniffResp.value?.tableName) fd.append('tableName', sniffResp.value.tableName);
+    if (sniffResp.value?.columnName) fd.append('columnName', sniffResp.value.columnName);
     const { data, error } = await fetchImportCoFillExcel(fd);
     if (!error && data) {
       window.$message?.success(
@@ -469,10 +592,8 @@ watch(show, val => {
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-10px pr-28px">
             <div class="flex flex-wrap items-center gap-8px">
-              <span class="font-semibold text-15px">智能落码嗅探与三桶审签工作台</span>
-              <NTag size="tiny" type="info" :bordered="false">零扫库 Top-N</NTag>
-              <NTag size="tiny" type="warning" :bordered="false">黑盒防瞎猜护栏</NTag>
-              <NTag size="tiny" :bordered="false">Excel 离线协填</NTag>
+              <span class="font-semibold text-15px">非标码值映射配置</span>
+              <span class="text-12px text-slate-500">推荐标准代码集并配置原值到标准值的转换关系</span>
             </div>
             <div class="hidden items-center gap-6px text-11px md:flex">
               <span
@@ -483,7 +604,7 @@ watch(show, val => {
                     : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                 "
               >
-                1. 配置采集源
+                1. 选目标与来源
               </span>
               <span class="text-slate-300">→</span>
               <span
@@ -496,14 +617,14 @@ watch(show, val => {
                       : 'bg-slate-100 text-slate-400 dark:bg-slate-800'
                 "
               >
-                2. 三桶分拣审签
+                2. 核对映射
               </span>
               <span class="text-slate-300">→</span>
               <span
                 class="rounded-full px-8px py-2px font-medium"
                 :class="currentStep === 3 ? 'bg-primary text-white' : 'bg-slate-100 text-slate-400 dark:bg-slate-800'"
               >
-                3. 批量确认入库
+                3. 保存生效
               </span>
             </div>
           </div>
@@ -535,6 +656,9 @@ watch(show, val => {
               <span class="font-mono font-semibold text-slate-700 dark:text-slate-200">{{ sniffSourceSummary }}</span>
               <NTag size="small" :bordered="false">{{ sourceSystemCode || '*' }}</NTag>
               <NTag size="tiny" type="info" :bordered="false">来源：{{ sniffResp.sniffSource }}</NTag>
+              <NTag v-if="sniffResp.matchedSourceSetName" size="tiny" type="success" :bordered="false">
+                已融合客户源字典：{{ sniffResp.matchedSourceSetName }}
+              </NTag>
             </div>
             <NSpace size="small">
               <NButton size="tiny" secondary @click="configCollapsed = false">修改参数</NButton>
@@ -551,15 +675,26 @@ watch(show, val => {
           >
             <!-- 第一行：对标目标与采集方式（严格 12 栅格，互不挤压） -->
             <div class="grid grid-cols-1 gap-12px md:grid-cols-12">
-              <NFormItem label="目标标准代码集" required class="md:col-span-5" :show-feedback="false">
-                <NSelect
-                  v-model:value="codeSetId"
-                  :options="codeSets.map(c => ({ label: `${c.codeSetCode} · ${c.codeSetName}`, value: c.codeSetId }))"
-                  filterable
-                  placeholder="请选择要对齐的标准代码集"
-                  size="small"
-                  class="w-full"
-                />
+              <NFormItem
+                label="目标标准代码集（不知道？点右侧 AI 反推）"
+                required
+                class="md:col-span-5"
+                :show-feedback="false"
+              >
+                <div class="flex w-full items-center gap-6px">
+                  <NSelect
+                    v-model:value="codeSetId"
+                    :options="codeSets.map(c => ({ label: `${c.codeSetCode} · ${c.codeSetName}`, value: c.codeSetId }))"
+                    filterable
+                    clearable
+                    placeholder="选择标准代码集，或点击右侧智能反推"
+                    size="small"
+                    class="min-w-0 flex-1"
+                  />
+                  <NButton size="small" type="info" secondary :loading="discovering" @click="handleDiscoverCodeSets">
+                    AI 推荐
+                  </NButton>
+                </div>
               </NFormItem>
               <NFormItem label="源业务系统（* 为全局通用）" class="md:col-span-3" :show-feedback="false">
                 <NSelect
@@ -572,11 +707,11 @@ watch(show, val => {
                   class="w-full"
                 />
               </NFormItem>
-              <NFormItem label="源野码采集方式" class="md:col-span-4" :show-feedback="false">
+              <NFormItem label="数据来源" class="md:col-span-4" :show-feedback="false">
                 <NRadioGroup v-model:value="sniffMode" size="small" class="w-full">
-                  <NRadioButton value="column">物理列 Top-N</NRadioButton>
-                  <NRadioButton value="sourceSet">非标码表池</NRadioButton>
-                  <NRadioButton value="manual">手工粘贴演练</NRadioButton>
+                  <NRadioButton value="column">数据库字段</NRadioButton>
+                  <NRadioButton value="sourceSet">客户非标码表</NRadioButton>
+                  <NRadioButton value="manual">手动粘贴</NRadioButton>
                 </NRadioGroup>
               </NFormItem>
             </div>
@@ -688,8 +823,67 @@ watch(show, val => {
                 <NButton v-if="canImportCoFill" size="small" secondary :loading="importing" @click="triggerImportClick">
                   回导协填包 (.xlsx)
                 </NButton>
-                <NButton size="small" type="primary" :loading="sniffing" @click="handleSniff">开始嗅探匹配</NButton>
+                <NButton size="small" type="primary" :loading="sniffing" @click="handleSniff">生成映射建议</NButton>
               </NSpace>
+            </div>
+
+            <!-- AI 全量代码集反推 Top-5 候选卡片（破解“不知道对应哪个代码集”的先有鸡问题） -->
+            <div
+              v-if="discoverResp?.candidates?.length"
+              class="mt-12px rounded-8px border border-sky-200/90 bg-sky-50/55 p-10px dark:border-sky-800/70 dark:bg-sky-950/25"
+            >
+              <div class="mb-8px flex flex-wrap items-center justify-between gap-8px text-12px">
+                <div class="flex flex-wrap items-center gap-8px">
+                  <span class="font-semibold text-sky-900 dark:text-sky-200">
+                    全量标准代码集智能推荐 Top-{{ discoverResp.candidates.length }}（点选即套用并自动嗅探）
+                  </span>
+                  <NTag size="tiny" type="info" :bordered="false">
+                    {{ discoverResp.sampleSource }} · {{ discoverResp.distinctValueCount }} 个样本值
+                  </NTag>
+                  <NTag v-if="discoverResp.matchedSourceSetName" size="tiny" type="success" :bordered="false">
+                    已自动融合客户源字典：{{ discoverResp.matchedSourceSetName }}
+                  </NTag>
+                </div>
+                <NButton text size="tiny" @click="discoverResp = null">收起推荐</NButton>
+              </div>
+              <div class="grid grid-cols-1 gap-8px md:grid-cols-2">
+                <button
+                  v-for="(cand, idx) in discoverResp.candidates"
+                  :key="String(cand.codeSetId)"
+                  type="button"
+                  class="flex cursor-pointer flex-col gap-4px rounded-6px border bg-white px-10px py-8px text-left transition-all hover:border-primary dark:bg-slate-900/70"
+                  :class="
+                    String(codeSetId ?? '') === String(cand.codeSetId)
+                      ? 'border-primary ring-1 ring-primary/30'
+                      : 'border-slate-200 dark:border-slate-700'
+                  "
+                  @click="applyDiscoveredCodeSet(cand)"
+                >
+                  <div class="flex items-center justify-between gap-8px">
+                    <div class="min-w-0 truncate text-12.5px font-semibold text-slate-800 dark:text-slate-100">
+                      <span class="mr-4px font-mono text-primary">#{{ idx + 1 }}</span>
+                      <span class="font-mono">{{ cand.codeSetCode }}</span>
+                      · {{ cand.codeSetName }}
+                    </div>
+                    <NTag
+                      size="tiny"
+                      :bordered="false"
+                      :type="cand.totalScore >= 75 ? 'success' : cand.totalScore >= 50 ? 'info' : 'warning'"
+                    >
+                      {{ cand.totalScore }} 分
+                    </NTag>
+                  </div>
+                  <div class="text-11px text-slate-500 dark:text-slate-400">
+                    {{ cand.matchReason }}
+                  </div>
+                  <div
+                    v-if="cand.matchedSamples?.length"
+                    class="truncate font-mono text-11px text-emerald-700 dark:text-emerald-400"
+                  >
+                    命中示例：{{ cand.matchedSamples.slice(0, 3).join(' ｜ ') }}
+                  </div>
+                </button>
+              </div>
             </div>
 
             <!-- 行内配置校验错误提示 -->

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useAuth } from '@/hooks/business/auth';
 import DirtyQuarantinePanel from '@/views/governance/standard/modules/dirty-quarantine-panel.vue';
 import MappingTranscodePanel from '@/views/governance/standard/modules/mapping-transcode-panel.vue';
 import { useStandardContext, useStandardDicts } from '../components/use-standard-context';
@@ -11,24 +10,50 @@ defineOptions({ name: 'StandardCompliance' });
 
 useStandardDicts();
 
-type TranscodeTabKey = 'mapping' | 'quarantine';
-const VALID_TABS = new Set<TranscodeTabKey>(['mapping', 'quarantine']);
+type MainTabKey = 'field' | 'source' | 'saved' | 'quarantine';
+const VALID_TABS = new Set<MainTabKey>(['field', 'source', 'saved', 'quarantine']);
 
 const route = useRoute();
 const router = useRouter();
-const { hasAuth } = useAuth();
-const canSniffMapping = computed(() => hasAuth(['governance:standard:sniff', 'governance:standard:mapping']));
 
-const { overviewLoading, openQuarantineCount, refreshStandardContext } = useStandardContext();
+const { overview, overviewLoading, openQuarantineCount, refreshStandardContext } = useStandardContext();
 
-const activeTab = ref<TranscodeTabKey>('mapping');
+const activeTab = ref<MainTabKey>('field');
 const mappingRef = ref<InstanceType<typeof MappingTranscodePanel> | null>(null);
 const quarantineRef = ref<InstanceType<typeof DirtyQuarantinePanel> | null>(null);
 
-const tabs = computed<Array<{ key: TranscodeTabKey; label: string; count?: number }>>(() => [
-  { key: 'mapping', label: '智能落码与转码' },
-  { key: 'quarantine', label: '异常码值隔离与回流', count: openQuarantineCount.value }
+const headerAssetSummary = computed(() => {
+  const ov = overview.value;
+  if (!ov) return '';
+  const parts: string[] = [];
+  if (ov.crosswalkMappingCount !== undefined) parts.push(`已固化映射 ${ov.crosswalkMappingCount} 条`);
+  if (ov.sourceCodeSetCount !== undefined) parts.push(`客户码表 ${ov.sourceCodeSetCount} 套`);
+  return parts.join(' · ');
+});
+
+const tabs = computed<Array<{ key: MainTabKey; label: string; count?: number }>>(() => [
+  { key: 'field', label: '字段查代码集' },
+  { key: 'source', label: '非标码表转标准' },
+  { key: 'saved', label: '已保存映射' },
+  { key: 'quarantine', label: '待处理异常码', count: openQuarantineCount.value }
 ]);
+
+const moreToolOptions = [
+  { label: '生成转码 SQL / 同步对照表', key: 'sql' },
+  { label: '同义词词典管理', key: 'synonym' }
+];
+
+async function handleSelectMoreTool(key: string) {
+  if (activeTab.value === 'quarantine') {
+    activeTab.value = 'field';
+    await nextTick();
+  }
+  if (key === 'sql') {
+    mappingRef.value?.openSqlDrawer();
+  } else if (key === 'synonym') {
+    mappingRef.value?.openSynonymDrawer();
+  }
+}
 
 async function applyRouteQuery() {
   const qTab = typeof route.query.tab === 'string' ? route.query.tab : '';
@@ -44,31 +69,34 @@ async function applyRouteQuery() {
     return;
   }
 
-  if (VALID_TABS.has(qTab as TranscodeTabKey)) {
-    activeTab.value = qTab as TranscodeTabKey;
+  if (qTab === 'mapping' || qTab === 'overview') {
+    activeTab.value = 'field';
+  } else if (VALID_TABS.has(qTab as MainTabKey)) {
+    activeTab.value = qTab as MainTabKey;
   }
 
   const qAction = typeof route.query.action === 'string' ? route.query.action : '';
   if (qAction === 'workbench') {
-    activeTab.value = 'mapping';
-    await nextTick();
-    setTimeout(() => mappingRef.value?.openWorkbench(), 60);
+    activeTab.value = 'field';
     const nextQuery = { ...route.query };
     delete nextQuery.action;
     router.replace({ query: nextQuery });
   }
-}
 
-async function openWorkbench() {
-  activeTab.value = 'mapping';
-  await nextTick();
-  setTimeout(() => mappingRef.value?.openWorkbench(), 40);
+  // 支持从「已发布治理任务翻译率抽屉」深链直达某套非标码表进行转标准
+  const qSourceSetId = typeof route.query.sourceSetId === 'string' ? route.query.sourceSetId.trim() : '';
+  const qCodeSetId = typeof route.query.codeSetId === 'string' ? route.query.codeSetId.trim() : '';
+  if (qSourceSetId) {
+    activeTab.value = 'source';
+    await nextTick();
+    await mappingRef.value?.openSourceSetById(qSourceSetId, qCodeSetId || null);
+  }
 }
 
 function handleRefreshActive() {
   refreshStandardContext(true);
-  if (activeTab.value === 'mapping') mappingRef.value?.reload();
-  else quarantineRef.value?.reload();
+  if (activeTab.value === 'quarantine') quarantineRef.value?.reload();
+  else mappingRef.value?.reload();
 }
 
 function handleChanged() {
@@ -87,13 +115,15 @@ onMounted(() => {
 
 <template>
   <div class="min-h-560px flex-col-stretch gap-12px">
-    <!-- 一体化文档命令头：码值转码治理 + 无缝双页签栏 -->
+    <!-- 聚焦数据标准化的 4 页签工作台顶栏：字段查代码集 → 非标码表转标准 → 已保存映射 → 待处理异常码 -->
     <header class="dict-shell shrink-0 overflow-hidden">
-      <div class="min-h-52px flex flex-wrap items-center justify-between gap-10px px-16px py-10px">
-        <div class="flex flex-wrap items-center gap-8px">
-          <h1 class="m-0 text-16px text-slate-900 font-600 leading-22px dark:text-slate-100">码值转码治理</h1>
-          <span v-if="openQuarantineCount > 0" class="dict-count-pill tabular-nums">
-            待处置异常码值 {{ openQuarantineCount }}
+      <div class="min-h-52px flex flex-wrap items-center justify-between gap-10px px-18px py-11px">
+        <div class="flex flex-wrap items-center gap-10px">
+          <h1 class="m-0 text-16px text-slate-900 font-600 leading-22px tracking-[-0.01em] dark:text-slate-100">
+            码值转码治理
+          </h1>
+          <span v-if="headerAssetSummary" class="dict-count-pill tabular-nums">
+            {{ headerAssetSummary }}
           </span>
         </div>
 
@@ -103,25 +133,27 @@ onMounted(() => {
               <button
                 type="button"
                 class="dict-action-icon dict-focusable"
-                aria-label="刷新当前列表"
+                aria-label="刷新数据"
                 :disabled="overviewLoading"
                 @click="handleRefreshActive"
               >
                 <icon-carbon-renew class="text-14px" :class="{ 'animate-spin': overviewLoading }" />
               </button>
             </template>
-            刷新当前列表
+            刷新当前数据
           </NTooltip>
 
-          <button v-if="canSniffMapping" type="button" class="dict-primary-btn dict-focusable" @click="openWorkbench">
-            <icon-carbon-code class="text-14px" />
-            <span>智能落码工作台</span>
-          </button>
+          <NDropdown trigger="click" placement="bottom-end" :options="moreToolOptions" @select="handleSelectMoreTool">
+            <button type="button" class="dict-action-btn dict-focusable">
+              <icon-carbon-overflow-menu-horizontal class="text-14px" />
+              <span>更多工具</span>
+            </button>
+          </NDropdown>
         </div>
       </div>
 
-      <div class="dict-tabbar px-16px">
-        <div role="tablist" aria-label="码值转码治理分类" class="flex items-center gap-22px overflow-x-auto">
+      <div class="dict-tabbar px-18px">
+        <div role="tablist" aria-label="码值转码功能导航" class="flex items-center gap-24px overflow-x-auto">
           <button
             v-for="tab in tabs"
             :key="tab.key"
@@ -133,7 +165,10 @@ onMounted(() => {
             @click="activeTab = tab.key"
           >
             <span>{{ tab.label }}</span>
-            <span v-if="tab.count !== undefined && tab.count > 0" class="dict-count-pill !px-6px !py-0 tabular-nums">
+            <span
+              v-if="tab.count !== undefined && tab.count > 0"
+              class="rounded-full bg-rose-50 px-6px py-0 text-11.5px font-semibold text-rose-600 tabular-nums dark:bg-rose-950/60 dark:text-rose-300"
+            >
               {{ tab.count }}
             </span>
           </button>
@@ -141,9 +176,15 @@ onMounted(() => {
       </div>
     </header>
 
-    <section class="dict-panel shrink-0 p-16px">
-      <MappingTranscodePanel v-if="activeTab === 'mapping'" ref="mappingRef" @changed="handleChanged" />
-      <DirtyQuarantinePanel v-else ref="quarantineRef" @changed="handleChanged" />
-    </section>
+    <main class="flex flex-col gap-12px">
+      <MappingTranscodePanel
+        v-show="activeTab !== 'quarantine'"
+        ref="mappingRef"
+        :mode="activeTab === 'quarantine' ? 'field' : activeTab"
+        @changed="handleChanged"
+        @switch-mode="m => (activeTab = m)"
+      />
+      <DirtyQuarantinePanel v-if="activeTab === 'quarantine'" ref="quarantineRef" @changed="handleChanged" />
+    </main>
   </div>
 </template>

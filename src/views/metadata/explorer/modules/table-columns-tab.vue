@@ -5,6 +5,7 @@ import { NButton, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns, DropdownOption } from 'naive-ui';
 import {
   fetchConfirmStdColumnMapping,
+  fetchDiscoverCodeSets,
   fetchExemptStdColumnMapping,
   fetchGetTableClassificationResults,
   fetchRecommendTableColumnMappings,
@@ -25,6 +26,7 @@ import {
 import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
 import { COMPLIANCE_STATUS_MAP, MAPPING_SOURCE_LABEL_MAP } from '@/views/governance/standard/components/std-constants';
+import CodeMappingWorkbenchDrawer from '@/views/governance/standard/components/code-mapping-workbench-drawer.vue';
 import { formatColumnType } from '../utils';
 import BusinessMeaningCell from './business-meaning-cell.vue';
 import ColumnCommentImportModal from './column-comment-import-modal.vue';
@@ -134,6 +136,9 @@ const govForm = reactive<{
 const alignModalVisible = ref(false);
 const alignSaving = ref(false);
 const alignUnbinding = ref(false);
+const codeSetDiscovering = ref(false);
+const codeSetDiscoverCandidates = ref<Api.GovernanceStandard.CodeSetDiscoverCandidate[]>([]);
+const codeMapDrawerShow = ref(false);
 const alignForm = reactive<{
   mappingId: CommonType.IdType | null;
   columnId: CommonType.IdType | null;
@@ -307,8 +312,30 @@ async function openAlignModal(col: Api.Metadata.MetaColumn) {
     top1?.deId ?? (comp?.confirmStatus === 'SUGGESTED' ? (comp.deId ?? null) : null);
   alignForm.recommendedScore =
     top1?.confidenceScore ?? (comp?.confirmStatus === 'SUGGESTED' ? (comp.confidenceScore ?? null) : null);
+  codeSetDiscoverCandidates.value = [];
   alignModalVisible.value = true;
   await ensureStdDictsLoaded();
+}
+
+async function handleDiscoverAlignCodeSets() {
+  if (!alignForm.columnId) return;
+  codeSetDiscovering.value = true;
+  try {
+    const { data, error } = await fetchDiscoverCodeSets({
+      columnId: alignForm.columnId,
+      hintName: `${alignForm.columnName} ${alignForm.columnComment || ''}`.trim(),
+      allowLiveSample: true,
+      topK: 3
+    });
+    if (!error && data) {
+      codeSetDiscoverCandidates.value = data.candidates || [];
+      if (!data.candidates?.length) {
+        window.$message?.info('未在全量标准代码集中找到高匹配推荐');
+      }
+    }
+  } finally {
+    codeSetDiscovering.value = false;
+  }
 }
 
 function applyCandidateToForm(cand: Api.GovernanceStandard.StdAlignCandidateItem) {
@@ -1141,13 +1168,40 @@ function handleColumnToolSelect(key: string | number) {
               />
             </NFormItem>
             <NFormItem label="关联代码集（留空自动继承数据元代码集）">
-              <NSelect
-                v-model:value="alignForm.codeSetId"
-                filterable
-                clearable
-                :options="csOptions"
-                placeholder="留空默认继承数据元绑定代码集"
-              />
+              <div class="w-full flex flex-col gap-6px">
+                <div class="w-full flex items-center gap-6px">
+                  <NSelect
+                    v-model:value="alignForm.codeSetId"
+                    filterable
+                    clearable
+                    :options="csOptions"
+                    placeholder="留空默认继承数据元绑定代码集，或点右侧 AI 推荐"
+                    class="min-w-0 flex-1"
+                  />
+                  <NButton
+                    size="small"
+                    type="info"
+                    secondary
+                    :loading="codeSetDiscovering"
+                    @click="handleDiscoverAlignCodeSets"
+                  >
+                    AI 推荐
+                  </NButton>
+                  <NButton size="small" secondary @click="codeMapDrawerShow = true">非标转码</NButton>
+                </div>
+                <div v-if="codeSetDiscoverCandidates.length > 0" class="flex flex-wrap gap-6px">
+                  <NButton
+                    v-for="cand in codeSetDiscoverCandidates"
+                    :key="String(cand.codeSetId)"
+                    size="tiny"
+                    :type="String(alignForm.codeSetId ?? '') === String(cand.codeSetId) ? 'primary' : 'default'"
+                    secondary
+                    @click="alignForm.codeSetId = cand.codeSetId ?? null"
+                  >
+                    {{ cand.codeSetCode }} · {{ cand.codeSetName }} ({{ cand.totalScore }}分)
+                  </NButton>
+                </div>
+              </div>
             </NFormItem>
             <NFormItem label="备注">
               <NInput v-model:value="alignForm.remark" placeholder="可选，说明落标或改标依据" />
@@ -1211,5 +1265,14 @@ function handleColumnToolSelect(key: string | number) {
         </div>
       </template>
     </NModal>
+
+    <CodeMappingWorkbenchDrawer
+      v-model:show="codeMapDrawerShow"
+      :default-code-set-id="alignForm.codeSetId"
+      :default-column-id="alignForm.columnId"
+      :default-column-label="`${tableDetail.tableName}.${alignForm.columnName}`"
+      :auto-sniff="Boolean(alignForm.codeSetId && alignForm.columnId)"
+      @code-set-selected="id => (alignForm.codeSetId = id)"
+    />
   </section>
 </template>

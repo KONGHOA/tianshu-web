@@ -179,6 +179,34 @@ const instanceColumns = computed<DataTableColumns<Api.Processing.ProcTaskInstanc
     )
   },
   {
+    title: '代码翻译率',
+    key: 'codeTranslationRate',
+    width: 118,
+    render: row => {
+      const snap = row.transcodeMetricsJson;
+      if (!snap || !snap.codeColCount) {
+        return <span class="text-xs text-neutral-400">—</span>;
+      }
+      if (snap.overallRate === null || snap.overallRate === undefined) {
+        return <span class="text-xs text-neutral-400">无有效行</span>;
+      }
+      const r = Number(snap.overallRate);
+      const cls = r < 85 ? 'text-rose-600' : r < 98 ? 'text-amber-600' : 'text-emerald-600';
+      return (
+        <button
+          type="button"
+          class="cursor-pointer border-0 bg-transparent p-0 text-left font-mono text-xs tabular-nums hover:underline"
+          onClick={() => openInstanceDetail(row.instanceId)}
+        >
+          <div class={`font-semibold ${cls}`}>{r.toFixed(1)}%</div>
+          <div class="text-[11px] text-neutral-500">
+            {snap.codeColCount}列{snap.untranslatedColCount > 0 ? ` · ${snap.untranslatedColCount}列未满` : ''}
+          </div>
+        </button>
+      );
+    }
+  },
+  {
     title: '耗时 / 开始时间',
     key: 'time',
     width: 175,
@@ -633,6 +661,96 @@ onActivated(() => {
             <NAlert v-if="activeInstance.errorMessage" type="error" title="异常/熔断说明" class="mb-4">
               {{ activeInstance.errorMessage }}
             </NAlert>
+
+            <NCard v-if="activeInstance.transcodeMetricsJson?.columns?.length" size="small" class="mb-4">
+              <template #header>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span>本批次代码字段翻译率快照</span>
+                  <span class="font-mono text-xs tabular-nums">
+                    综合：
+                    <strong
+                      :class="
+                        activeInstance.transcodeMetricsJson.overallRate != null &&
+                        activeInstance.transcodeMetricsJson.overallRate < 85
+                          ? 'text-rose-600'
+                          : activeInstance.transcodeMetricsJson.overallRate != null &&
+                              activeInstance.transcodeMetricsJson.overallRate < 98
+                            ? 'text-amber-600'
+                            : 'text-emerald-600'
+                      "
+                    >
+                      {{
+                        activeInstance.transcodeMetricsJson.overallRate != null
+                          ? `${Number(activeInstance.transcodeMetricsJson.overallRate).toFixed(1)}%`
+                          : '—'
+                      }}
+                    </strong>
+                    （{{ activeInstance.transcodeMetricsJson.codeColCount }} 列）
+                  </span>
+                </div>
+              </template>
+              <NTable size="small" :bordered="false" :single-line="false">
+                <thead>
+                  <tr>
+                    <th>代码字段</th>
+                    <th>标准代码集</th>
+                    <th class="w-110px text-right">已译 / 有效行</th>
+                    <th class="w-86px text-right">翻译率</th>
+                    <th>高频未翻译原值</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="col in activeInstance.transcodeMetricsJson.columns"
+                    :key="`${col.targetColName}-${col.codeSetId}`"
+                  >
+                    <td>
+                      <div class="font-mono text-xs font-semibold">{{ col.targetColName }}</div>
+                      <div v-if="col.targetColComment" class="text-[11px] text-neutral-500">
+                        {{ col.targetColComment }}
+                      </div>
+                    </td>
+                    <td class="text-xs">
+                      <div>{{ col.codeSetName || '—' }}</div>
+                      <div v-if="col.codeSetCode" class="font-mono text-[11px] text-neutral-500">
+                        {{ col.codeSetCode }}
+                      </div>
+                    </td>
+                    <td class="text-right font-mono text-xs tabular-nums">
+                      {{ Number(col.translatedRows || 0).toLocaleString('zh-CN') }} /
+                      {{ Number(col.nonNullRows || 0).toLocaleString('zh-CN') }}
+                    </td>
+                    <td class="text-right font-mono text-xs font-semibold tabular-nums">
+                      <span
+                        :class="
+                          col.translationRate == null
+                            ? 'text-neutral-400'
+                            : col.translationRate < 85
+                              ? 'text-rose-600'
+                              : col.translationRate < 98
+                                ? 'text-amber-600'
+                                : 'text-emerald-600'
+                        "
+                      >
+                        {{ col.translationRate != null ? `${Number(col.translationRate).toFixed(1)}%` : '—' }}
+                      </span>
+                    </td>
+                    <td>
+                      <div v-if="col.topUntranslatedValues?.length" class="flex flex-wrap gap-1">
+                        <span
+                          v-for="(uv, idx) in col.topUntranslatedValues.slice(0, 3)"
+                          :key="`${uv.rawValue}-${idx}`"
+                          class="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[11px] text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                        >
+                          {{ uv.rawValue }} ({{ uv.count }})
+                        </span>
+                      </div>
+                      <span v-else class="text-xs text-emerald-600">全部翻译</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </NTable>
+            </NCard>
 
             <NCard size="small" title="执行日志摘要" class="mb-4">
               <pre

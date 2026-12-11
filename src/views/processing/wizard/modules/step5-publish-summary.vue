@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { fetchPublishProcTask, fetchRunProcTaskNow } from '@/service/api/processing';
+import ProcTaskTranscodeReportDrawer from '../../components/task-transcode-report-drawer.vue';
 
 defineOptions({ name: 'ProcStep5PublishSummary' });
 
@@ -27,6 +28,12 @@ const enableScheduleImmediately = ref(props.task.triggerMode === 'CRON');
 const publishing = ref(false);
 const running = ref(false);
 const publishedVersion = ref<Api.Processing.ProcTaskVersion | null>(null);
+const lastRunInstance = ref<Api.Processing.ProcTaskInstance | null>(null);
+const transcodeReportShow = ref(false);
+
+const codeColCount = computed(
+  () => props.columns.filter(c => c.included !== '0' && c.isPublicCol !== '1' && c.codeSetId != null).length
+);
 
 const checklist = computed(() => {
   const bizCols = props.columns.filter(c => c.included !== '0' && c.isPublicCol !== '1');
@@ -124,6 +131,7 @@ async function handleRunNow() {
   try {
     const res = await fetchRunProcTaskNow(props.task.taskId);
     if (!res.error && res.data) {
+      lastRunInstance.value = res.data;
       window.$message?.success(`手动执行完成（批次 ${res.data.batchNo}），状态：${res.data.status}`);
     }
   } finally {
@@ -253,9 +261,28 @@ async function handleRunNow() {
           </template>
           立即运行一次
         </NButton>
+        <NButton
+          v-if="codeColCount > 0 && task.taskId"
+          size="small"
+          secondary
+          type="primary"
+          @click="transcodeReportShow = true"
+        >
+          查看代码字段翻译率{{
+            lastRunInstance?.transcodeMetricsJson?.overallRate != null
+              ? ` (${Number(lastRunInstance.transcodeMetricsJson.overallRate).toFixed(1)}%)`
+              : ''
+          }}
+        </NButton>
         <NButton size="small" secondary @click="router.push({ name: 'processing_reconcile' })">数据处理对账</NButton>
         <NButton size="small" secondary @click="router.push({ name: 'processing_ops' })">任务运维监控</NButton>
       </div>
     </section>
+
+    <ProcTaskTranscodeReportDrawer
+      v-model:show="transcodeReportShow"
+      :task-id="task.taskId ?? null"
+      :task-name="task.taskName"
+    />
   </div>
 </template>

@@ -152,21 +152,21 @@ onMounted(() => {
             </div>
           </button>
 
-          <!-- 3. 异常码值隔离 -->
+          <!-- 3. 码值映射与异常码处置 -->
           <button
             type="button"
             class="std-kpi-cell std-focusable group"
-            @click="goTo('/standard/compliance', { tab: 'quarantine' })"
+            @click="goTo('/standard/compliance', { tab: openDirtyCount > 0 ? 'quarantine' : 'field' })"
           >
             <div class="w-full flex items-center justify-between gap-6px">
-              <span class="std-muted text-12.5px font-500">异常码值隔离</span>
+              <span class="std-muted text-12.5px font-500">码值映射与异常码</span>
               <span class="flex items-center gap-4px">
                 <span
                   v-if="openDirtyCount > 0"
                   class="inline-flex items-center gap-4px rd-full bg-rose-500/12 px-7px py-1px text-11.5px text-rose-600 font-500 dark:text-rose-400"
                 >
                   <span class="h-5px w-5px rd-full bg-rose-500" />
-                  待处置
+                  待处置 {{ openDirtyCount }}
                 </span>
                 <icon-carbon-arrow-up-right
                   class="std-muted text-14px opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
@@ -174,17 +174,16 @@ onMounted(() => {
               </span>
             </div>
             <div class="mt-6px flex flex-wrap items-baseline gap-6px tabular-nums">
-              <span
-                class="text-24px font-700 leading-tight"
-                :class="openDirtyCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-slate-100'"
-              >
-                {{ openDirtyCount }}
+              <span class="text-24px text-slate-900 font-700 leading-tight dark:text-slate-100">
+                {{ overview?.crosswalkMappingCount ?? 0 }}
               </span>
-              <span class="std-muted text-12px">待处脏码 · 原值暂留 {{ qtnStats?.openRawPendingCount ?? 0 }} 项</span>
+              <span class="std-muted text-12px">
+                条转码规则 · 客户非标码表 {{ overview?.sourceCodeSetCount ?? 0 }} 套
+              </span>
             </div>
             <div class="std-muted mt-6px text-12px tabular-nums">
-              补码回流 {{ qtnStats?.fixedCount ?? 0 }} · 升格收录 {{ qtnStats?.promotedCount ?? 0 }} · 滤除
-              {{ qtnStats?.dismissedCount ?? 0 }}
+              待处异常码 {{ openDirtyCount }} · 原值暂留 {{ qtnStats?.openRawPendingCount ?? 0 }} · 补码回流
+              {{ qtnStats?.fixedCount ?? 0 }}
             </div>
           </button>
 

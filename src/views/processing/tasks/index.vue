@@ -3,6 +3,7 @@ import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { NButton, NDropdown, NSwitch, NTooltip } from 'naive-ui';
 import type { DataTableColumns, DropdownOption } from 'naive-ui';
+import IconCarbonChartBar from '~icons/carbon/chart-bar';
 import IconCarbonFlowData from '~icons/carbon/flow-data';
 import IconCarbonOverflowMenuHorizontal from '~icons/carbon/overflow-menu-horizontal';
 import IconCarbonPlay from '~icons/carbon/play';
@@ -23,6 +24,7 @@ import {
   fetchSyncProcTaskLineage,
   fetchToggleProcSchedule
 } from '@/service/api/processing';
+import ProcTaskTranscodeReportDrawer from '../components/task-transcode-report-drawer.vue';
 
 defineOptions({ name: 'ProcessingTasksPage' });
 
@@ -71,6 +73,23 @@ const versionList = ref<Api.Processing.ProcTaskVersion[]>([]);
 const activeVersionId = ref<CommonType.IdType | null>(null);
 const activeSqlTab = ref<'main' | 'reconcile' | 'quarantine'>('main');
 const copiedSql = ref(false);
+
+// 已发布任务代码字段翻译率抽屉
+const transcodeDrawerShow = ref(false);
+const transcodeTaskId = ref<CommonType.IdType | null>(null);
+const transcodeTaskName = ref('');
+
+function isPublishedTask(row: Api.Processing.ProcTask) {
+  if ((row.currentVersion ?? 0) > 0) return true;
+  return row.status === 'PUBLISHED' || row.status === 'ONLINE' || row.status === 'OFFLINE';
+}
+
+function openTranscodeReport(row: Api.Processing.ProcTask) {
+  if (!row.taskId) return;
+  transcodeTaskId.value = row.taskId;
+  transcodeTaskName.value = row.taskName;
+  transcodeDrawerShow.value = true;
+}
 
 let searchTimer: number | null = null;
 let copyResetTimer: number | null = null;
@@ -188,6 +207,13 @@ function renderReconcileInline(status?: string) {
 
 function getRowOverflowOptions(row: Api.Processing.ProcTask): DropdownOption[] {
   const options: DropdownOption[] = [];
+  if (isPublishedTask(row) && (row.codeColCount ?? 0) > 0) {
+    options.push({
+      label: '查看代码字段翻译率',
+      key: 'transcodeReport',
+      icon: () => <IconCarbonChartBar class="text-14px text-primary" />
+    });
+  }
   if (canOpsControl.value && row.targetTableName) {
     options.push({
       label: syncingLineageTaskId.value === row.taskId ? '正在补报血缘...' : '补报血缘与元数据',
@@ -210,6 +236,10 @@ function getRowOverflowOptions(row: Api.Processing.ProcTask): DropdownOption[] {
 }
 
 function handleOverflowSelect(key: string, row: Api.Processing.ProcTask) {
+  if (key === 'transcodeReport') {
+    openTranscodeReport(row);
+    return;
+  }
   if (key === 'syncLineage') {
     handleSyncLineage(row);
     return;
@@ -398,6 +428,67 @@ const columns = computed<DataTableColumns<Api.Processing.ProcTask>>(() => [
             {row.lastRunTime || '—'}
           </span>
         </div>
+      );
+    }
+  },
+  {
+    title: '代码翻译率',
+    key: 'codeTranslationRate',
+    width: 168,
+    render: row => {
+      if (!isPublishedTask(row)) {
+        return <span class="text-xs text-slate-400 dark:text-neutral-500">未发布</span>;
+      }
+      const codeCols = Number(row.codeColCount ?? 0);
+      if (codeCols <= 0) {
+        return <span class="text-xs text-slate-400 dark:text-neutral-500">无代码列</span>;
+      }
+      const rate = row.codeTranslationRate;
+      const untrCols = Number(row.untranslatedCodeColCount ?? 0);
+      if (rate === null || rate === undefined) {
+        return (
+          <button
+            type="button"
+            class="group flex w-full cursor-pointer flex-col gap-0.5 rounded-md border-0 bg-transparent px-1.5 py-1 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-neutral-800/70"
+            onClick={() => openTranscodeReport(row)}
+          >
+            <span class="text-xs font-medium text-primary group-hover:underline">待运行统计</span>
+            <span class="text-[11px] text-slate-500 tabular-nums dark:text-neutral-400">
+              {codeCols} 个代码列 · 点击查看
+            </span>
+          </button>
+        );
+      }
+      const rateCls =
+        rate < 85
+          ? 'text-rose-600 dark:text-rose-400'
+          : rate < 98
+            ? 'text-amber-600 dark:text-amber-400'
+            : 'text-emerald-600 dark:text-emerald-400';
+      const barCls = rate < 85 ? 'bg-rose-500' : rate < 98 ? 'bg-amber-500' : 'bg-emerald-500';
+      return (
+        <button
+          type="button"
+          title="点击查看本任务各代码字段翻译率与未翻译原值"
+          class="group flex w-full cursor-pointer flex-col gap-1 rounded-md border-0 bg-transparent px-1.5 py-1 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-neutral-800/70"
+          onClick={() => openTranscodeReport(row)}
+        >
+          <div class="flex items-baseline justify-between gap-1.5 tabular-nums">
+            <span class={`font-mono text-13px font-semibold ${rateCls}`}>{Number(rate).toFixed(1)}%</span>
+            <span class="text-[11px] text-slate-500 group-hover:text-primary dark:text-neutral-400">明细 →</span>
+          </div>
+          <div class="h-1 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-neutral-800">
+            <div class={`h-full rounded-full ${barCls}`} style={{ width: `${Math.min(100, Math.max(0, rate))}%` }} />
+          </div>
+          <div class="text-[11px] text-slate-500 tabular-nums dark:text-neutral-400">
+            {codeCols} 列 ·{' '}
+            {untrCols > 0 ? (
+              <span class="font-medium text-rose-600 dark:text-rose-400">{untrCols} 列待补码</span>
+            ) : (
+              <span class="text-emerald-600 dark:text-emerald-400">全部达标</span>
+            )}
+          </div>
+        </button>
       );
     }
   },
@@ -1443,6 +1534,14 @@ onBeforeUnmount(() => {
         </NSpin>
       </NDrawerContent>
     </NDrawer>
+
+    <!-- 已发布任务代码字段翻译率专属抽屉 -->
+    <ProcTaskTranscodeReportDrawer
+      v-model:show="transcodeDrawerShow"
+      :task-id="transcodeTaskId"
+      :task-name="transcodeTaskName"
+      @changed="loadData"
+    />
   </div>
 </template>
 

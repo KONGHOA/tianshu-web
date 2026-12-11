@@ -235,6 +235,7 @@ function handleSelectRow(row: Api.Processing.SelectableSourceTable) {
   task.value.sourceDbName = row.dbName;
   task.value.sourceTableName = row.tableName;
   task.value.sourceIntJobId = row.sourceIntJobId ?? null;
+  task.value.sourceSystemCode = row.sourceSystemCode || `DS_${row.dsId}`;
 
   // 自动继承/回填表级标准属性（用户仍可人工修订）
   if (!task.value.taskName) {
@@ -354,6 +355,12 @@ onMounted(() => {
             >
               {{ selectedTable?.dsName || task.sourceDsName || '数据源' }}
             </span>
+            <span
+              v-if="task.sourceSystemCode"
+              class="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700 font-mono ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
+            >
+              来源系统：{{ task.sourceSystemCode }}
+            </span>
             <template v-if="selectedTable">
               <span>{{ selectedTable.columnCount }} 列</span>
               <span class="text-slate-300 dark:text-neutral-700">·</span>
@@ -393,6 +400,13 @@ onMounted(() => {
           <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
             <NFormItem label="数据处理任务名称" required>
               <NInput v-model:value="task.taskName" placeholder="如：涉案人员信息表标化加工" />
+            </NFormItem>
+            <NFormItem label="源业务系统编码（用于多系统同名不同义码值精准隔离）">
+              <NInput
+                v-model:value="task.sourceSystemCode"
+                placeholder="自动溯源（如 SYS_ZA_LG 或 DS_101），可按需微调"
+                class="font-mono"
+              />
             </NFormItem>
             <NFormItem label="标准表业务中文名" required>
               <NInput v-model:value="task.stdDisplayName" placeholder="如：标准涉案人员基础信息表" />

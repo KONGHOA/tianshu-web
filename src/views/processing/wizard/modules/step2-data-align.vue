@@ -8,7 +8,14 @@ import {
   fetchListApprovedQualifiers,
   fetchRecommendProcAlign
 } from '@/service/api/processing';
-import { fetchStdCodeSets } from '@/service/api/governance';
+import {
+  fetchConfirmSourceDictRel,
+  fetchDiscoverCodeSets,
+  fetchDiscoverSourceDictForTable,
+  fetchListTableSourceDictRels,
+  fetchRejectSourceDictRel,
+  fetchStdCodeSets
+} from '@/service/api/governance';
 import {
   fetchGetProfileExecution,
   fetchGetTableDetail,
@@ -65,9 +72,30 @@ const pendingConflictChosenDe = ref<Api.GovernanceStandard.StdDataElement | null
 const ruleDrawerShow = ref(false);
 const ruleDrawerCol = ref<Api.Processing.ProcTaskColumn | null>(null);
 
-// 码值映射工作台抽屉（复用 Usagi 三桶）
+// 码值映射工作台抽屉（复用 Usagi 三桶 + 全上下文透传）
 const codeMapDrawerShow = ref(false);
 const codeMapDefaultCodeSetId = ref<CommonType.IdType | null>(null);
+const codeMapDefaultColumnId = ref<CommonType.IdType | null>(null);
+const codeMapDefaultColumnLabel = ref('');
+const codeMapDefaultSourceSetId = ref<CommonType.IdType | null>(null);
+const codeMapTargetCol = ref<Api.Processing.ProcTaskColumn | null>(null);
+
+// 客户源字典表自动配对（方向A）与字段级代码集反推
+const dictRelLoading = ref(false);
+const tableSourceDictRels = ref<Api.GovernanceStandard.ColSourceDictRelVo[]>([]);
+const colDiscovering = ref(false);
+const colDiscoverResult = ref<Api.GovernanceStandard.StdCodeSetDiscoverVo | null>(null);
+
+const sourceDictRelByColId = computed(() => {
+  const map: Record<string, Api.GovernanceStandard.ColSourceDictRelVo> = {};
+  for (const r of tableSourceDictRels.value) {
+    const key = String(r.columnId);
+    if (!map[key] || (map[key].confirmStatus !== 'CONFIRMED' && r.confirmStatus === 'CONFIRMED')) {
+      map[key] = r;
+    }
+  }
+  return map;
+});
 
 // 申请新建数据元 / 限定词抽屉（严格走审批流程）
 const newDeDrawerShow = ref(false);
@@ -178,6 +206,11 @@ const selectedColumn = computed(
   () => businessCols.value.find(c => c.sourceColName === activeColKey.value) || businessCols.value[0] || null
 );
 
+const selectedColDictRel = computed(() => {
+  if (!selectedColumn.value?.sourceColumnId) return null;
+  return sourceDictRelByColId.value[String(selectedColumn.value.sourceColumnId)] || null;
+});
+
 const selectedColIndex = computed(() => {
   if (!selectedColumn.value) return -1;
   return filteredBusinessCols.value.findIndex(c => c.sourceColName === selectedColumn.value?.sourceColName);
@@ -196,6 +229,7 @@ const selectedDeMaxLen = computed<number | null>(() => getDeMaxLen(selectedColum
 
 function openColumnDrawer(col: Api.Processing.ProcTaskColumn) {
   activeColKey.value = col.sourceColName;
+  colDiscoverResult.value = null;
   configDrawerShow.value = true;
 }
 
@@ -205,6 +239,7 @@ function stepColumn(delta: number) {
   const cur = selectedColIndex.value;
   const next = cur < 0 ? 0 : Math.min(list.length - 1, Math.max(0, cur + delta));
   activeColKey.value = list[next].sourceColName;
+  colDiscoverResult.value = null;
 }
 
 function buildCurrentFingerprint(col: Api.Processing.ProcTaskColumn) {
@@ -538,8 +573,89 @@ function handleSaveRuleChain(rules: Api.Processing.CleanRuleStep[]) {
 }
 
 function openCodeMapWorkbench(col: Api.Processing.ProcTaskColumn) {
-  codeMapDefaultCodeSetId.value = col.codeSetId ?? null;
+  const rel = col.sourceColumnId ? sourceDictRelByColId.value[String(col.sourceColumnId)] : null;
+  codeMapTargetCol.value = col;
+  codeMapDefaultCodeSetId.value = col.codeSetId ?? rel?.suggestedCodeSetId ?? null;
+  codeMapDefaultColumnId.value = col.sourceColumnId ?? null;
+  codeMapDefaultColumnLabel.value = `${props.task.sourceTableName || ''}.${col.sourceColName}`;
+  codeMapDefaultSourceSetId.value = null;
   codeMapDrawerShow.value = true;
+}
+
+function handleWorkbenchCodeSetSelected(csId: CommonType.IdType) {
+  if (codeMapTargetCol.value && csId) {
+    handleSelectCodeSet(codeMapTargetCol.value, csId);
+  }
+}
+
+async function loadTableSourceDictRels() {
+  if (!props.task.sourceTableId) {
+    tableSourceDictRels.value = [];
+    return;
+  }
+  const { data, error } = await fetchListTableSourceDictRels(props.task.sourceTableId);
+  if (!error && data) {
+    tableSourceDictRels.value = data;
+  }
+}
+
+async function handleDiscoverTableSourceDicts() {
+  if (!props.task.sourceTableId) {
+    window.$message?.warning('请先在第 1 步选择源表');
+    return;
+  }
+  dictRelLoading.value = true;
+  try {
+    const { data, error } = await fetchDiscoverSourceDictForTable(props.task.sourceTableId, true);
+    if (!error && data) {
+      tableSourceDictRels.value = data;
+      window.$message?.success(
+        data.length > 0
+          ? `客户源字典配对完成，共为 ${data.length} 个字段找到关联源字典表`
+          : '未在客户非标码表池中发现与当前表值域匹配的源字典，可先去码值转码治理批量扫描客户字典表'
+      );
+    }
+  } finally {
+    dictRelLoading.value = false;
+  }
+}
+
+async function handleConfirmColDictRel(rel: Api.GovernanceStandard.ColSourceDictRelVo) {
+  const { error } = await fetchConfirmSourceDictRel(rel.relId);
+  if (!error) {
+    rel.confirmStatus = 'CONFIRMED';
+    window.$message?.success(`已确认关联源字典「${rel.sourceSetName}」，后续反推与落码将自动融合其中文含义`);
+  }
+}
+
+async function handleRejectColDictRel(rel: Api.GovernanceStandard.ColSourceDictRelVo) {
+  const { error } = await fetchRejectSourceDictRel(rel.relId);
+  if (!error) {
+    tableSourceDictRels.value = tableSourceDictRels.value.filter(r => String(r.relId) !== String(rel.relId));
+    window.$message?.info('已驳回该源字典配对建议');
+  }
+}
+
+async function handleDiscoverSelectedColCodeSets() {
+  const col = selectedColumn.value;
+  if (!col) return;
+  colDiscovering.value = true;
+  try {
+    const { data, error } = await fetchDiscoverCodeSets({
+      columnId: col.sourceColumnId ?? null,
+      hintName: `${col.sourceColName} ${col.sourceColComment || ''}`.trim(),
+      allowLiveSample: true,
+      topK: 5
+    });
+    if (!error && data) {
+      colDiscoverResult.value = data;
+      if (!data.candidates?.length) {
+        window.$message?.info('未在全量标准代码集中找到高匹配推荐，可打开非标转码工作台手工选定或升格扩展代码集');
+      }
+    }
+  } finally {
+    colDiscovering.value = false;
+  }
 }
 
 async function loadApprovedStandards() {
@@ -823,11 +939,24 @@ const overviewColumns = computed<DataTableColumns<Api.Processing.ProcTaskColumn>
       const ruleCnt = (row.cleanRulesJson || []).length;
       const suggestCnt = recommendMap.value[row.sourceColName.toLowerCase()]?.cleaningSuggestions?.length || 0;
       const csLabel = row.codeSetId ? resolveCodeSetDisplay(row) : '';
+      const dictRel = row.sourceColumnId ? sourceDictRelByColId.value[String(row.sourceColumnId)] : null;
       return (
         <div class="min-w-0 flex flex-col gap-1 overflow-hidden py-0.5">
           {row.codeSetId && (
             <span class="truncate text-xs text-slate-700 font-medium dark:text-neutral-200" title={csLabel}>
               {csLabel}
+            </span>
+          )}
+          {dictRel && (
+            <span
+              class={`inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
+                dictRel.confirmStatus === 'CONFIRMED'
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+              }`}
+              title={dictRel.matchReason}
+            >
+              源字典：{dictRel.sourceSetName}
             </span>
           )}
           <div class="flex flex-wrap items-center gap-2 text-[11px]">
@@ -901,6 +1030,7 @@ watch(
   newId => {
     if (newId) {
       loadTableProfileAndDetail();
+      loadTableSourceDictRels();
     }
   },
   { immediate: true }
@@ -979,6 +1109,9 @@ onMounted(() => {
               <icon-carbon-list />
             </template>
             脱敏样例
+          </NButton>
+          <NButton size="small" quaternary :loading="dictRelLoading" @click="handleDiscoverTableSourceDicts">
+            匹配客户源字典
           </NButton>
           <div class="mx-0.5 h-4 w-px bg-slate-200 dark:bg-neutral-700" />
           <NButton size="small" secondary @click="batchAdoptHighConfidence">
@@ -1207,25 +1340,123 @@ onMounted(() => {
                 />
               </NFormItem>
 
-              <NFormItem label="标准代码集与码值映射">
-                <div class="w-full flex items-center gap-2">
-                  <NSelect
-                    filterable
-                    clearable
-                    :value="selectedColumn.codeSetId ?? null"
-                    :options="codeSetOptions"
-                    placeholder="可选，绑定后自动生成转码校验逻辑"
-                    class="flex-1"
-                    @update:value="val => handleSelectCodeSet(selectedColumn!, val)"
-                  />
+              <div
+                v-if="selectedColDictRel"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200/80 bg-sky-50/55 px-3 py-2 text-xs dark:border-sky-800/70 dark:bg-sky-950/25"
+              >
+                <div class="min-w-0 flex flex-col gap-0.5">
+                  <div class="flex items-center gap-1.5 font-medium text-sky-900 dark:text-sky-200">
+                    <span>客户源字典：{{ selectedColDictRel.sourceSetName }}</span>
+                    <NTag
+                      size="tiny"
+                      :bordered="false"
+                      :type="selectedColDictRel.confirmStatus === 'CONFIRMED' ? 'success' : 'warning'"
+                    >
+                      {{ selectedColDictRel.confirmStatus === 'CONFIRMED' ? '已确认配对' : '待确认' }}
+                    </NTag>
+                  </div>
+                  <span class="text-[11px] text-slate-500 dark:text-neutral-400">
+                    {{ selectedColDictRel.matchReason }}
+                  </span>
+                </div>
+                <NSpace size="small">
                   <NButton
-                    v-if="selectedColumn.codeSetId"
-                    size="small"
+                    v-if="selectedColDictRel.confirmStatus !== 'CONFIRMED'"
+                    size="tiny"
+                    type="primary"
                     secondary
-                    @click="openCodeMapWorkbench(selectedColumn)"
+                    @click="handleConfirmColDictRel(selectedColDictRel)"
                   >
-                    码值映射
+                    确认配对
                   </NButton>
+                  <NButton size="tiny" quaternary type="error" @click="handleRejectColDictRel(selectedColDictRel)">
+                    驳回
+                  </NButton>
+                </NSpace>
+              </div>
+
+              <NFormItem label="标准代码集与非标转码">
+                <div class="w-full flex flex-col gap-2">
+                  <div class="w-full flex items-center gap-2">
+                    <NSelect
+                      filterable
+                      clearable
+                      :value="selectedColumn.codeSetId ?? null"
+                      :options="codeSetOptions"
+                      placeholder="不知道选哪个？点右侧「智能推荐」反推全量代码集"
+                      class="min-w-0 flex-1"
+                      @update:value="val => handleSelectCodeSet(selectedColumn!, val)"
+                    />
+                    <NButton
+                      size="small"
+                      type="info"
+                      secondary
+                      :loading="colDiscovering"
+                      @click="handleDiscoverSelectedColCodeSets"
+                    >
+                      智能推荐
+                    </NButton>
+                    <NButton size="small" secondary @click="openCodeMapWorkbench(selectedColumn)">非标转码</NButton>
+                  </div>
+
+                  <!-- 字段级全量标准代码集 Top-5 推荐卡片 -->
+                  <div
+                    v-if="colDiscoverResult?.candidates?.length"
+                    class="rounded-lg border border-sky-200/80 bg-sky-50/45 p-2.5 dark:border-sky-800/60 dark:bg-sky-950/20"
+                  >
+                    <div class="mb-1.5 flex items-center justify-between text-[11px] text-sky-900 dark:text-sky-200">
+                      <span class="font-semibold">
+                        全量代码集反推 Top-{{ colDiscoverResult.candidates.length }}（点选即绑定）
+                      </span>
+                      <NButton text size="tiny" @click="colDiscoverResult = null">收起</NButton>
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                      <button
+                        v-for="(cand, idx) in colDiscoverResult.candidates"
+                        :key="String(cand.codeSetId)"
+                        type="button"
+                        class="flex cursor-pointer flex-col gap-0.5 rounded-md border bg-white px-2.5 py-1.5 text-left transition-colors hover:border-primary dark:bg-neutral-950"
+                        :class="
+                          String(selectedColumn.codeSetId ?? '') === String(cand.codeSetId)
+                            ? 'border-primary'
+                            : 'border-slate-200 dark:border-neutral-800'
+                        "
+                        @click="cand.codeSetId && handleSelectCodeSet(selectedColumn!, cand.codeSetId)"
+                      >
+                        <div class="flex items-center justify-between gap-2 text-xs font-medium">
+                          <span class="truncate">
+                            #{{ idx + 1 }}
+                            <span class="font-mono">{{ cand.codeSetCode }}</span>
+                            · {{ cand.codeSetName }}
+                          </span>
+                          <span class="shrink-0 font-mono text-primary">{{ cand.totalScore }}分</span>
+                        </div>
+                        <span class="truncate text-[11px] text-slate-500">{{ cand.matchReason }}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- 未命中码值处置策略与兜底码 -->
+                  <div v-if="selectedColumn.codeSetId" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <NSelect
+                      v-model:value="selectedColumn.unmatchedCodePolicy"
+                      size="small"
+                      clearable
+                      placeholder="未命中策略（默认继承代码集）"
+                      :options="[
+                        { label: '异常隔离并自动回流台账', value: 'DIRTY_ISOLATE' },
+                        { label: '原值暂留继续观察', value: 'KEEP_RAW' },
+                        { label: '回落指定兜底标准码', value: 'FALLBACK_CODE' }
+                      ]"
+                    />
+                    <NInput
+                      v-if="selectedColumn.unmatchedCodePolicy === 'FALLBACK_CODE'"
+                      v-model:value="selectedColumn.fallbackCodeValue"
+                      size="small"
+                      placeholder="填写兜底标准码值（如 9 或 99）"
+                      class="font-mono"
+                    />
+                  </div>
                 </div>
               </NFormItem>
 
@@ -1334,8 +1565,17 @@ onMounted(() => {
     <!-- 字段清洗规则链抽屉 -->
     <ProcCleanRuleChainDrawer v-model:show="ruleDrawerShow" :column="ruleDrawerCol" @save="handleSaveRuleChain" />
 
-    <!-- 复用码值映射工作台抽屉 -->
-    <CodeMappingWorkbenchDrawer v-model:show="codeMapDrawerShow" :default-code-set-id="codeMapDefaultCodeSetId" />
+    <!-- 复用码值映射工作台抽屉（透传物理列与源业务系统上下文） -->
+    <CodeMappingWorkbenchDrawer
+      v-model:show="codeMapDrawerShow"
+      :default-code-set-id="codeMapDefaultCodeSetId"
+      :default-column-id="codeMapDefaultColumnId"
+      :default-column-label="codeMapDefaultColumnLabel"
+      :default-source-system-code="task.sourceSystemCode || ''"
+      :default-source-set-id="codeMapDefaultSourceSetId"
+      :auto-sniff="Boolean(codeMapDefaultCodeSetId && codeMapDefaultColumnId)"
+      @code-set-selected="handleWorkbenchCodeSetSelected"
+    />
 
     <!-- 复用标准数据元 / 限定词新建申请抽屉 -->
     <StdDeFormDrawer

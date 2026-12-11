@@ -461,6 +461,25 @@ export function fetchStdSourceCodeSets(params?: { sourceSystemCode?: string; sta
   });
 }
 
+export function fetchStdSourceCodeSetDetail(sourceSetId: CommonType.IdType) {
+  return request<Api.GovernanceStandard.StdSourceCodeSet>({
+    url: `/governance/standard/mapping/source-code-set/${sourceSetId}`,
+    method: 'get'
+  });
+}
+
+export function fetchExtractColumnToSourceCodeSet(params: {
+  columnId: CommonType.IdType;
+  suggestedCodeSetId?: CommonType.IdType | null;
+  forceLiveSample?: boolean;
+}) {
+  return request<Api.GovernanceStandard.StdSourceCodeSet>({
+    url: '/governance/standard/mapping/source-code-set/extract-from-column',
+    method: 'post',
+    params
+  });
+}
+
 export function fetchSaveStdSourceCodeSet(data: Record<string, any>) {
   return request<Api.GovernanceStandard.StdSourceCodeSet>({
     url: '/governance/standard/mapping/source-code-set',
@@ -512,6 +531,152 @@ export function fetchPreviewMaskedSamples(data: {
     url: '/governance/standard/mapping/sample-rows',
     method: 'post',
     data
+  });
+}
+
+export function fetchDiscoverCodeSets(data: {
+  columnId?: CommonType.IdType | null;
+  sourceSetId?: CommonType.IdType | null;
+  hintName?: string;
+  manualValues?: Array<{ sourceCode: string; sourceName?: string; sampleCount?: number }>;
+  allowLiveSample?: boolean;
+  forceLiveSample?: boolean;
+  scope?: 'STANDARD' | 'SOURCE' | 'ALL';
+  nameFilter?: string;
+  topK?: number;
+}) {
+  return request<Api.GovernanceStandard.StdCodeSetDiscoverVo>({
+    url: '/governance/standard/mapping/discover-code-sets',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchDiagnoseFieldTranslation(data: {
+  codeSetId: CommonType.IdType;
+  columnId?: CommonType.IdType | null;
+  sourceSystemCode?: string;
+  forceLiveSample?: boolean;
+  distinctLimit?: number;
+  manualValues?: Array<{ sourceCode: string; sourceName?: string; sampleCount?: number }>;
+}) {
+  return request<Api.GovernanceStandard.StdFieldDiagnosisVo>({
+    url: '/governance/standard/mapping/diagnose-field',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchResolveSourceSystem(params: {
+  tableId?: CommonType.IdType | null;
+  dsId?: CommonType.IdType | null;
+  hintIntJobId?: CommonType.IdType | null;
+}) {
+  return request<Api.GovernanceStandard.ResolvedSourceSystem>({
+    url: '/governance/standard/mapping/resolve-source-system',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchScanSourceDictCandidates(params: { dsId: CommonType.IdType; keyword?: string }) {
+  return request<Api.GovernanceStandard.DictTableCandidate[]>({
+    url: '/governance/standard/mapping/source-code-set/scan-candidates',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchPreviewGroupedDict(data: {
+  tableId: CommonType.IdType;
+  typeColName: string;
+  codeColName: string;
+  nameColName: string;
+  typeLabelColName?: string;
+  masterTypeTableId?: CommonType.IdType | null;
+  keyword?: string;
+}) {
+  return request<Api.GovernanceStandard.GroupedDictPreview>({
+    url: '/governance/standard/mapping/source-code-set/preview-groups',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchBatchExtractSourceDicts(data: {
+  dsId: CommonType.IdType;
+  sourceSystemCode?: string;
+  sourceSystemName?: string;
+  items: Array<{
+    tableId: CommonType.IdType;
+    extractMode: 'SINGLE_TABLE' | 'GROUPED_DICT' | string;
+    codeColName: string;
+    nameColName: string;
+    parentColName?: string;
+    typeColName?: string;
+    groups?: Array<{ typeValue: string; displayName: string }>;
+    setName?: string;
+  }>;
+}) {
+  return request<Api.GovernanceStandard.BatchExtractResult>({
+    url: '/governance/standard/mapping/source-code-set/batch-extract',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchDiscoverSourceDictForTable(tableId: CommonType.IdType, allowLiveSample = true) {
+  return request<Api.GovernanceStandard.ColSourceDictRelVo[]>({
+    url: `/governance/standard/mapping/source-dict-rel/discover-for-table/${tableId}`,
+    method: 'post',
+    params: { allowLiveSample }
+  });
+}
+
+export function fetchDiscoverSourceDictForDict(
+  sourceSetId: CommonType.IdType,
+  params?: { targetDsId?: CommonType.IdType | null; allowLiveSample?: boolean }
+) {
+  return request<Api.GovernanceStandard.ColSourceDictRelVo[]>({
+    url: `/governance/standard/mapping/source-dict-rel/discover-for-dict/${sourceSetId}`,
+    method: 'post',
+    params
+  });
+}
+
+export function fetchListTableSourceDictRels(tableId: CommonType.IdType) {
+  return request<Api.GovernanceStandard.ColSourceDictRelVo[]>({
+    url: `/governance/standard/mapping/source-dict-rel/table/${tableId}`,
+    method: 'get'
+  });
+}
+
+export function fetchListDictSourceDictRels(sourceSetId: CommonType.IdType) {
+  return request<Api.GovernanceStandard.ColSourceDictRelVo[]>({
+    url: `/governance/standard/mapping/source-dict-rel/dict/${sourceSetId}`,
+    method: 'get'
+  });
+}
+
+export function fetchConfirmSourceDictRel(relId: CommonType.IdType) {
+  return request<void>({
+    url: `/governance/standard/mapping/source-dict-rel/${relId}/confirm`,
+    method: 'post'
+  });
+}
+
+export function fetchRejectSourceDictRel(relId: CommonType.IdType) {
+  return request<void>({
+    url: `/governance/standard/mapping/source-dict-rel/${relId}/reject`,
+    method: 'post'
+  });
+}
+
+export function fetchBindColumnToSourceDict(columnId: CommonType.IdType, sourceSetId: CommonType.IdType) {
+  return request<Record<string, any>>({
+    url: '/governance/standard/mapping/source-dict-rel/bind',
+    method: 'post',
+    params: { columnId, sourceSetId }
   });
 }
 

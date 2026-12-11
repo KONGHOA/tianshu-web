@@ -46,6 +46,8 @@ declare namespace Api {
       businessMeaning?: string;
       sourceIntJobId?: CommonType.IdType | null;
       sourceIntJobName?: string;
+      sourceSystemCode?: string;
+      sourceSystemName?: string;
       lastProfileDate?: string;
       lastSyncTime?: string;
     }
@@ -64,6 +66,7 @@ declare namespace Api {
       sourceSchemaName?: string;
       sourceTableId: CommonType.IdType | null;
       sourceTableName?: string;
+      sourceSystemCode?: string;
       sourceIntJobId?: CommonType.IdType | null;
       targetDsId?: CommonType.IdType | null;
       targetDsName?: string;
@@ -118,6 +121,11 @@ declare namespace Api {
       remark?: string;
       sourceDsDeleted?: boolean;
       targetDsDeleted?: boolean;
+      codeColCount?: number;
+      measuredCodeColCount?: number;
+      untranslatedCodeColCount?: number;
+      codeTranslationRate?: number | null;
+      totalCodeUntranslatedRows?: number;
       createTime?: string;
       updateTime?: string;
     }
@@ -360,6 +368,73 @@ declare namespace Api {
       }>;
     }
 
+    interface TaskUntranslatedValueItem {
+      rawValue: string;
+      count: number;
+      ratio: number;
+    }
+
+    interface TaskCodeColumnMetric {
+      taskColId?: CommonType.IdType | null;
+      sourceColumnId?: CommonType.IdType | null;
+      sourceColName?: string;
+      targetColName: string;
+      targetColComment?: string;
+      codeSetId: CommonType.IdType;
+      codeSetCode?: string;
+      codeSetName?: string;
+      metricSource: 'ELT_RUNTIME' | 'LIVE_CHECK' | 'PROFILE_ESTIMATE' | 'UNMEASURED' | string;
+      nonNullRows: number;
+      translatedRows: number;
+      untranslatedRows: number;
+      translationRate?: number | null;
+      untranslatedDistinctCnt: number;
+      measuredTime?: string | null;
+      topUntranslatedValues: TaskUntranslatedValueItem[];
+    }
+
+    interface InstanceTranscodeMetricsSnapshot {
+      sourceSystemCode?: string;
+      codeColCount: number;
+      measuredColCount: number;
+      untranslatedColCount: number;
+      totalNonNullRows: number;
+      totalTranslatedRows: number;
+      totalUntranslatedRows: number;
+      overallRate?: number | null;
+      columns: TaskCodeColumnMetric[];
+    }
+
+    interface ProcTaskTranscodeReport {
+      taskId: CommonType.IdType;
+      taskCode?: string;
+      taskName: string;
+      taskMode?: string;
+      status?: string;
+      currentVersion?: number;
+      sourceDsId?: CommonType.IdType | null;
+      sourceTableId?: CommonType.IdType | null;
+      sourceTableName?: string;
+      targetDbName?: string;
+      targetTableName?: string;
+      sourceSystemCode?: string;
+      latestInstanceId?: CommonType.IdType | null;
+      latestBatchNo?: string | null;
+      latestMeasuredTime?: string | null;
+      metricSource: 'ELT_RUNTIME' | 'LIVE_CHECK' | 'PROFILE_ESTIMATE' | 'UNMEASURED' | string;
+      targetRate: number;
+      overallTranslationRate?: number | null;
+      codeColCount: number;
+      measuredColCount: number;
+      compliantColCount: number;
+      untranslatedColCount: number;
+      totalNonNullRows: number;
+      totalTranslatedRows: number;
+      totalUntranslatedRows: number;
+      totalUntranslatedDistinctCnt: number;
+      columns: TaskCodeColumnMetric[];
+    }
+
     interface ProcTaskInstance {
       instanceId: CommonType.IdType;
       taskId: CommonType.IdType;
@@ -387,6 +462,7 @@ declare namespace Api {
       lineageMessage?: string;
       errorMessage?: string;
       logSummary?: string;
+      transcodeMetricsJson?: InstanceTranscodeMetricsSnapshot | null;
       startTime?: string;
       endTime?: string;
       durationMs: number;

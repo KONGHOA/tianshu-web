@@ -101,6 +101,8 @@ declare namespace Api {
       deWithCodeSetCount: number;
       deWithRuleChainCount: number;
       deWithSecurityRuleCount: number;
+      crosswalkMappingCount?: number;
+      sourceCodeSetCount?: number;
       approvalMode: string;
     }
 
@@ -534,12 +536,30 @@ declare namespace Api {
       sourceSystemCode: string;
       sourceSystemName?: string;
       dsId?: CommonType.IdType | null;
+      sourceTableId?: CommonType.IdType | null;
+      extractMode?: 'MANUAL' | 'SINGLE_TABLE' | 'GROUPED_DICT' | 'EXCEL' | string;
+      typeColName?: string;
+      typeColValue?: string;
+      codeColName?: string;
+      nameColName?: string;
+      parentColName?: string;
       setName: string;
       rawTableName?: string;
       suggestedCodeSetId?: CommonType.IdType | null;
       promotedCodeSetId?: CommonType.IdType | null;
       itemsJson?: SourceCodeItemEntry[];
+      suggestedCandidatesJson?: Array<{
+        codeSetId: CommonType.IdType;
+        codeSetCode: string;
+        codeSetName: string;
+        totalScore: number;
+        valueHitRatio?: number;
+        nameHitRatio?: number;
+        matchReason?: string;
+        matchedSamples?: string[];
+      }>;
       itemCount: number;
+      truncated?: '0' | '1' | string;
       status: 'PENDING' | 'MAPPED' | 'PROMOTED' | string;
       remark?: string;
       updateTime?: string;
@@ -625,8 +645,156 @@ declare namespace Api {
       tableName?: string;
       columnName?: string;
       fallbackCodeValue?: string;
+      matchedSourceSetId?: CommonType.IdType | null;
+      matchedSourceSetName?: string;
       summary: MatchBatchSummary;
       stdItems: StdCodeItem[];
+    }
+
+    interface CodeSetDiscoverCandidate {
+      candidateKind?: 'STANDARD' | 'SOURCE' | string;
+      sourceSetId?: CommonType.IdType | null;
+      sourceSystemCode?: string;
+      rawTableName?: string;
+      codeSetId?: CommonType.IdType | null;
+      codeSetCode: string;
+      codeSetName: string;
+      stdLevel?: string;
+      structureType?: string;
+      itemCount: number;
+      totalScore: number;
+      valueHitRatio: number;
+      nameHitRatio: number;
+      semanticScore: number;
+      matchedSamples?: string[];
+      matchReason: string;
+    }
+
+    interface StdCodeSetDiscoverVo {
+      sampleSource: 'PROFILE_TOP_N' | 'LIVE_SAMPLE' | 'SOURCE_CODE_SET' | 'MANUAL_PASTE' | 'NAME_ONLY' | string;
+      distinctValueCount: number;
+      matchedSourceSetId?: CommonType.IdType | null;
+      matchedSourceSetName?: string;
+      candidates: CodeSetDiscoverCandidate[];
+    }
+
+    interface DiagnosedValueRow {
+      rawValue: string;
+      sourceName?: string;
+      count: number;
+      ratio: number;
+      hitType: 'STD_DIRECT' | 'CROSSWALK_MAP' | 'UNTRANSLATED' | string;
+      targetCode?: string;
+      targetName?: string;
+      suggestedTargetCode?: string;
+      suggestedTargetName?: string;
+      reason: string;
+    }
+
+    interface StdFieldDiagnosisVo {
+      sampleSource: 'PROFILE_TOP_N' | 'LIVE_SAMPLE' | 'MANUAL_PASTE' | string;
+      sampled: boolean;
+      samplingNote?: string;
+      dsId?: CommonType.IdType | null;
+      tableId?: CommonType.IdType | null;
+      columnId?: CommonType.IdType | null;
+      tableName?: string;
+      columnName?: string;
+      sourceSystemCode: string;
+      codeSetId: CommonType.IdType;
+      codeSetCode: string;
+      codeSetName: string;
+      matchedSourceSetId?: CommonType.IdType | null;
+      matchedSourceSetName?: string;
+      nonNullRows: number;
+      stdDirectRows: number;
+      crosswalkMappedRows: number;
+      untranslatedRows: number;
+      translationRate?: number | null;
+      stdDirectRate: number;
+      crosswalkMappedRate: number;
+      untranslatedRate: number;
+      totalDistinctCount: number;
+      stdDirectDistinctCount: number;
+      crosswalkMappedDistinctCount: number;
+      untranslatedDistinctCount: number;
+      observedCoverageRatio: number;
+      untranslatedValues: DiagnosedValueRow[];
+      matchedValues: DiagnosedValueRow[];
+    }
+
+    interface ResolvedSourceSystem {
+      sourceSystemCode: string;
+      sourceSystemName: string;
+      effectiveDsId?: CommonType.IdType | null;
+      twoHopResolved: boolean;
+    }
+
+    interface DictTableCandidate {
+      tableId: CommonType.IdType;
+      dsId: CommonType.IdType;
+      tableName: string;
+      tableComment?: string;
+      rowCount: number;
+      columnCount: number;
+      suggestedMode: 'SINGLE_TABLE' | 'GROUPED_DICT' | string;
+      dictConfidence: number;
+      reason: string;
+      suggestedTypeCol?: string;
+      suggestedCodeCol?: string;
+      suggestedNameCol?: string;
+      suggestedParentCol?: string;
+      allColumns: string[];
+      alreadyImported: boolean;
+    }
+
+    interface DictGroupItem {
+      typeValue: string;
+      displayName: string;
+      itemCount: number;
+      samplePairs: string[];
+      alreadyImported: boolean;
+    }
+
+    interface GroupedDictPreview {
+      tableId: CommonType.IdType;
+      tableName: string;
+      totalGroupCount: number;
+      overGroupLimit: boolean;
+      warningMessage?: string;
+      groups: DictGroupItem[];
+    }
+
+    interface BatchExtractResult {
+      createdCount: number;
+      updatedCount: number;
+      truncatedCount: number;
+      failedCount: number;
+      warnings: string[];
+      sourceSetIds: CommonType.IdType[];
+    }
+
+    interface ColSourceDictRelVo {
+      relId: CommonType.IdType;
+      dsId?: CommonType.IdType | null;
+      tableId: CommonType.IdType;
+      tableName: string;
+      tableComment?: string;
+      columnId: CommonType.IdType;
+      columnName: string;
+      columnComment?: string;
+      sourceSetId: CommonType.IdType;
+      sourceSystemCode: string;
+      sourceSetName: string;
+      rawTableName?: string;
+      typeColValue?: string;
+      dictItemCount: number;
+      suggestedCodeSetId?: CommonType.IdType | null;
+      inclusionRatio: number;
+      reverseCoverage: number;
+      confidenceScore: number;
+      matchReason: string;
+      confirmStatus: 'SUGGESTED' | 'CONFIRMED' | 'REJECTED' | string;
     }
 
     interface TranscodeCompileResult {
