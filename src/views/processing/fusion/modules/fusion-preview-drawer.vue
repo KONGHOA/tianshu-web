@@ -152,7 +152,7 @@ watch(
           </div>
 
           <NCollapse v-if="compiledSql?.reconcileSql" class="mt-3">
-            <NCollapseItem title="守恒对账统计 SQL（GA/DSJ 213 联动）" name="reconcile-sql">
+            <NCollapseItem title="守恒对账统计 SQL" name="reconcile-sql">
               <pre class="max-h-48 overflow-auto rounded bg-slate-900 p-3 font-mono text-xs text-sky-300">{{
                 compiledSql.reconcileSql
               }}</pre>

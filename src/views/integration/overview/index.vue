@@ -293,7 +293,7 @@ async function handleAttentionAction(item: Api.Integration.OverviewAttentionItem
 
 function handleAttentionSecondary(item: Api.Integration.OverviewAttentionItem) {
   if (item.category === 'RECONCILE_FAILED') {
-    router.push('/integration/reconcile');
+    router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } });
   } else if (item.jobId) {
     router.push({ path: '/integration/canvas', query: { jobId: String(item.jobId) } });
   } else {
@@ -303,7 +303,7 @@ function handleAttentionSecondary(item: Api.Integration.OverviewAttentionItem) {
 
 function handlePipelineClick(node: Api.Integration.OverviewPipelineNode) {
   if (node.seq === 2) router.push({ path: '/integration/ops', query: { tab: 'gates' } });
-  else if (node.seq === 8) router.push('/integration/reconcile');
+  else if (node.seq === 8) router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } });
   else if (node.seq === 1) router.push('/metadata/datasource');
   else router.push('/integration/jobs');
 }
@@ -608,7 +608,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="cursor-pointer border-0 bg-transparent px-16px py-14px text-left transition-colors hover:bg-slate-900/[0.025] focus-visible:outline-2 focus-visible:outline-[#0E42D2] focus-visible:-outline-offset-2 dark:hover:bg-white/[0.03]"
-                @click="router.push('/integration/reconcile')"
+                @click="router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } })"
               >
                 <div class="flex items-center justify-between gap-6px text-12.5px text-slate-500 dark:text-slate-400">
                   <IntTermHelp term="reconcile_213" label="数据对账一致率" />
@@ -824,7 +824,13 @@ onBeforeUnmount(() => {
               <span class="text-14px text-[#009A29] font-600 dark:text-emerald-400">✓ 当前无待处置异常</span>
               <div class="flex gap-8px">
                 <NButton size="tiny" secondary @click="router.push('/integration/jobs')">同步任务</NButton>
-                <NButton size="tiny" secondary @click="router.push('/integration/reconcile')">数据对账</NButton>
+                <NButton
+                  size="tiny"
+                  secondary
+                  @click="router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } })"
+                >
+                  数据对账
+                </NButton>
               </div>
             </div>
           </section>

@@ -319,6 +319,7 @@ const local: App.I18n.Schema = {
     governance: '数据治理中心',
     governance_overview: '治理全景与体检',
     governance_quality: '数据质量管理',
+    governance_reconcile: '数据对账',
     governance_incident: '问题与整改工单',
     governance_lifecycle: '生命周期与合规',
     governance_lineage: '数据血缘',

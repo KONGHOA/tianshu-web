@@ -84,7 +84,7 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     stage: 0,
     title: '数据对账',
     sub: '数据核对稽核',
-    route: '/integration/reconcile',
+    route: '/governance/reconcile',
     x: 34,
     y: 244,
     w: 142,

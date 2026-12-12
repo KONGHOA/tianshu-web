@@ -32,6 +32,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   governance_lineage: () => import("@/views/governance/lineage/index.vue"),
   governance_overview: () => import("@/views/governance/overview/index.vue"),
   governance_quality: () => import("@/views/governance/quality/index.vue"),
+  governance_reconcile: () => import("@/views/governance/reconcile/index.vue"),
   governance_standard: () => import("@/views/governance/standard/index.vue"),
   home: () => import("@/views/home/index.vue"),
   integration_canvas: () => import("@/views/integration/canvas/index.vue"),

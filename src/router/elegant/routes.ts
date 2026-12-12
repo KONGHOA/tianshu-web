@@ -150,6 +150,15 @@ export const generatedRoutes: GeneratedRoute[] = [
         }
       },
       {
+        name: 'governance_reconcile',
+        path: '/governance/reconcile',
+        component: 'view.governance_reconcile',
+        meta: {
+          title: 'governance_reconcile',
+          i18nKey: 'route.governance_reconcile'
+        }
+      },
+      {
         name: 'governance_standard',
         path: '/governance/standard',
         component: 'view.governance_standard',

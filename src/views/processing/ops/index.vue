@@ -1,5 +1,6 @@
 <script setup lang="tsx">
 import { computed, onActivated, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { NButton, NSpace, NSwitch, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import { useAuth } from '@/hooks/business/auth';
@@ -16,6 +17,7 @@ import {
 
 defineOptions({ name: 'ProcessingOpsPage' });
 
+const router = useRouter();
 const { hasAuth } = useAuth();
 const canOpsControl = computed(() => hasAuth('processing:ops:control'));
 const canPublish = computed(() => hasAuth('processing:task:publish'));
@@ -177,6 +179,45 @@ const instanceColumns = computed<DataTableColumns<Api.Processing.ProcTaskInstanc
         {Number(row.dirtyRate || 0).toFixed(2)}%
       </span>
     )
+  },
+  {
+    title: '对账态',
+    key: 'reconcileStatus',
+    width: 96,
+    render: row => {
+      const st = row.reconcileStatus || 'UNRECONCILED';
+      const label =
+        st === 'WRITTEN_OFF'
+          ? '已销账'
+          : st === 'MATCHED'
+            ? '待销账'
+            : st === 'FAILED'
+              ? '对账失败'
+              : st === 'SUPERSEDED'
+                ? '已重发'
+                : '未对账';
+      const cls =
+        st === 'WRITTEN_OFF' || st === 'MATCHED'
+          ? 'text-emerald-600 dark:text-emerald-400'
+          : st === 'FAILED'
+            ? 'font-semibold text-rose-600 dark:text-rose-400'
+            : 'text-neutral-400';
+      return (
+        <button
+          type="button"
+          title="点击进入统一数据对账中心查看该任务账单"
+          class={`cursor-pointer border-0 bg-transparent p-0 text-xs hover:underline ${cls}`}
+          onClick={() =>
+            router.push({
+              path: '/governance/reconcile',
+              query: { domain: 'PROCESSING', ownerId: String(row.taskId) }
+            })
+          }
+        >
+          {label}
+        </button>
+      );
+    }
   },
   {
     title: '代码翻译率',

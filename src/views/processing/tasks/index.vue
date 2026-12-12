@@ -422,7 +422,19 @@ const columns = computed<DataTableColumns<Api.Processing.ProcTask>>(() => [
         <div class="flex flex-col gap-0.5 py-0.5">
           <div class="flex items-center gap-1.5">
             {renderRunStatusInline(row.lastRunStatus)}
-            {renderReconcileInline(row.lastReconcileStatus)}
+            <button
+              type="button"
+              title="查看该任务的统一数据对账单"
+              class="cursor-pointer border-0 bg-transparent p-0 hover:underline"
+              onClick={() =>
+                router.push({
+                  path: '/governance/reconcile',
+                  query: { domain: 'PROCESSING', ownerId: String(row.taskId) }
+                })
+              }
+            >
+              {renderReconcileInline(row.lastReconcileStatus)}
+            </button>
           </div>
           <span class="text-[11px] text-slate-400 font-mono tabular-nums dark:text-neutral-500">
             {row.lastRunTime || '—'}

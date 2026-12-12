@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { h, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { type DataTableColumns, NButton, NSpace, NTag } from 'naive-ui';
 import {
   fetchExecuteIntReconcile,
@@ -16,6 +17,8 @@ defineOptions({ name: 'StudioReconcilePanel' });
 const props = defineProps<{
   jobId: CommonType.IdType | null;
 }>();
+
+const router = useRouter();
 
 const loading = ref(false);
 const executing = ref(false);
@@ -255,6 +258,19 @@ defineExpose({ reload: loadBills });
             + 触发加工守恒对账
           </NButton>
           <NButton size="small" quaternary :loading="loading" @click="loadBills">刷新</NButton>
+          <NButton
+            size="small"
+            quaternary
+            type="primary"
+            @click="
+              router.push({
+                path: '/governance/reconcile',
+                query: { domain: 'INTEGRATION', ...(jobId ? { ownerId: String(jobId) } : {}) }
+              })
+            "
+          >
+            统一对账中心 →
+          </NButton>
         </NSpace>
       </div>
 

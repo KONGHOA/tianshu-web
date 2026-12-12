@@ -274,7 +274,18 @@ async function handleRunNow() {
               : ''
           }}
         </NButton>
-        <NButton size="small" secondary @click="router.push({ name: 'processing_reconcile' })">数据处理对账</NButton>
+        <NButton
+          size="small"
+          secondary
+          @click="
+            router.push({
+              path: '/governance/reconcile',
+              query: { domain: 'PROCESSING', ...(task.taskId ? { ownerId: String(task.taskId) } : {}) }
+            })
+          "
+        >
+          查看对账台账
+        </NButton>
         <NButton size="small" secondary @click="router.push({ name: 'processing_ops' })">任务运维监控</NButton>
       </div>
     </section>

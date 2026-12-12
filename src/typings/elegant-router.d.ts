@@ -36,6 +36,7 @@ declare module "@elegant-router/types" {
     "governance_lineage": "/governance/lineage";
     "governance_overview": "/governance/overview";
     "governance_quality": "/governance/quality";
+    "governance_reconcile": "/governance/reconcile";
     "governance_standard": "/governance/standard";
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
@@ -189,6 +190,7 @@ declare module "@elegant-router/types" {
     | "governance_lineage"
     | "governance_overview"
     | "governance_quality"
+    | "governance_reconcile"
     | "governance_standard"
     | "home"
     | "integration_canvas"

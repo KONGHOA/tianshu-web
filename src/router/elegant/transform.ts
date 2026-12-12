@@ -182,6 +182,7 @@ const routeMap: RouteMap = {
   "governance_lineage": "/governance/lineage",
   "governance_overview": "/governance/overview",
   "governance_quality": "/governance/quality",
+  "governance_reconcile": "/governance/reconcile",
   "governance_standard": "/governance/standard",
   "home": "/home",
   "iframe-page": "/iframe-page/:url",

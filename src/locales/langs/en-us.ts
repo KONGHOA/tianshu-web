@@ -323,6 +323,7 @@ const local: App.I18n.Schema = {
     governance: 'Data Governance Center',
     governance_overview: 'Governance Panorama',
     governance_quality: 'Data Quality Management',
+    governance_reconcile: 'Data Reconciliation',
     governance_incident: 'Issues & Remediation',
     governance_lifecycle: 'Lifecycle & Compliance',
     governance_lineage: 'Data Lineage',
