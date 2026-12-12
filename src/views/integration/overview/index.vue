@@ -8,9 +8,10 @@ import {
   fetchIntOverview,
   fetchIntRerunInstance,
   fetchResendIntReconcileBill,
-  fetchRunIntProbeNow,
-  fetchTestIntCluster
+  fetchRunIntProbeNow
 } from '@/service/api/integration';
+import { fetchTestMonitorEngine } from '@/service/api/monitor/engine';
+import { useAuth } from '@/hooks/business/auth';
 import OverviewAppendixDrawer from '../components/overview-appendix-drawer.vue';
 import OverviewTrendChart from '../components/overview-trend-chart.vue';
 import OverviewUptimeBars from '../components/overview-uptime-bars.vue';
@@ -19,6 +20,11 @@ import IntTermHelp from '../components/int-term-help.vue';
 defineOptions({ name: 'IntegrationOverview' });
 
 const router = useRouter();
+const { hasAuth } = useAuth();
+const canViewEngineMonitor = computed(() => hasAuth('monitor:engine:list') || hasAuth('integration:cluster:manage'));
+const canProbeEngine = computed(
+  () => hasAuth('monitor:engine:probe') || hasAuth('monitor:engine:manage') || hasAuth('integration:cluster:manage')
+);
 
 const activeRange = ref<Api.Integration.OverviewRange>('today');
 const loading = ref(false);
@@ -230,9 +236,13 @@ async function handleQuickProbe() {
 }
 
 async function handleTestCluster(clusterId: CommonType.IdType) {
+  if (!canProbeEngine.value) {
+    window.$message?.warning('仅平台管理员可执行引擎集群探活');
+    return;
+  }
   testingClusterId.value = clusterId;
   try {
-    const { error } = await fetchTestIntCluster(clusterId);
+    const { error } = await fetchTestMonitorEngine(clusterId);
     if (!error) {
       window.$message?.success('引擎集群探活完成');
       await loadOverview();
@@ -268,7 +278,11 @@ async function handleAttentionAction(item: Api.Integration.OverviewAttentionItem
         await loadOverview();
       }
     } else if (item.actionType === 'TEST_CLUSTER' && item.refId) {
-      const { error } = await fetchTestIntCluster(item.refId);
+      if (!canProbeEngine.value) {
+        window.$message?.warning('引擎集群探活需管理员权限，请联系平台管理员');
+        return;
+      }
+      const { error } = await fetchTestMonitorEngine(item.refId);
       if (!error) {
         window.$message?.success(`集群探活完成：${item.targetName}`);
         await loadOverview();
@@ -664,7 +678,11 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="cursor-pointer border-0 bg-transparent px-16px py-14px text-left transition-colors hover:bg-slate-900/[0.025] focus-visible:outline-2 focus-visible:outline-[#0E42D2] focus-visible:-outline-offset-2 dark:hover:bg-white/[0.03]"
-                @click="router.push({ path: '/integration/ops', query: { tab: 'clusters' } })"
+                @click="
+                  canViewEngineMonitor
+                    ? router.push('/monitor/engine')
+                    : router.push({ path: '/integration/ops', query: { tab: 'alerts' } })
+                "
               >
                 <div class="flex items-center justify-between gap-6px text-12.5px text-slate-500 dark:text-slate-400">
                   <IntTermHelp term="p75_latency" label="引擎与通道在线" />
@@ -841,8 +859,10 @@ onBeforeUnmount(() => {
             :clusters="clusters"
             :channels="channelUptime"
             :testing-cluster-id="testingClusterId"
+            :can-manage="canViewEngineMonitor"
+            :can-probe="canProbeEngine"
             @test-cluster="handleTestCluster"
-            @manage-clusters="router.push({ path: '/integration/ops', query: { tab: 'clusters' } })"
+            @manage-clusters="router.push('/monitor/engine')"
             @open-datasources="router.push('/metadata/datasource')"
           />
         </div>

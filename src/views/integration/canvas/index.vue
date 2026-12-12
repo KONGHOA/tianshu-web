@@ -23,7 +23,6 @@ import {
 import {
   fetchCreateTargetFromModel,
   fetchDryRunIntJob,
-  fetchIntClusterList,
   fetchIntJobDetail,
   fetchIntJobTemplates,
   fetchIntPreviewCron,
@@ -35,6 +34,7 @@ import {
   fetchRunIntJob,
   fetchSaveIntJob
 } from '@/service/api/integration';
+import { fetchSelectableEngineClusters } from '@/service/api/monitor/engine';
 import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
 import {
   DIRTY_POLICY_OPTIONS,
@@ -112,8 +112,8 @@ const virtualTables = ref<Api.Integration.VirtualTable[]>([]);
 const logicalModels = ref<Api.GovernanceStandard.StdLogicalModel[]>([]);
 const codeSets = ref<Api.GovernanceStandard.StdCodeSet[]>([]);
 const dataElements = ref<Api.GovernanceStandard.StdDataElement[]>([]);
-const zetaClusters = ref<Api.Integration.EngineCluster[]>([]);
-const dsClusters = ref<Api.Integration.EngineCluster[]>([]);
+const zetaClusters = ref<Api.MonitorEngine.SelectableEngineCluster[]>([]);
+const dsClusters = ref<Api.MonitorEngine.SelectableEngineCluster[]>([]);
 const tablesByDs = ref<Record<string, Api.Metadata.MetaTableListItem[]>>({});
 const referencesLoaded = ref(false);
 let lastRouteInitKey = '';
@@ -630,8 +630,8 @@ async function loadReferences() {
     fetchStdLogicalModelPage({ pageNum: 1, pageSize: 100 }),
     fetchStdCodeSetPage({ pageNum: 1, pageSize: 100 }),
     fetchStdDataElementPage({ pageNum: 1, pageSize: 100 }),
-    fetchIntClusterList('SEATUNNEL_ZETA'),
-    fetchIntClusterList('DOLPHINSCHEDULER')
+    fetchSelectableEngineClusters('SEATUNNEL_ZETA'),
+    fetchSelectableEngineClusters('DOLPHINSCHEDULER')
   ]);
   if (!tplRes.error && tplRes.data) templates.value = tplRes.data || [];
   if (!dsRes.error && dsRes.data) datasources.value = dsRes.data.rows || [];

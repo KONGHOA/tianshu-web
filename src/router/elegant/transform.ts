@@ -200,6 +200,7 @@ const routeMap: RouteMap = {
   "metadata_search": "/metadata/search",
   "monitor": "/monitor",
   "monitor_cache": "/monitor/cache",
+  "monitor_engine": "/monitor/engine",
   "monitor_logininfor": "/monitor/logininfor",
   "monitor_online": "/monitor/online",
   "monitor_operlog": "/monitor/operlog",

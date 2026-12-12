@@ -8,6 +8,8 @@ const props = defineProps<{
   clusters: Api.Integration.EngineCluster[];
   channels: Api.Integration.OverviewChannelUptime[];
   testingClusterId?: CommonType.IdType | null;
+  canManage?: boolean;
+  canProbe?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -86,7 +88,7 @@ function formatPct(pct?: number | null) {
           {{ enabledClusters.length }} 引擎 · {{ channels.length }} 源通道
         </span>
       </div>
-      <NButton size="tiny" text type="primary" @click="emit('manageClusters')">管理集群 →</NButton>
+      <NButton v-if="canManage" size="tiny" text type="primary" @click="emit('manageClusters')">管理集群 →</NButton>
     </div>
 
     <!-- 计算与调度引擎（仅展示真实当前探活态，不伪造历史格） -->
@@ -108,7 +110,7 @@ function formatPct(pct?: number | null) {
             </template>
             <div class="text-12px leading-relaxed">
               <div class="font-600">{{ c.clusterName }}</div>
-              <div class="font-mono opacity-85">{{ c.endpointUrl }}</div>
+              <div v-if="canManage && c.endpointUrl" class="font-mono opacity-85">{{ c.endpointUrl }}</div>
               <div class="opacity-75">{{ c.lastCheckMsg || '等待探活' }}</div>
               <div v-if="c.lastCheckTime" class="opacity-70 tabular-nums">探活于 {{ c.lastCheckTime }}</div>
             </div>
@@ -124,6 +126,7 @@ function formatPct(pct?: number | null) {
             <span>{{ clusterStatusMeta(c.healthStatus).label }}</span>
           </span>
           <NButton
+            v-if="canProbe"
             size="tiny"
             quaternary
             :loading="String(testingClusterId) === String(c.clusterId)"
@@ -136,7 +139,9 @@ function formatPct(pct?: number | null) {
 
       <div v-if="!enabledClusters.length" class="flex items-center justify-between py-8px text-12.5px text-slate-500">
         <span>暂未配置计算或调度引擎集群</span>
-        <NButton size="tiny" type="primary" secondary @click="emit('manageClusters')">配置集群</NButton>
+        <NButton v-if="canManage" size="tiny" type="primary" secondary @click="emit('manageClusters')">
+          配置集群
+        </NButton>
       </div>
     </div>
 

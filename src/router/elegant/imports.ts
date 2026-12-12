@@ -45,6 +45,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   metadata_explorer: () => import("@/views/metadata/explorer/index.vue"),
   metadata_search: () => import("@/views/metadata/search/index.vue"),
   monitor_cache: () => import("@/views/monitor/cache/index.vue"),
+  monitor_engine: () => import("@/views/monitor/engine/index.vue"),
   monitor_logininfor: () => import("@/views/monitor/logininfor/index.vue"),
   monitor_online: () => import("@/views/monitor/online/index.vue"),
   monitor_operlog: () => import("@/views/monitor/operlog/index.vue"),

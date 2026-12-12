@@ -54,6 +54,7 @@ declare module "@elegant-router/types" {
     "metadata_search": "/metadata/search";
     "monitor": "/monitor";
     "monitor_cache": "/monitor/cache";
+    "monitor_engine": "/monitor/engine";
     "monitor_logininfor": "/monitor/logininfor";
     "monitor_online": "/monitor/online";
     "monitor_operlog": "/monitor/operlog";
@@ -203,6 +204,7 @@ declare module "@elegant-router/types" {
     | "metadata_explorer"
     | "metadata_search"
     | "monitor_cache"
+    | "monitor_engine"
     | "monitor_logininfor"
     | "monitor_online"
     | "monitor_operlog"

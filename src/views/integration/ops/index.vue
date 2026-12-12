@@ -5,14 +5,11 @@ import * as echarts from 'echarts';
 import { type DataTableColumns, NButton, NPopconfirm, NSpace, NSwitch, NTag } from 'naive-ui';
 import {
   fetchDeleteIntAlertRule,
-  fetchDeleteIntCluster,
   fetchHandleIntAlertEvent,
   fetchHandleIntGateEvent,
   fetchIntAlertEventPage,
   fetchIntAlertRules,
-  fetchIntClusterList,
   fetchIntComplement,
-  fetchIntDsResources,
   fetchIntGateEvents,
   fetchIntInstanceDetail,
   fetchIntInstanceLog,
@@ -26,20 +23,16 @@ import {
   fetchIntStopInstance,
   fetchIntToggleSchedule,
   fetchIntWatermarks,
-  fetchIntZetaRuntime,
   fetchResetIntWatermark,
   fetchRunIntProbeNow,
-  fetchSaveIntAlertRule,
-  fetchSaveIntCluster,
-  fetchTestIntCluster
+  fetchSaveIntAlertRule
 } from '@/service/api/integration';
+import { useAuth } from '@/hooks/business/auth';
 import IntKpiStrip, { type IntKpiCardItem } from '../components/int-kpi-strip.vue';
 import IntTermHelp from '../components/int-term-help.vue';
 import {
   ALERT_CATEGORY_LABEL,
   ALERT_SEVERITY_TAG,
-  ENGINE_TYPE_LABEL,
-  HEALTH_STATUS_LABEL,
   JOB_MODE_LABEL,
   MISSED_FIRE_LABEL,
   MISSED_FIRE_OPTIONS,
@@ -54,7 +47,8 @@ defineOptions({ name: 'IntegrationOps' });
 
 const route = useRoute();
 const router = useRouter();
-const activeTab = ref<'instances' | 'schedules' | 'alerts' | 'clusters'>('instances');
+const { hasAuth } = useAuth();
+const activeTab = ref<'instances' | 'schedules' | 'alerts'>('instances');
 const loading = ref(false);
 
 const jobs = ref<Api.Integration.JobDefinition[]>([]);
@@ -144,35 +138,6 @@ const alertRuleForm = reactive<Partial<Api.Integration.AlertRule>>({
   remark: ''
 });
 
-// 引擎集群
-const clusters = ref<Api.Integration.EngineCluster[]>([]);
-const zetaRuntime = ref<Record<string, any> | null>(null);
-const dsResources = ref<Record<string, any> | null>(null);
-const dsResourceFetching = ref(false);
-const clusterModalShow = ref(false);
-const clusterForm = reactive({
-  clusterId: null as CommonType.IdType | null,
-  clusterCode: '',
-  clusterName: '',
-  engineType: 'SEATUNNEL_ZETA',
-  endpointUrl: '',
-  token: '',
-  username: '',
-  password: '',
-  shadeIdentifier: 'sm4',
-  zetaClusterName: 'tianshu-zeta',
-  projectName: 'tianshu_integration',
-  projectCode: '',
-  workerGroup: 'default',
-  tenantCode: 'default',
-  environmentCode: '',
-  warningGroupId: '',
-  rawExtraConfig: {} as Record<string, any>,
-  isDefault: '0' as '0' | '1',
-  status: '1' as '0' | '1',
-  remark: ''
-});
-
 const GATE_STATUS_META: Record<string, { label: string; type: 'error' | 'info' | 'success' | 'default' }> = {
   OPEN: { label: '待处置', type: 'error' },
   PROBED: { label: '已重探', type: 'info' },
@@ -194,44 +159,10 @@ const NOTIFY_CHANNEL_OPTIONS = [
   { label: '邮件通知', value: 'EMAIL' }
 ];
 
-const dsTenantOptions = computed(() => {
-  const list = Array.isArray(dsResources.value?.tenants) ? dsResources.value!.tenants : [];
-  return list.map((t: any) => ({
-    label: `${t.tenantCode || t.code || t}${t.description ? ` (${t.description})` : ''}`,
-    value: String(t.tenantCode || t.code || t)
-  }));
-});
-
-const dsWorkerGroupOptions = computed(() => {
-  const list = Array.isArray(dsResources.value?.workerGroups) ? dsResources.value!.workerGroups : [];
-  return list.map((w: any) => {
-    const val = typeof w === 'string' ? w : w.name || w.workerGroup || String(w);
-    return { label: val, value: val };
-  });
-});
-
-const dsProjectOptions = computed(() => {
-  const list = Array.isArray(dsResources.value?.projects) ? dsResources.value!.projects : [];
-  return list.map((p: any) => ({
-    label: `${p.name} (${p.code})`,
-    value: String(p.name),
-    code: String(p.code || '')
-  }));
-});
-
-const dsAlertGroupOptions = computed(() => {
-  const list = Array.isArray(dsResources.value?.alertGroups) ? dsResources.value!.alertGroups : [];
-  return list.map((g: any) => ({
-    label: `${g.groupName || g.name} (#${g.id})`,
-    value: String(g.id)
-  }));
-});
-
 const kpiItems = computed<IntKpiCardItem[]>(() => {
   const runningCnt = instances.value.filter(i => i.runStatus === 'RUNNING').length;
   const openGates = gateEvents.value.filter(g => g.handleStatus === 'OPEN').length;
   const openAlerts = alertEvents.value.filter(a => a.handleStatus === 'OPEN').length;
-  const onlineClusters = clusters.value.filter(c => c.healthStatus === 'ONLINE').length;
   return [
     {
       key: 'instances',
@@ -269,19 +200,6 @@ const kpiItems = computed<IntKpiCardItem[]>(() => {
       icon: 'alert',
       clickable: true,
       active: activeTab.value === 'alerts'
-    },
-    {
-      key: 'clusters',
-      label: '计算与调度集群',
-      value: clusters.value.length,
-      unit: '套',
-      badgeText: `在线 ${onlineClusters}`,
-      badgeTone: onlineClusters > 0 ? 'success' : 'warning',
-      subLabel: '同步计算集群 + 定时调度集群',
-      tone: 'success',
-      icon: 'stream',
-      clickable: true,
-      active: activeTab.value === 'clusters'
     }
   ];
 });
@@ -354,24 +272,11 @@ async function loadAlertsAndProbes() {
   }
 }
 
-async function loadClusters() {
-  loading.value = true;
-  try {
-    const [cRes, zRes, dRes] = await Promise.all([fetchIntClusterList(), fetchIntZetaRuntime(), fetchIntDsResources()]);
-    if (!cRes.error && cRes.data) clusters.value = cRes.data;
-    if (!zRes.error && zRes.data) zetaRuntime.value = zRes.data;
-    if (!dRes.error && dRes.data) dsResources.value = dRes.data;
-  } finally {
-    loading.value = false;
-  }
-}
-
-function handleTabChange(tab: 'instances' | 'schedules' | 'alerts' | 'clusters') {
+function handleTabChange(tab: 'instances' | 'schedules' | 'alerts') {
   activeTab.value = tab;
   if (tab === 'instances') loadInstances();
   else if (tab === 'schedules') loadSchedulesAndWatermarks();
-  else if (tab === 'alerts') loadAlertsAndProbes();
-  else loadClusters();
+  else loadAlertsAndProbes();
 }
 
 function stopLogPolling() {
@@ -760,155 +665,6 @@ async function deleteAlertRule(id: CommonType.IdType) {
   if (!error) {
     window.$message?.success('告警规则已删除');
     loadAlertsAndProbes();
-  }
-}
-
-function openClusterModal(row?: Api.Integration.EngineCluster) {
-  if (row) {
-    const extra = { ...row.extraConfigJson };
-    Object.assign(clusterForm, {
-      clusterId: row.clusterId,
-      clusterCode: row.clusterCode,
-      clusterName: row.clusterName,
-      engineType: row.engineType,
-      endpointUrl: row.endpointUrl,
-      token: '',
-      username: String(row.authConfig?.username || ''),
-      password: '',
-      shadeIdentifier: String(extra.shadeIdentifier || 'sm4'),
-      zetaClusterName: String(extra.clusterName || 'tianshu-zeta'),
-      projectName: String(extra.projectName || 'tianshu_integration'),
-      projectCode: extra.projectCode ? String(extra.projectCode) : '',
-      workerGroup: String(extra.workerGroup || 'default'),
-      tenantCode: String(extra.tenantCode || 'default'),
-      environmentCode: extra.environmentCode ? String(extra.environmentCode) : '',
-      warningGroupId: extra.warningGroupId ? String(extra.warningGroupId) : '',
-      rawExtraConfig: extra,
-      isDefault: row.isDefault,
-      status: row.status,
-      remark: row.remark || ''
-    });
-  } else {
-    Object.assign(clusterForm, {
-      clusterId: null,
-      clusterCode: '',
-      clusterName: '',
-      engineType: 'SEATUNNEL_ZETA',
-      endpointUrl: 'http://localhost:8081',
-      token: '',
-      username: '',
-      password: '',
-      shadeIdentifier: 'sm4',
-      zetaClusterName: 'tianshu-zeta',
-      projectName: 'tianshu_integration',
-      projectCode: '',
-      workerGroup: 'default',
-      tenantCode: 'default',
-      environmentCode: '',
-      warningGroupId: '',
-      rawExtraConfig: {},
-      isDefault: '0',
-      status: '1',
-      remark: ''
-    });
-  }
-  clusterModalShow.value = true;
-}
-
-async function fetchDsResourcesForModal() {
-  dsResourceFetching.value = true;
-  try {
-    const { data, error } = await fetchIntDsResources(clusterForm.clusterId);
-    if (!error && data) {
-      dsResources.value = data;
-      const tenants = Array.isArray(data.tenants) ? data.tenants : [];
-      const workers = Array.isArray(data.workerGroups) ? data.workerGroups : [];
-      const projects = Array.isArray(data.projects) ? data.projects : [];
-      const alertGroups = Array.isArray(data.alertGroups) ? data.alertGroups : [];
-      if (tenants.length && !clusterForm.tenantCode) {
-        clusterForm.tenantCode = String(tenants[0].tenantCode || tenants[0]);
-      }
-      if (workers.length && !clusterForm.workerGroup) {
-        clusterForm.workerGroup = typeof workers[0] === 'string' ? workers[0] : String(workers[0].name || 'default');
-      }
-      if (projects.length) {
-        const hit = projects.find((p: any) => p.name === clusterForm.projectName) || projects[0];
-        if (hit) {
-          clusterForm.projectName = String(hit.name);
-          clusterForm.projectCode = String(hit.code || '');
-        }
-      }
-      if (alertGroups.length && !clusterForm.warningGroupId) {
-        clusterForm.warningGroupId = String(alertGroups[0].id || '');
-      }
-      window.$message?.success(
-        `已拉取调度资源：租户 ${tenants.length} / 分组 ${workers.length} / 项目 ${projects.length}`
-      );
-    }
-  } finally {
-    dsResourceFetching.value = false;
-  }
-}
-
-async function saveCluster() {
-  if (!clusterForm.clusterCode.trim() || !clusterForm.clusterName.trim() || !clusterForm.endpointUrl.trim()) {
-    window.$message?.warning('请填写集群编码、名称和接入地址');
-    return;
-  }
-  const authConfig: Record<string, any> = {};
-  if (clusterForm.engineType === 'DOLPHINSCHEDULER') {
-    if (clusterForm.token.trim()) authConfig.token = clusterForm.token.trim();
-  } else {
-    if (clusterForm.username.trim()) authConfig.username = clusterForm.username.trim();
-    if (clusterForm.password.trim()) authConfig.password = clusterForm.password.trim();
-  }
-
-  const extraConfigJson: Record<string, any> = { ...clusterForm.rawExtraConfig };
-  if (clusterForm.engineType === 'DOLPHINSCHEDULER') {
-    extraConfigJson.projectName = clusterForm.projectName.trim() || 'tianshu_integration';
-    if (clusterForm.projectCode.trim()) extraConfigJson.projectCode = clusterForm.projectCode.trim();
-    extraConfigJson.workerGroup = clusterForm.workerGroup.trim() || 'default';
-    extraConfigJson.tenantCode = clusterForm.tenantCode.trim() || 'default';
-    if (clusterForm.environmentCode.trim()) extraConfigJson.environmentCode = clusterForm.environmentCode.trim();
-    if (clusterForm.warningGroupId.trim()) extraConfigJson.warningGroupId = clusterForm.warningGroupId.trim();
-  } else {
-    extraConfigJson.shadeIdentifier = clusterForm.shadeIdentifier || 'sm4';
-    extraConfigJson.clusterName = clusterForm.zetaClusterName.trim() || 'tianshu-zeta';
-  }
-
-  const { error } = await fetchSaveIntCluster({
-    clusterId: clusterForm.clusterId,
-    clusterCode: clusterForm.clusterCode.trim(),
-    clusterName: clusterForm.clusterName.trim(),
-    engineType: clusterForm.engineType,
-    endpointUrl: clusterForm.endpointUrl.trim(),
-    authConfig: Object.keys(authConfig).length ? authConfig : undefined,
-    extraConfigJson,
-    isDefault: clusterForm.isDefault,
-    status: clusterForm.status,
-    remark: clusterForm.remark
-  });
-  if (!error) {
-    window.$message?.success('引擎集群配置已 SM4 加密保存');
-    clusterModalShow.value = false;
-    loadClusters();
-  }
-}
-
-async function testCluster(c: Api.Integration.EngineCluster) {
-  const { data, error } = await fetchTestIntCluster(c.clusterId);
-  if (!error && data) {
-    if (data.connected) window.$message?.success(`连通正常：${data.message || c.endpointUrl}`);
-    else window.$message?.warning(`未连通：${data.message || '请确认容器是否已启动'}`);
-    loadClusters();
-  }
-}
-
-async function removeCluster(id: CommonType.IdType) {
-  const { error } = await fetchDeleteIntCluster(id);
-  if (!error) {
-    window.$message?.success('引擎集群已删除');
-    loadClusters();
   }
 }
 
@@ -1350,27 +1106,38 @@ const alertRuleColumns: DataTableColumns<Api.Integration.AlertRule> = [
   }
 ];
 
+function resolveRouteTab(rawTab: string): boolean {
+  if (rawTab === 'clusters') {
+    if (hasAuth('monitor:engine:list')) {
+      router.replace('/monitor/engine');
+      return true;
+    }
+    window.$message?.info('引擎集群已统一迁至「系统监控 · 计算与调度引擎」，请联系平台管理员');
+    activeTab.value = 'instances';
+    return false;
+  }
+  if (rawTab === 'gates' || rawTab === 'alerts') {
+    activeTab.value = 'alerts';
+  } else if (rawTab === 'schedules' || rawTab === 'instances') {
+    activeTab.value = rawTab;
+  }
+  return false;
+}
+
 function applyRouteTabAndLoad() {
   const qTab = route.query.tab ? String(route.query.tab) : '';
-  if (qTab === 'schedules' || qTab === 'alerts' || qTab === 'clusters' || qTab === 'instances') {
-    activeTab.value = qTab;
+  if (resolveRouteTab(qTab)) {
+    return Promise.resolve();
   }
-  return Promise.all([
-    loadJobs(),
-    loadInstances(),
-    loadClusters(),
-    loadAlertsAndProbes(),
-    loadSchedulesAndWatermarks()
-  ]);
+  return Promise.all([loadJobs(), loadInstances(), loadAlertsAndProbes(), loadSchedulesAndWatermarks()]);
 }
 
 watch(
   () => route.query.tab,
   tab => {
     const t = tab ? String(tab) : '';
-    if (t === 'schedules' || t === 'alerts' || t === 'clusters' || t === 'instances') {
-      handleTabChange(t);
-    }
+    if (!t || resolveRouteTab(t)) return;
+    handleTabChange(activeTab.value);
   }
 );
 
@@ -1406,8 +1173,7 @@ onBeforeUnmount(() => {
             v-for="tab in [
               { key: 'instances', label: '运行实例与补数' },
               { key: 'schedules', label: '调度与增量水位' },
-              { key: 'alerts', label: '结构门禁与运维告警' },
-              { key: 'clusters', label: '计算与调度集群' }
+              { key: 'alerts', label: '结构门禁与运维告警' }
             ]"
             :key="tab.key"
             type="button"
@@ -1437,8 +1203,14 @@ onBeforeUnmount(() => {
           >
             立即全量通道探活
           </NButton>
-          <NButton v-if="activeTab === 'clusters'" size="small" type="primary" @click="openClusterModal()">
-            + 注册集群
+          <NButton
+            v-if="hasAuth('monitor:engine:list')"
+            size="small"
+            quaternary
+            type="primary"
+            @click="router.push('/monitor/engine')"
+          >
+            引擎集群监控 →
           </NButton>
         </NSpace>
       </div>
@@ -1549,7 +1321,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Tab 3: 结构门禁与运维告警 -->
-      <div v-else-if="activeTab === 'alerts'" class="flex flex-col gap-14px">
+      <div v-else class="flex flex-col gap-14px">
         <div>
           <div class="mb-8px inline-flex items-center gap-4px text-13px text-slate-800 font-700 dark:text-slate-100">
             <IntTermHelp term="schema_gate" label="表结构变更门禁事件" />
@@ -1642,70 +1414,6 @@ onBeforeUnmount(() => {
               :data="alertRules"
               :row-key="r => r.ruleId || r.ruleName"
             />
-          </div>
-        </div>
-      </div>
-
-      <!-- Tab 4: 引擎集群 -->
-      <div v-else class="flex flex-col gap-12px">
-        <div class="grid grid-cols-1 gap-12px md:grid-cols-2">
-          <div
-            v-for="c in clusters"
-            :key="c.clusterId"
-            class="flex flex-col justify-between gap-8px rd-12px border border-slate-200/90 bg-slate-50/50 p-14px dark:border-white/10 dark:bg-white/[0.03]"
-          >
-            <div>
-              <div class="flex flex-wrap items-center justify-between gap-8px">
-                <div class="flex min-w-0 flex-wrap items-center gap-6px">
-                  <NTag :type="c.engineType === 'SEATUNNEL_ZETA' ? 'info' : 'primary'" size="small" :bordered="false">
-                    {{ ENGINE_TYPE_LABEL[c.engineType] || c.engineType }}
-                  </NTag>
-                  <span class="truncate text-14px text-slate-800 font-700 dark:text-slate-100">
-                    {{ c.clusterName }}
-                  </span>
-                  <NTag v-if="c.isDefault === '1'" size="tiny" type="success" :bordered="false">默认</NTag>
-                </div>
-                <NTag
-                  class="shrink-0"
-                  :type="c.healthStatus === 'ONLINE' ? 'success' : c.healthStatus === 'OFFLINE' ? 'error' : 'warning'"
-                  size="small"
-                >
-                  {{ HEALTH_STATUS_LABEL[c.healthStatus] || c.healthStatus }}
-                </NTag>
-              </div>
-              <div class="mt-6px break-all font-mono text-12px text-[#0e42d2] dark:text-blue-300">
-                {{ c.endpointUrl }}
-              </div>
-              <div class="mt-4px text-11px text-slate-400">
-                版本：{{ c.engineVersion || '-' }} · 最近探活：{{ c.lastCheckTime || '未探测' }} ·
-                {{ c.lastCheckMsg || '-' }}
-              </div>
-            </div>
-            <div class="flex justify-end gap-6px border-t border-slate-200/60 pt-8px dark:border-white/8">
-              <NButton size="tiny" type="info" secondary @click="testCluster(c)">测试连通</NButton>
-              <NButton size="tiny" secondary @click="openClusterModal(c)">编辑</NButton>
-              <NPopconfirm @positive-click="removeCluster(c.clusterId)">
-                <template #trigger>
-                  <NButton size="tiny" type="error" quaternary>删除</NButton>
-                </template>
-                确定删除集群「{{ c.clusterName }}」？
-              </NPopconfirm>
-            </div>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-12px md:grid-cols-2">
-          <div class="rd-10px border border-slate-200/80 p-12px dark:border-white/10">
-            <div class="mb-6px text-12.5px font-700">同步计算集群运行时快照</div>
-            <pre class="m-0 max-h-200px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11px text-slate-200">{{
-              JSON.stringify(zetaRuntime, null, 2)
-            }}</pre>
-          </div>
-          <div class="rd-10px border border-slate-200/80 p-12px dark:border-white/10">
-            <div class="mb-6px text-12.5px font-700">定时调度集群租户、项目与执行分组快照</div>
-            <pre class="m-0 max-h-200px overflow-auto rd-8px bg-[#0f172a] p-10px font-mono text-11px text-blue-300">{{
-              JSON.stringify(dsResources, null, 2)
-            }}</pre>
           </div>
         </div>
       </div>
@@ -2047,145 +1755,6 @@ onBeforeUnmount(() => {
         <NSpace justify="end">
           <NButton @click="alertRuleModalShow = false">取消</NButton>
           <NButton type="primary" @click="saveAlertRule">保存规则</NButton>
-        </NSpace>
-      </template>
-    </NModal>
-
-    <!-- 计算与调度集群配置弹窗 -->
-    <NModal
-      v-model:show="clusterModalShow"
-      preset="card"
-      :title="clusterForm.clusterId ? '编辑计算 / 调度集群' : '注册计算 / 调度集群'"
-      style="width: 600px"
-    >
-      <NForm label-placement="left" :label-width="118" size="small">
-        <NGrid :cols="2" :x-gap="10">
-          <NFormItemGi label="集群编码" required>
-            <NInput v-model:value="clusterForm.clusterCode" :disabled="Boolean(clusterForm.clusterId)" />
-          </NFormItemGi>
-          <NFormItemGi label="集群名称" required>
-            <NInput v-model:value="clusterForm.clusterName" />
-          </NFormItemGi>
-        </NGrid>
-        <NFormItem label="集群类型">
-          <NSelect
-            v-model:value="clusterForm.engineType"
-            :options="[
-              { label: '同步计算集群', value: 'SEATUNNEL_ZETA' },
-              { label: '定时调度集群', value: 'DOLPHINSCHEDULER' }
-            ]"
-          />
-        </NFormItem>
-        <NFormItem label="服务接入地址" required><NInput v-model:value="clusterForm.endpointUrl" /></NFormItem>
-
-        <template v-if="clusterForm.engineType === 'SEATUNNEL_ZETA'">
-          <NGrid :cols="2" :x-gap="10">
-            <NFormItemGi label="计算集群标识">
-              <NInput v-model:value="clusterForm.zetaClusterName" placeholder="tianshu-compute" />
-            </NFormItemGi>
-            <NFormItemGi>
-              <template #label>
-                <IntTermHelp term="config_shade" label="配置加密算法" />
-              </template>
-              <NSelect
-                v-model:value="clusterForm.shadeIdentifier"
-                :options="[
-                  { label: '国密 SM4（推荐）', value: 'sm4' },
-                  { label: '内置 Base64', value: 'base64' }
-                ]"
-              />
-            </NFormItemGi>
-            <NFormItemGi label="鉴权用户名">
-              <NInput v-model:value="clusterForm.username" placeholder="选填（启用鉴权时填写）" />
-            </NFormItemGi>
-            <NFormItemGi label="鉴权密码">
-              <NInput
-                v-model:value="clusterForm.password"
-                type="password"
-                show-password-on="click"
-                placeholder="留空不修改"
-              />
-            </NFormItemGi>
-          </NGrid>
-        </template>
-
-        <template v-else>
-          <NFormItem label="访问令牌（SM4）">
-            <NInput
-              v-model:value="clusterForm.token"
-              type="password"
-              show-password-on="click"
-              placeholder="留空不修改既有密钥"
-            />
-          </NFormItem>
-          <div class="mb-10px flex items-center justify-between rd-8px bg-slate-50 px-10px py-6px dark:bg-white/[0.03]">
-            <span class="text-11.5px text-slate-500">
-              可从已连通定时调度集群实时拉取项目、租户、执行节点分组与告警组
-            </span>
-            <NButton size="tiny" type="info" secondary :loading="dsResourceFetching" @click="fetchDsResourcesForModal">
-              一键拉取调度资源
-            </NButton>
-          </div>
-          <NGrid :cols="2" :x-gap="10">
-            <NFormItemGi label="调度项目名称">
-              <NSelect
-                v-if="dsProjectOptions.length"
-                v-model:value="clusterForm.projectName"
-                :options="dsProjectOptions"
-                filterable
-                tag
-                @update:value="(_v, opt: any) => opt?.code && (clusterForm.projectCode = opt.code)"
-              />
-              <NInput v-else v-model:value="clusterForm.projectName" />
-            </NFormItemGi>
-            <NFormItemGi label="调度项目编码">
-              <NInput v-model:value="clusterForm.projectCode" placeholder="保存/发布时自动补齐" />
-            </NFormItemGi>
-            <NFormItemGi label="调度租户编码">
-              <NSelect
-                v-if="dsTenantOptions.length"
-                v-model:value="clusterForm.tenantCode"
-                :options="dsTenantOptions"
-                filterable
-                tag
-              />
-              <NInput v-else v-model:value="clusterForm.tenantCode" />
-            </NFormItemGi>
-            <NFormItemGi label="执行节点分组">
-              <NSelect
-                v-if="dsWorkerGroupOptions.length"
-                v-model:value="clusterForm.workerGroup"
-                :options="dsWorkerGroupOptions"
-                filterable
-                tag
-              />
-              <NInput v-else v-model:value="clusterForm.workerGroup" />
-            </NFormItemGi>
-            <NFormItemGi label="环境编码(选填)">
-              <NInput v-model:value="clusterForm.environmentCode" placeholder="-1 或调度环境码" />
-            </NFormItemGi>
-            <NFormItemGi label="告警组 ID(选填)">
-              <NSelect
-                v-if="dsAlertGroupOptions.length"
-                v-model:value="clusterForm.warningGroupId"
-                :options="dsAlertGroupOptions"
-                clearable
-                filterable
-              />
-              <NInput v-else v-model:value="clusterForm.warningGroupId" placeholder="自动创建回调告警组" />
-            </NFormItemGi>
-          </NGrid>
-        </template>
-
-        <NFormItem label="设为默认">
-          <NSwitch v-model:value="clusterForm.isDefault" checked-value="1" unchecked-value="0" />
-        </NFormItem>
-        <NFormItem label="备注"><NInput v-model:value="clusterForm.remark" placeholder="集群部署说明" /></NFormItem>
-      </NForm>
-      <template #footer>
-        <NSpace justify="end">
-          <NButton @click="clusterModalShow = false">取消</NButton>
-          <NButton type="primary" @click="saveCluster">SM4 加密保存</NButton>
         </NSpace>
       </template>
     </NModal>

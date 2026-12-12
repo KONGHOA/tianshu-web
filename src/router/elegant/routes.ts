@@ -327,6 +327,15 @@ export const generatedRoutes: GeneratedRoute[] = [
         }
       },
       {
+        name: 'monitor_engine',
+        path: '/monitor/engine',
+        component: 'view.monitor_engine',
+        meta: {
+          title: 'monitor_engine',
+          i18nKey: 'route.monitor_engine'
+        }
+      },
+      {
         name: 'monitor_logininfor',
         path: '/monitor/logininfor',
         component: 'view.monitor_logininfor',
