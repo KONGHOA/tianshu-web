@@ -1,7 +1,7 @@
 <script setup lang="tsx">
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { NButton, NDropdown, NSwitch, NTag, NTooltip } from 'naive-ui';
+import { NButton, NDropdown, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns, DropdownOption, InputInst } from 'naive-ui';
 import IconCarbonCheckmark from '~icons/carbon/checkmark';
 import IconCarbonCopy from '~icons/carbon/copy';
@@ -31,12 +31,12 @@ import {
 } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
+import { getOrgCategoryColorStyle } from '@/hooks/business/org-category';
 import DatasourceTypeIcon from '../components/datasource-type-icon.vue';
 import SyncScheduleDrawer from '../explorer/modules/sync-schedule-drawer.vue';
 import CategoryTreePanel from './modules/category-tree-panel.vue';
 import DatasourceDetailDrawer from './modules/datasource-detail-drawer.vue';
 import DatasourceWizardDrawer from './modules/datasource-wizard-drawer.vue';
-import OrgCategoryBadge from '@/components/custom/org-category-badge.vue';
 
 defineOptions({
   name: 'MetadataDatasource'
@@ -229,23 +229,6 @@ const showGhostAddCard = computed(
     rows.value.length <= 2
 );
 
-const healthRatio = computed(() => {
-  const totalCount = Math.max(stats.value.totalCount || 0, 0);
-  if (totalCount === 0) {
-    return { onlinePct: 0, untestedPct: 0, offlinePct: 0, disabledPct: 0, empty: true };
-  }
-  const onlinePct = Math.round(((stats.value.onlineCount || 0) / totalCount) * 1000) / 10;
-  const untestedPct = Math.round(((stats.value.untestedCount || 0) / totalCount) * 1000) / 10;
-  const offlinePct = Math.round(((stats.value.offlineCount || 0) / totalCount) * 1000) / 10;
-  const disabledPct = Math.max(0, Math.round((100 - onlinePct - untestedPct - offlinePct) * 10) / 10);
-  return { onlinePct, untestedPct, offlinePct, disabledPct, empty: false };
-});
-
-const healthAriaLabel = computed(
-  () =>
-    `全局连通态势：共 ${stats.value.totalCount} 个数据源，在线 ${stats.value.onlineCount} 个，待检测 ${stats.value.untestedCount} 个，离线 ${stats.value.offlineCount} 个，已停用 ${stats.value.disabledCount || 0} 个`
-);
-
 type HealthPillTone = 'all' | 'ok' | 'warn' | 'err' | 'muted';
 
 interface HealthPillItem {
@@ -264,8 +247,25 @@ const statusPills = computed<HealthPillItem[]>(() => [
   { label: '已停用', connectStatus: null, status: '1', count: stats.value.disabledCount || 0, tone: 'muted' }
 ]);
 
+/** 仅展示核心状态与非零态，消除“待检测 0 / 已停用 0”空占位噪音 */
+const visibleStatusPills = computed<HealthPillItem[]>(() =>
+  statusPills.value.filter(
+    pill => pill.tone === 'all' || pill.tone === 'ok' || pill.tone === 'err' || pill.count > 0 || isHealthPillActive(pill)
+  )
+);
+
 function isHealthPillActive(pill: HealthPillItem) {
   return (searchParams.value.connectStatus ?? null) === pill.connectStatus && (searchParams.value.status ?? null) === pill.status;
+}
+
+function getCategoryDisplayName(row: Api.Metadata.Datasource) {
+  if (row.orgScopeMode === 'MULTI') return '综合数仓（多库）';
+  return row.categoryName || row.categoryCode || '未归类';
+}
+
+function getCategoryDotColor(row: Api.Metadata.Datasource) {
+  if (row.orgScopeMode === 'MULTI') return getOrgCategoryColorStyle('cyan').dot;
+  return getOrgCategoryColorStyle(row.categoryColorToken || 'slate').dot;
 }
 
 type StatusKind = 'disabled' | 'online' | 'offline' | 'untested';
@@ -671,24 +671,31 @@ async function handleConfirmDeleteSubmit() {
   }
 }
 
+const canQueryDetail = computed(() => hasAuth('metadata:datasource:query'));
+const canOpenSyncDrawer = computed(() => hasAuth('metadata:sync:schedule') || hasAuth('metadata:sync:execute'));
+const canOpenExplorer = computed(() => hasAuth('metadata:catalog:list'));
+
 function getRowOverflowOptions(row: Api.Metadata.Datasource): DropdownOption[] {
-  const opts: DropdownOption[] = [
-    {
+  const opts: DropdownOption[] = [];
+  if (canQueryDetail.value) {
+    opts.push({
       label: '查看资产详情',
       key: 'detail',
       icon: () => h(IconCarbonView, { class: 'text-14px' })
-    },
-    {
+    });
+  }
+  if (canOpenSyncDrawer.value) {
+    opts.push({
       label: '同步调度配置',
       key: 'schedule',
       icon: () => h(IconCarbonTime, { class: 'text-14px' })
-    },
-    {
-      label: '复制数据源 ID',
-      key: 'copy-id',
-      icon: () => h(IconCarbonCopy, { class: 'text-14px' })
-    }
-  ];
+    });
+  }
+  opts.push({
+    label: '复制数据源 ID',
+    key: 'copy-id',
+    icon: () => h(IconCarbonCopy, { class: 'text-14px' })
+  });
   if (hasAuth('metadata:datasource:edit')) {
     opts.push(
       {
@@ -763,44 +770,53 @@ function renderStatusBadge(row: Api.Metadata.Datasource) {
     meta.kind === 'online' && row.lastProbeLatencyMs !== undefined && row.lastProbeLatencyMs !== null
       ? `${row.lastProbeLatencyMs}ms`
       : '';
-  const badge = (
-    <span class={`inline-flex items-center gap-5px text-12.5px font-500 ${meta.colorCls}`}>
-      {meta.kind === 'online' && <span class="ds-live-dot h-6px w-6px shrink-0 rd-full bg-[var(--ds-ok-bar)]" />}
-      {meta.kind === 'untested' && <IconCarbonWarningAlt class="shrink-0 text-13px" />}
-      {meta.kind === 'offline' && <IconCarbonMisuseOutline class="shrink-0 text-13px" />}
-      {meta.kind === 'disabled' && <IconCarbonPauseOutline class="shrink-0 text-13px" />}
-      <span>{meta.label}</span>
-      {latencyText && <span class="text-11px text-[var(--ds-ink-tertiary)] font-mono tabular-nums">{latencyText}</span>}
-    </span>
+  const probeHint = row.lastTestTime ? `最近探活：${row.lastTestTime}` : '尚未执行探活检测';
+  const tooltipText =
+    meta.kind === 'offline' && row.lastProbeError
+      ? `离线原因：${row.lastProbeError}（${probeHint}）`
+      : probeHint;
+
+  return (
+    <NTooltip trigger="hover" style="max-width: 340px">
+      {{
+        trigger: () => (
+          <span
+            class={`inline-flex cursor-default items-center gap-5px text-12.5px font-500 ${meta.colorCls}`}
+          >
+            {meta.kind === 'online' && <span class="ds-live-dot h-6px w-6px shrink-0 rd-full bg-[var(--ds-ok-bar)]" />}
+            {meta.kind === 'untested' && <IconCarbonWarningAlt class="shrink-0 text-13px" />}
+            {meta.kind === 'offline' && <IconCarbonMisuseOutline class="shrink-0 text-13px" />}
+            {meta.kind === 'disabled' && <IconCarbonPauseOutline class="shrink-0 text-13px" />}
+            <span>{meta.label}</span>
+            {latencyText && (
+              <span class="text-11.5px text-[var(--ds-ink-tertiary)] font-mono tabular-nums">{latencyText}</span>
+            )}
+          </span>
+        ),
+        default: () => tooltipText
+      }}
+    </NTooltip>
   );
-  if (meta.kind === 'offline' && row.lastProbeError) {
-    return (
-      <NTooltip trigger="hover" style="max-width: 340px">
-        {{
-          trigger: () => <span class="cursor-help">{badge}</span>,
-          default: () => `离线原因：${row.lastProbeError}`
-        }}
-      </NTooltip>
-    );
-  }
-  return badge;
 }
 
+/** 净朗 5 列架构：撤除高噪启停蓝开关列、裸敏感级别码与重复探活时间戳，还给表格清晰焦点与呼吸感 */
 const tableColumns = computed<DataTableColumns<Api.Metadata.Datasource>>(() => [
   {
     key: 'dsName',
-    title: '数据源名称 / 连接地址',
-    minWidth: 260,
-    sorter: (a, b) => (a.dsName || '').localeCompare(b.dsName || '', 'zh-CN'),
+    title: '数据源',
+    minWidth: 280,
     render: row => (
-      <div class="group flex items-center gap-9px">
-        <DatasourceTypeIcon type={row.dsType} size={28} class={row.status === '1' ? 'opacity-60' : ''} />
+      <div class="group flex items-center gap-10px">
+        <DatasourceTypeIcon type={row.dsType} size={28} class={row.status === '1' ? 'opacity-55' : ''} />
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-6px">
             <button
               type="button"
-              class="ds-focus-ring inline-flex max-w-full cursor-pointer items-center border-0 bg-transparent p-0 text-left text-13.5px text-[var(--ds-ink-primary)] font-600 transition-colors hover:text-[var(--ds-accent)]"
-              onClick={() => handleDetail(row)}
+              disabled={!canQueryDetail.value}
+              class={`ds-focus-ring inline-flex max-w-full items-center border-0 bg-transparent p-0 text-left text-13.5px text-[var(--ds-ink-primary)] font-600 transition-colors ${
+                canQueryDetail.value ? 'cursor-pointer hover:text-[var(--ds-accent)]' : 'cursor-default'
+              }`}
+              onClick={() => canQueryDetail.value && handleDetail(row)}
             >
               <span class="truncate" title={row.dsName}>
                 {row.dsName}
@@ -812,7 +828,10 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.Datasource>>(() => [
               </NTag>
             )}
           </div>
-          <div class="mt-1px flex items-center gap-4px">
+          <div class="mt-3px flex items-center gap-5px">
+            <span class="ds-engine-badge inline-flex shrink-0 items-center rd-4px border px-4px py-1px text-10px font-600 font-mono leading-none">
+              {getEngineShortLabel(row.dsType)}
+            </span>
             <span
               class="truncate text-11.5px text-[var(--ds-ink-tertiary)] font-mono"
               title={row.connSummary || '未配置连接地址'}
@@ -824,13 +843,13 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.Datasource>>(() => [
                 type="button"
                 aria-label={`复制 ${row.dsName} 连接地址`}
                 title="复制连接地址"
-                class="ds-focus-ring h-20px w-20px inline-flex shrink-0 cursor-pointer items-center justify-center rd-4px border-0 bg-transparent text-[var(--ds-ink-tertiary)] opacity-0 transition-opacity group-focus-within:opacity-100 hover:bg-black/6 hover:text-[var(--ds-ink-primary)] group-hover:opacity-100 dark:hover:bg-white/10"
+                class="ds-focus-ring h-18px w-18px inline-flex shrink-0 cursor-pointer items-center justify-center rd-4px border-0 bg-transparent text-[var(--ds-ink-tertiary)] opacity-0 transition-opacity group-focus-within:opacity-100 hover:bg-black/6 hover:text-[var(--ds-ink-primary)] group-hover:opacity-100 dark:hover:bg-white/10"
                 onClick={() => handleCopyConn(row)}
               >
                 {copiedDsId.value === String(row.dsId) ? (
-                  <IconCarbonCheckmark class="text-12px text-[var(--ds-ok)]" />
+                  <IconCarbonCheckmark class="text-11.5px text-[var(--ds-ok)]" />
                 ) : (
-                  <IconCarbonCopy class="text-11.5px" />
+                  <IconCarbonCopy class="text-11px" />
                 )}
               </button>
             )}
@@ -840,172 +859,140 @@ const tableColumns = computed<DataTableColumns<Api.Metadata.Datasource>>(() => [
     )
   },
   {
-    key: 'dsType',
-    title: '引擎 / 数据组织分类',
-    width: 176,
+    key: 'category',
+    title: '数据组织分类',
+    width: 148,
     render: row => (
-      <div class="flex flex-col items-start gap-4px">
-        <span class="ds-engine-badge inline-flex items-center rd-4px border px-5px py-1px text-11px font-600 font-mono leading-none">
-          {getEngineShortLabel(row.dsType)}
-        </span>
-        <OrgCategoryBadge
-          size="xs"
-          categoryId={row.categoryId}
-          code={row.categoryCode}
-          name={row.categoryName}
-          colorToken={row.categoryColorToken}
-          multiScope={row.orgScopeMode === 'MULTI'}
-        />
-      </div>
-    )
-  },
-  {
-    key: 'connectStatus',
-    title: '连通与探活',
-    width: 146,
-    render: row => (
-      <div class="flex flex-col gap-2px">
-        {renderStatusBadge(row)}
+      <span class="inline-flex max-w-full items-center gap-6px text-12.5px text-[var(--ds-ink-secondary)] font-500">
         <span
-          class="text-11.5px text-[var(--ds-ink-tertiary)] font-mono tabular-nums"
-          title={row.lastTestTime ? `最近探活：${row.lastTestTime}` : '尚未执行探活检测'}
-        >
-          {row.lastTestTime ? `探活 ${formatShortTime(row.lastTestTime)}` : '尚未探活'}
+          class="h-6px w-6px shrink-0 rd-full"
+          style={{ backgroundColor: getCategoryDotColor(row) }}
+        />
+        <span class="truncate" title={getCategoryDisplayName(row)}>
+          {getCategoryDisplayName(row)}
         </span>
-      </div>
+      </span>
     )
   },
   {
-    key: 'tableCount',
-    title: '元数据纳管',
-    width: 162,
-    sorter: (a, b) => (a.tableCount || 0) - (b.tableCount || 0),
+    key: 'ownership',
+    title: '归属应用 / 单位',
+    minWidth: 184,
+    render: row => {
+      const owner = getOwnershipLabel(row);
+      if (!owner) {
+        return <span class="text-12px text-[var(--ds-ink-tertiary)]">—</span>;
+      }
+      return (
+        <span class="block truncate text-12.5px text-[var(--ds-ink-secondary)]" title={owner}>
+          {owner}
+        </span>
+      );
+    }
+  },
+  {
+    key: 'healthAndSync',
+    title: '状态与同步',
+    width: 196,
     render: row => {
       const sync = getSyncMeta(row);
       return (
-        <div class="flex flex-col gap-2px">
+        <div class="flex flex-col gap-3px">
           <div class="flex items-center gap-6px">
+            {renderStatusBadge(row)}
+          </div>
+          <div class="flex items-center gap-6px text-11.5px font-mono tabular-nums">
             <button
               type="button"
-              class={`ds-focus-ring cursor-pointer border-0 bg-transparent p-0 text-left text-12.5px font-mono tabular-nums transition-colors hover:text-[var(--ds-accent)] ${
+              disabled={(row.tableCount || 0) > 0 ? !canOpenExplorer.value : !canOpenSyncDrawer.value}
+              class={`ds-focus-ring shrink-0 border-0 bg-transparent p-0 text-left transition-colors ${
+                ((row.tableCount || 0) > 0 ? canOpenExplorer.value : canOpenSyncDrawer.value)
+                  ? 'cursor-pointer hover:text-[var(--ds-accent)]'
+                  : 'cursor-default'
+              } ${
                 (row.tableCount || 0) > 0
-                  ? 'text-[var(--ds-ink-primary)] font-600'
+                  ? 'text-[var(--ds-ink-secondary)] font-600'
                   : 'text-[var(--ds-ink-tertiary)] font-400'
               }`}
-              onClick={() => ((row.tableCount || 0) > 0 ? handleOpenExplorer(row) : handleOpenSyncSchedule(row))}
+              onClick={() => {
+                if ((row.tableCount || 0) > 0) {
+                  if (canOpenExplorer.value) handleOpenExplorer(row);
+                } else if (canOpenSyncDrawer.value) {
+                  handleOpenSyncSchedule(row);
+                }
+              }}
             >
               {(row.tableCount || 0) > 0 ? `${row.tableCount} 张表` : '待同步'}
             </button>
             {sync.scheduled && (
-              <span class="inline-flex items-center rd-4px bg-[var(--ds-accent-soft)] px-5px py-1px text-10.5px text-[var(--ds-accent)] font-500 leading-none">
+              <span class="inline-flex shrink-0 items-center rd-4px bg-[var(--ds-surface-subtle)] px-4px py-1px text-10px text-[var(--ds-ink-secondary)] font-500 font-sans leading-none">
                 定时
               </span>
             )}
-          </div>
-          <span
-            class={`truncate text-11.5px font-mono tabular-nums ${sync.toneCls}`}
-            title={row.lastSyncTime ? `最近同步：${row.lastSyncTime}` : '暂无元数据同步记录'}
-          >
-            {sync.text}
-          </span>
-        </div>
-      );
-    }
-  },
-  {
-    key: 'ownership',
-    title: '归属与分级',
-    width: 164,
-    render: row => {
-      const owner = getOwnershipLabel(row);
-      const level = row.defaultSensitivityLevel?.trim();
-      if (!owner && !level) {
-        return <span class="text-12px text-[var(--ds-ink-tertiary)]">—</span>;
-      }
-      return (
-        <div class="flex flex-col gap-2px">
-          {owner ? (
-            <span class="truncate text-12.5px text-[var(--ds-ink-secondary)]" title={owner}>
-              {owner}
+            <span
+              class={`truncate ${sync.toneCls}`}
+              title={row.lastSyncTime ? `最近同步：${row.lastSyncTime}` : '暂无元数据同步记录'}
+            >
+              {sync.text}
             </span>
-          ) : (
-            <span class="text-11.5px text-[var(--ds-ink-tertiary)]">未关联归属</span>
-          )}
-          {level && (
-            <div>
-              <span class="inline-flex items-center rd-4px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] px-5px py-1px text-10.5px text-[var(--ds-ink-secondary)] font-500 leading-none">
-                {level}
-              </span>
-            </div>
-          )}
+          </div>
         </div>
       );
     }
-  },
-  {
-    key: 'status',
-    title: '启停',
-    width: 66,
-    align: 'center',
-    render: row => (
-      <NSwitch
-        size="small"
-        aria-label={row.status === '0' ? `停用 ${row.dsName}` : `启用 ${row.dsName}`}
-        value={row.status === '0'}
-        disabled={!hasAuth('metadata:datasource:edit')}
-        onUpdateValue={val => handleToggleStatus(row, val)}
-      />
-    )
   },
   {
     key: 'operate',
     title: '操作',
-    width: 158,
+    width: 146,
     align: 'right',
     fixed: 'right',
-    render: row => (
-      <div class="inline-flex items-center justify-end gap-4px">
-        {hasAuth('metadata:catalog:list') && (
-          <NButton
-            size="small"
-            secondary
-            type={row.status === '1' ? 'default' : 'primary'}
-            onClick={() => handleOpenExplorer(row)}
+    render: row => {
+      const isInactive = row.status === '1' || row.connectStatus === '2';
+      return (
+        <div class="inline-flex items-center justify-end gap-4px">
+          {hasAuth('metadata:catalog:list') && (
+            <button
+              type="button"
+              class={`ds-focus-ring ds-row-action-btn inline-flex h-26px cursor-pointer items-center rd-6px px-9px text-12px font-500 ${
+                isInactive ? 'is-muted' : ''
+              }`}
+              onClick={() => handleOpenExplorer(row)}
+            >
+              {row.status === '1' ? '只读浏览' : '元数据'}
+            </button>
+          )}
+          {hasAuth('metadata:datasource:test') && (
+            <NTooltip trigger="hover">
+              {{
+                trigger: () => (
+                  <NButton
+                    size="small"
+                    quaternary
+                    circle
+                    aria-label={`测试 ${row.dsName} 连通性`}
+                    loading={testingIds.value.has(String(row.dsId))}
+                    onClick={() => handleQuickTest(row)}
+                  >
+                    {{ icon: () => <IconCarbonPlug class="text-14px text-[var(--ds-ink-tertiary)]" /> }}
+                  </NButton>
+                ),
+                default: () => '一键探活'
+              }}
+            </NTooltip>
+          )}
+          <NDropdown
+            trigger="click"
+            placement="bottom-end"
+            options={getRowOverflowOptions(row)}
+            onSelect={key => handleMoreAction(String(key), row)}
           >
-            {row.status === '1' ? '只读浏览' : '元数据'}
-          </NButton>
-        )}
-        {hasAuth('metadata:datasource:test') && (
-          <NTooltip trigger="hover">
-            {{
-              trigger: () => (
-                <NButton
-                  size="small"
-                  quaternary
-                  circle
-                  aria-label={`测试 ${row.dsName} 连通性`}
-                  loading={testingIds.value.has(String(row.dsId))}
-                  onClick={() => handleQuickTest(row)}
-                >
-                  {{ icon: () => <IconCarbonPlug class="text-15px text-[var(--ds-ink-secondary)]" /> }}
-                </NButton>
-              ),
-              default: () => '一键探活'
-            }}
-          </NTooltip>
-        )}
-        <NDropdown
-          trigger="click"
-          placement="bottom-end"
-          options={getRowOverflowOptions(row)}
-          onSelect={key => handleMoreAction(String(key), row)}
-        >
-          <NButton size="small" quaternary circle aria-label={`更多操作：${row.dsName}`}>
-            {{ icon: () => <IconCarbonOverflowMenuHorizontal class="text-15px text-[var(--ds-ink-secondary)]" /> }}
-          </NButton>
-        </NDropdown>
-      </div>
-    )
+            <NButton size="small" quaternary circle aria-label={`更多操作：${row.dsName}`}>
+              {{ icon: () => <IconCarbonOverflowMenuHorizontal class="text-14px text-[var(--ds-ink-tertiary)]" /> }}
+            </NButton>
+          </NDropdown>
+        </div>
+      );
+    }
   }
 ]);
 
@@ -1032,28 +1019,28 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ds-workspace ds-theme-scope min-h-full flex flex-col gap-12px">
+  <div class="ds-workspace ds-theme-scope min-h-500px flex-col-stretch overflow-hidden lt-sm:overflow-auto">
     <!-- 主容器：冷静精密仪器风双栏工作区 -->
     <section
-      class="flex flex-1 flex-col overflow-hidden rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)]"
+      class="min-h-0 flex flex-1 flex-col overflow-hidden rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)] shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.28)]"
     >
-      <!-- 1. 单行三分组工具栏（Leading / Center / Trailing） -->
+      <!-- 1. 统一单层精密顶栏（合并状态筛选与工具栏，拆掉第二层冗余横栏、消除重复标题） -->
       <header
-        class="flex flex-wrap items-center justify-between gap-10px border-b border-[var(--ds-border)] px-14px py-10px"
+        class="ds-toolbar flex shrink-0 flex-wrap items-center justify-between gap-10px border-b border-[var(--ds-border)] px-16px py-10px"
       >
-        <!-- Leading：侧栏切换 + 当前范围标题 -->
-        <div class="min-w-0 flex items-center gap-8px">
+        <!-- Leading：侧栏切换 + 精简状态分段筛选（仅展示核心态与非零态） -->
+        <div class="min-w-0 flex flex-wrap items-center gap-8px">
           <NTooltip trigger="hover">
             <template #trigger>
               <button
                 type="button"
                 :aria-label="sidebarCollapsed ? '展开分类目录' : '收起分类目录'"
                 :aria-expanded="!sidebarCollapsed"
-                class="ds-focus-ring hidden h-30px w-30px shrink-0 cursor-pointer items-center justify-center rd-7px border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-ink-secondary)] transition-colors lg:inline-flex hover:border-[var(--ds-border-strong)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+                class="ds-focus-ring ds-tool-btn hidden h-30px w-30px shrink-0 cursor-pointer items-center justify-center rd-8px lg:inline-flex"
                 @click="sidebarCollapsed = !sidebarCollapsed"
               >
-                <icon-carbon-side-panel-open v-if="sidebarCollapsed" class="text-16px" />
-                <icon-carbon-side-panel-close v-else class="text-16px" />
+                <icon-carbon-side-panel-open v-if="sidebarCollapsed" class="text-15px" />
+                <icon-carbon-side-panel-close v-else class="text-15px" />
               </button>
             </template>
             {{ sidebarCollapsed ? '展开分类目录' : '收起分类目录' }}
@@ -1062,24 +1049,38 @@ onBeforeUnmount(() => {
           <button
             type="button"
             aria-label="打开分类目录"
-            class="ds-focus-ring inline-flex h-30px shrink-0 cursor-pointer items-center gap-5px rd-7px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-10px text-13px text-[var(--ds-ink-secondary)] transition-colors lg:hidden hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+            class="ds-focus-ring ds-tool-btn inline-flex h-30px shrink-0 cursor-pointer items-center gap-5px rd-8px px-10px text-12.5px lg:hidden"
             @click="mobileSidebarVisible = true"
           >
-            <icon-carbon-side-panel-open class="text-15px" />
+            <icon-carbon-side-panel-open class="text-14px" />
             <span>分类</span>
           </button>
 
-          <h1 class="m-0 truncate text-16px text-[var(--ds-ink-primary)] font-600 leading-22px">
-            {{ selectedCategoryName }}
-          </h1>
-          <span
-            class="shrink-0 rd-full bg-[var(--ds-surface-subtle)] px-8px py-1px text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums"
+          <div
+            role="group"
+            aria-label="按连通状态筛选"
+            class="ds-segmented inline-flex h-30px items-center gap-2px rd-8px p-2px"
           >
-            {{ total }}
-          </span>
+            <button
+              v-for="pill in visibleStatusPills"
+              :key="pill.label"
+              type="button"
+              :aria-pressed="isHealthPillActive(pill)"
+              class="ds-focus-ring ds-seg-btn inline-flex h-26px cursor-pointer items-center gap-5px rd-6px border-0 px-9px text-12px"
+              :class="isHealthPillActive(pill) ? 'is-selected' : ''"
+              @click="handleSelectHealthPill(pill)"
+            >
+              <span v-if="pill.tone === 'ok'" class="h-6px w-6px shrink-0 rd-full bg-[var(--ds-ok-bar)]" />
+              <span v-else-if="pill.tone === 'err'" class="h-6px w-6px shrink-0 rd-full bg-[var(--ds-err-bar)]" />
+              <span v-else-if="pill.tone === 'warn'" class="h-6px w-6px shrink-0 rd-full bg-[var(--ds-warn-bar)]" />
+              <span v-else-if="pill.tone === 'muted'" class="h-6px w-6px shrink-0 rd-full bg-[var(--ds-muted-bar)]" />
+              <span>{{ pill.label }}</span>
+              <span class="text-11px font-mono tabular-nums opacity-75">{{ pill.count }}</span>
+            </button>
+          </div>
         </div>
 
-        <!-- Center：实时搜索 + 筛选 Popover + 分段视图切换 -->
+        <!-- Center：Spotlight 风格搜索 + 筛选 Popover + 分段视图切换 -->
         <div class="flex flex-1 flex-wrap items-center justify-start gap-8px xl:justify-center">
           <NInput
             ref="searchInputRef"
@@ -1088,7 +1089,7 @@ onBeforeUnmount(() => {
             placeholder="搜索名称、主机或来源应用…"
             clearable
             aria-label="搜索数据源"
-            class="max-w-300px min-w-180px flex-1"
+            class="ds-search-input max-w-290px min-w-180px flex-1"
             @update:value="handleKeywordInput"
             @keyup.enter="handleSearch"
           >
@@ -1097,7 +1098,7 @@ onBeforeUnmount(() => {
             </template>
             <template v-if="!searchParams.keyword" #suffix>
               <kbd
-                class="hidden rd-4px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] px-5px py-1px text-11px text-[var(--ds-ink-tertiary)] font-mono sm:inline-block"
+                class="hidden rd-4px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-5px py-1px text-10.5px text-[var(--ds-ink-tertiary)] font-mono leading-none sm:inline-block"
               >
                 /
               </kbd>
@@ -1117,18 +1118,14 @@ onBeforeUnmount(() => {
                 type="button"
                 aria-label="按连接大类与引擎类型筛选"
                 :aria-expanded="filterPopoverVisible"
-                class="ds-focus-ring inline-flex h-30px cursor-pointer items-center gap-6px rd-7px border px-10px text-13px transition-colors"
-                :class="
-                  activePopoverFilterCount > 0
-                    ? 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-accent)] font-500'
-                    : 'border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-ink-secondary)] hover:border-[var(--ds-border-strong)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]'
-                "
+                class="ds-focus-ring ds-tool-btn inline-flex h-30px cursor-pointer items-center gap-5px rd-8px px-10px text-12.5px"
+                :class="activePopoverFilterCount > 0 ? 'is-active' : ''"
               >
-                <icon-carbon-filter class="text-14px" />
+                <icon-carbon-filter class="text-13.5px" />
                 <span>筛选</span>
                 <span
                   v-if="activePopoverFilterCount > 0"
-                  class="inline-flex h-18px min-w-18px items-center justify-center rd-full bg-[var(--ds-accent)] px-5px text-11px text-white font-600 font-mono tabular-nums"
+                  class="inline-flex h-16px min-w-16px items-center justify-center rd-full bg-[var(--ds-accent)] px-4px text-10.5px text-white font-600 font-mono tabular-nums"
                 >
                   {{ activePopoverFilterCount }}
                 </span>
@@ -1192,55 +1189,50 @@ onBeforeUnmount(() => {
             </div>
           </NPopover>
 
-          <!-- 分段视图切换器（默认列表，支持切换紧凑卡片） -->
+          <!-- 分段视图切换器（Apple 风格分段器，统一 30px 高度） -->
           <div
             role="group"
             aria-label="切换数据源展示视图"
-            class="inline-flex items-center rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] p-2px"
+            class="ds-segmented inline-flex h-30px items-center rd-8px p-2px"
           >
             <button
               type="button"
               :aria-pressed="viewMode === 'table'"
               aria-label="列表视图"
-              class="ds-focus-ring inline-flex h-26px cursor-pointer items-center gap-5px rd-6px border-0 px-9px text-12.5px transition-colors"
-              :class="
-                viewMode === 'table'
-                  ? 'bg-[var(--ds-surface)] text-[var(--ds-ink-primary)] font-600 shadow-xs'
-                  : 'bg-transparent text-[var(--ds-ink-secondary)] hover:text-[var(--ds-ink-primary)]'
-              "
+              class="ds-focus-ring ds-seg-btn inline-flex h-26px cursor-pointer items-center gap-5px rd-6px border-0 px-10px text-12px"
+              :class="viewMode === 'table' ? 'is-selected' : ''"
               @click="viewMode = 'table'"
             >
-              <icon-carbon-list class="text-14px" />
+              <icon-carbon-list class="text-13.5px" />
               <span>列表</span>
             </button>
             <button
               type="button"
               :aria-pressed="viewMode === 'card'"
               aria-label="卡片视图"
-              class="ds-focus-ring inline-flex h-26px cursor-pointer items-center gap-5px rd-6px border-0 px-9px text-12.5px transition-colors"
-              :class="
-                viewMode === 'card'
-                  ? 'bg-[var(--ds-surface)] text-[var(--ds-ink-primary)] font-600 shadow-xs'
-                  : 'bg-transparent text-[var(--ds-ink-secondary)] hover:text-[var(--ds-ink-primary)]'
-              "
+              class="ds-focus-ring ds-seg-btn inline-flex h-26px cursor-pointer items-center gap-5px rd-6px border-0 px-10px text-12px"
+              :class="viewMode === 'card' ? 'is-selected' : ''"
               @click="viewMode = 'card'"
             >
-              <icon-carbon-grid class="text-14px" />
+              <icon-carbon-grid class="text-13.5px" />
               <span>卡片</span>
             </button>
           </div>
         </div>
 
-        <!-- Trailing：全部探活 + 回收站巡检 + 唯一突出主 CTA -->
-        <div class="flex shrink-0 items-center gap-8px">
+        <!-- Trailing：轻质次要操作 + 唯一突出主 CTA（严格 30px 对齐） -->
+        <div class="flex shrink-0 items-center gap-7px">
           <NTooltip v-if="hasAuth('metadata:datasource:test')" trigger="hover">
             <template #trigger>
-              <NButton size="small" :loading="probingAll" @click="handleProbeAll">
-                <template #icon>
-                  <icon-carbon-plug />
-                </template>
-                全部探活
-              </NButton>
+              <button
+                type="button"
+                :disabled="probingAll"
+                class="ds-focus-ring ds-tool-btn inline-flex h-30px cursor-pointer items-center gap-5px rd-8px px-10px text-12.5px disabled:cursor-not-allowed disabled:opacity-60"
+                @click="handleProbeAll"
+              >
+                <icon-carbon-plug class="text-13.5px" :class="probingAll ? 'animate-pulse' : ''" />
+                <span>{{ probingAll ? '探活中…' : '全部探活' }}</span>
+              </button>
             </template>
             立即并发检测全部启用数据源连通状态（后台每 5 分钟自动巡检）
           </NTooltip>
@@ -1250,14 +1242,14 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 aria-label="打开数据源回收站与孤儿元数据巡检"
-                class="ds-focus-ring inline-flex h-30px cursor-pointer items-center gap-5px rd-7px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-10px text-13px text-[var(--ds-ink-secondary)] transition-colors hover:border-[var(--ds-border-strong)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+                class="ds-focus-ring ds-tool-btn inline-flex h-30px cursor-pointer items-center gap-5px rd-8px px-10px text-12.5px"
                 @click="openRecycleDrawer('recycle')"
               >
-                <icon-carbon-trash-can class="text-14px" />
+                <icon-carbon-trash-can class="text-13.5px" />
                 <span>回收站</span>
                 <span
                   v-if="recycleTotalBadge > 0"
-                  class="rd-full bg-[var(--ds-warn-soft)] px-6px py-1px text-11px text-[var(--ds-warn)] font-600 font-mono tabular-nums"
+                  class="rd-full bg-[var(--ds-warn-soft)] px-5px py-1px text-10.5px text-[var(--ds-warn)] font-600 font-mono leading-none tabular-nums"
                 >
                   {{ recycleTotalBadge }}
                 </span>
@@ -1266,160 +1258,90 @@ onBeforeUnmount(() => {
             数据源回收站与孤儿元数据巡检
           </NTooltip>
 
-          <NButton v-if="hasAuth('metadata:datasource:add')" type="primary" size="small" @click="handleAdd">
-            <template #icon>
-              <icon-carbon-add />
-            </template>
-            新建数据源
-          </NButton>
+          <button
+            v-if="hasAuth('metadata:datasource:add')"
+            type="button"
+            class="ds-focus-ring ds-primary-btn inline-flex h-30px cursor-pointer items-center gap-5px rd-8px px-12px text-12.5px font-500"
+            @click="handleAdd"
+          >
+            <icon-carbon-add class="text-15px" />
+            <span>新建数据源</span>
+          </button>
         </div>
       </header>
 
-      <!-- 2. 标志性全局健康态势丝带（4px 精密比例条 + 互斥过滤胶囊） -->
-      <div class="border-b border-[var(--ds-border)] bg-[var(--ds-surface-subtle)]">
-        <!-- 4px 精密比例条 -->
-        <div
-          role="img"
-          :aria-label="healthAriaLabel"
-          :title="healthAriaLabel"
-          class="h-4px w-full flex overflow-hidden bg-[var(--ds-border)]"
+      <!-- 2. 按需活跃筛选条（仅在选中分类/大类/引擎筛选时出现，默认零占位） -->
+      <div
+        v-if="selectedSourceCategoryLabel || selectedDsTypeLabel || searchParams.categoryId"
+        class="flex shrink-0 flex-wrap items-center gap-6px border-b border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] px-16px py-7px text-12px"
+      >
+        <span class="text-[var(--ds-ink-tertiary)]">已筛选：</span>
+        <span
+          v-if="searchParams.categoryId"
+          class="inline-flex h-24px items-center gap-4px rd-full border border-[var(--ds-border)] bg-[var(--ds-surface)] px-9px text-[var(--ds-ink-secondary)]"
         >
-          <template v-if="!healthRatio.empty">
-            <div
-              v-if="healthRatio.onlinePct > 0"
-              class="ds-bar-seg h-full bg-[var(--ds-ok-bar)]"
-              :style="{ width: `${healthRatio.onlinePct}%` }"
-            />
-            <div
-              v-if="healthRatio.untestedPct > 0"
-              class="ds-bar-seg h-full bg-[var(--ds-warn-bar)]"
-              :style="{ width: `${healthRatio.untestedPct}%` }"
-            />
-            <div
-              v-if="healthRatio.offlinePct > 0"
-              class="ds-bar-seg h-full bg-[var(--ds-err-bar)]"
-              :style="{ width: `${healthRatio.offlinePct}%` }"
-            />
-            <div
-              v-if="healthRatio.disabledPct > 0"
-              class="ds-bar-seg h-full bg-[var(--ds-muted-bar)]"
-              :style="{ width: `${healthRatio.disabledPct}%` }"
-            />
-          </template>
-        </div>
+          <span>组织分类：{{ selectedCategoryName }}</span>
+          <button
+            type="button"
+            aria-label="清除分类筛选"
+            class="ds-focus-ring inline-flex h-16px w-16px cursor-pointer items-center justify-center rd-full border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
+            @click="searchParams.categoryId = null"
+          >
+            <icon-carbon-close class="text-11px" />
+          </button>
+        </span>
 
-        <div class="flex flex-wrap items-center justify-between gap-8px px-14px py-8px">
-          <!-- 左侧：图形+颜色+计数 健康快捷胶囊 -->
-          <div role="group" aria-label="按连通状态筛选" class="flex flex-wrap items-center gap-6px">
-            <button
-              v-for="pill in statusPills"
-              :key="pill.label"
-              type="button"
-              :aria-pressed="isHealthPillActive(pill)"
-              class="ds-focus-ring inline-flex h-28px cursor-pointer items-center gap-6px rd-7px border px-10px text-13px transition-colors"
-              :class="
-                isHealthPillActive(pill)
-                  ? pill.tone === 'ok'
-                    ? 'border-[var(--ds-ok)] bg-[var(--ds-ok-soft)] text-[var(--ds-ok)] font-600'
-                    : pill.tone === 'warn'
-                      ? 'border-[var(--ds-warn)] bg-[var(--ds-warn-soft)] text-[var(--ds-warn)] font-600'
-                      : pill.tone === 'err'
-                        ? 'border-[var(--ds-err)] bg-[var(--ds-err-soft)] text-[var(--ds-err)] font-600'
-                        : pill.tone === 'muted'
-                          ? 'border-[var(--ds-border-strong)] bg-[var(--ds-muted-soft)] text-[var(--ds-ink-primary)] font-600'
-                          : 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-accent)] font-600'
-                  : 'border-transparent bg-transparent text-[var(--ds-ink-secondary)] hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]'
-              "
-              @click="handleSelectHealthPill(pill)"
-            >
-              <span v-if="pill.tone === 'ok'" class="h-7px w-7px shrink-0 rd-full bg-[var(--ds-ok-bar)]" />
-              <icon-carbon-warning-alt v-else-if="pill.tone === 'warn'" class="text-13px text-[var(--ds-warn)]" />
-              <icon-carbon-misuse-outline v-else-if="pill.tone === 'err'" class="text-13px text-[var(--ds-err)]" />
-              <icon-carbon-pause-outline
-                v-else-if="pill.tone === 'muted'"
-                class="text-13px text-[var(--ds-ink-tertiary)]"
-              />
-              <span>{{ pill.label }}</span>
-              <span class="text-12px font-mono tabular-nums opacity-85">{{ pill.count }}</span>
-            </button>
-          </div>
+        <span
+          v-if="selectedSourceCategoryLabel"
+          class="inline-flex h-24px items-center gap-4px rd-full border border-[var(--ds-border)] bg-[var(--ds-surface)] px-9px text-[var(--ds-ink-secondary)]"
+        >
+          <span>大类：{{ selectedSourceCategoryLabel }}</span>
+          <button
+            type="button"
+            aria-label="清除连接大类筛选"
+            class="ds-focus-ring inline-flex h-16px w-16px cursor-pointer items-center justify-center rd-full border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
+            @click="
+              searchParams.sourceCategory = null;
+              handleSearch();
+            "
+          >
+            <icon-carbon-close class="text-11px" />
+          </button>
+        </span>
 
-          <!-- 右侧：已生效筛选 Chips 或 全盘引擎/完整度遥测摘要 -->
-          <div class="flex flex-wrap items-center gap-6px text-12px">
-            <template v-if="selectedSourceCategoryLabel || selectedDsTypeLabel || searchParams.categoryId">
-              <span
-                v-if="searchParams.categoryId"
-                class="inline-flex h-24px items-center gap-4px rd-6px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-8px text-[var(--ds-ink-secondary)]"
-              >
-                <span>组织分类：{{ selectedCategoryName }}</span>
-                <button
-                  type="button"
-                  aria-label="清除分类筛选"
-                  class="ds-focus-ring inline-flex h-18px w-18px cursor-pointer items-center justify-center rd-4px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
-                  @click="searchParams.categoryId = null"
-                >
-                  <icon-carbon-close class="text-12px" />
-                </button>
-              </span>
+        <span
+          v-if="selectedDsTypeLabel"
+          class="inline-flex h-24px items-center gap-4px rd-full border border-[var(--ds-border)] bg-[var(--ds-surface)] px-9px text-[var(--ds-ink-secondary)]"
+        >
+          <span>引擎：{{ selectedDsTypeLabel }}</span>
+          <button
+            type="button"
+            aria-label="清除引擎类型筛选"
+            class="ds-focus-ring inline-flex h-16px w-16px cursor-pointer items-center justify-center rd-full border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
+            @click="
+              searchParams.dsType = null;
+              handleSearch();
+            "
+          >
+            <icon-carbon-close class="text-11px" />
+          </button>
+        </span>
 
-              <span
-                v-if="selectedSourceCategoryLabel"
-                class="inline-flex h-24px items-center gap-4px rd-6px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-8px text-[var(--ds-ink-secondary)]"
-              >
-                <span>大类：{{ selectedSourceCategoryLabel }}</span>
-                <button
-                  type="button"
-                  aria-label="清除连接大类筛选"
-                  class="ds-focus-ring inline-flex h-18px w-18px cursor-pointer items-center justify-center rd-4px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
-                  @click="
-                    searchParams.sourceCategory = null;
-                    handleSearch();
-                  "
-                >
-                  <icon-carbon-close class="text-12px" />
-                </button>
-              </span>
-
-              <span
-                v-if="selectedDsTypeLabel"
-                class="inline-flex h-24px items-center gap-4px rd-6px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-8px text-[var(--ds-ink-secondary)]"
-              >
-                <span>引擎：{{ selectedDsTypeLabel }}</span>
-                <button
-                  type="button"
-                  aria-label="清除引擎类型筛选"
-                  class="ds-focus-ring inline-flex h-18px w-18px cursor-pointer items-center justify-center rd-4px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary)] hover:text-[var(--ds-ink-primary)]"
-                  @click="
-                    searchParams.dsType = null;
-                    handleSearch();
-                  "
-                >
-                  <icon-carbon-close class="text-12px" />
-                </button>
-              </span>
-
-              <button
-                type="button"
-                class="ds-focus-ring cursor-pointer border-0 bg-transparent px-4px text-12px text-[var(--ds-accent)] hover:underline"
-                @click="handleReset"
-              >
-                重置全部
-              </button>
-            </template>
-
-            <span v-else class="text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums">
-              已接入 {{ activeTypeCount }} 类引擎 · 纳管 {{ stats.totalTableCount || 0 }} 张表 · 后台每 5 分钟自动巡检
-            </span>
-          </div>
-        </div>
+        <button
+          type="button"
+          class="ds-focus-ring cursor-pointer border-0 bg-transparent px-4px text-12px text-[var(--ds-accent)] font-500 hover:underline"
+          @click="handleReset"
+        >
+          重置全部
+        </button>
       </div>
 
-      <!-- 3. 主体双栏：可折叠左侧分类目录 + 右侧资产画布 -->
-      <div class="min-h-540px flex flex-1">
-        <!-- 桌面端可折叠分类目录 -->
+      <!-- 3. 主体双栏：轻盈可折叠左侧分类目录 + 宽敞右侧资产画布 -->
+      <div class="min-h-0 flex flex-1 overflow-hidden">
+        <!-- 桌面端可折叠分类目录（收紧至 208px，减轻与系统主菜单的双侧栏挤压感） -->
         <aside
           v-show="!sidebarCollapsed"
-          class="hidden w-216px shrink-0 border-r border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] lg:block"
+          class="hidden min-h-0 w-208px shrink-0 overflow-hidden border-r border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] lg:block"
         >
           <CategoryTreePanel
             v-model:selected-id="searchParams.categoryId"
@@ -1432,300 +1354,324 @@ onBeforeUnmount(() => {
           />
         </aside>
 
-        <!-- 主内容区 -->
-        <main class="min-w-0 flex flex-1 flex-col bg-[var(--ds-canvas)] p-16px">
-          <NSpin :show="loading" class="flex-1">
+        <!-- 主内容区（表格无缝贴边、卡片柔和底布，内容独立滚动、分页栏常驻吸底） -->
+        <main
+          class="min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden"
+          :class="
+            viewMode === 'table' && (rows.length > 0 || loading) ? 'bg-[var(--ds-surface)]' : 'bg-[var(--ds-canvas)]'
+          "
+        >
+          <NSpin
+            :show="loading"
+            class="min-h-0 flex flex-1 flex-col overflow-hidden"
+            content-class="min-h-0 flex flex-1 flex-col overflow-hidden"
+          >
             <!-- 空态 -->
-            <div
-              v-if="!loading && rows.length === 0"
-              class="min-h-360px flex flex-col items-center justify-center gap-12px rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-24px py-40px text-center"
-            >
-              <div
-                class="h-48px w-48px flex items-center justify-center rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] text-[var(--ds-ink-tertiary)]"
-              >
-                <icon-carbon-data-base class="text-24px" />
-              </div>
-              <div class="text-15px text-[var(--ds-ink-primary)] font-600">
-                {{ hasActiveFilters ? '当前筛选条件下暂无数据源' : '尚未纳管任何数据源' }}
-              </div>
-              <div class="max-w-420px text-13px text-[var(--ds-ink-tertiary)] leading-relaxed">
-                {{
-                  hasActiveFilters
-                    ? '可调整搜索关键词、连通状态或连接大类筛选，或一键重置恢复全部列表。'
-                    : '点击右上角「新建数据源」，通过连接向导完成测试连通并自动同步元数据表结构。'
-                }}
-              </div>
-              <div class="mt-4px flex items-center gap-8px">
-                <NButton v-if="hasActiveFilters" size="small" @click="handleReset">重置筛选</NButton>
-                <NButton v-if="hasAuth('metadata:datasource:add')" type="primary" size="small" @click="handleAdd">
-                  <template #icon>
-                    <icon-carbon-add />
-                  </template>
-                  新建数据源
-                </NButton>
-              </div>
-            </div>
-
-            <!-- 紧凑卡片视图（3~4 列自适应高密卡片，高度 ~138px，一屏 9~12 张） -->
-            <div
-              v-else-if="viewMode === 'card'"
-              class="grid grid-cols-1 gap-12px sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
-            >
-              <article
-                v-for="row in rows"
-                :key="String(row.dsId)"
-                class="ds-card group flex flex-col justify-between gap-10px rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface)] p-12px"
-                :class="row.status === '1' ? 'ds-card-disabled' : ''"
-              >
-                <!-- 头部：28px 图标 + 单行名称 + 右上连通状态 + 更多菜单 -->
-                <div class="flex items-start gap-9px">
-                  <DatasourceTypeIcon
-                    :type="row.dsType"
-                    :size="28"
-                    class="mt-1px shrink-0"
-                    :class="row.status === '1' ? 'opacity-60' : ''"
-                  />
-
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-6px">
-                      <button
-                        type="button"
-                        :title="row.dsName"
-                        class="ds-focus-ring min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-13.5px text-[var(--ds-ink-primary)] font-600 leading-18px transition-colors hover:text-[var(--ds-accent)]"
-                        @click="handleDetail(row)"
-                      >
-                        {{ row.dsName }}
-                      </button>
-
-                      <NTooltip
-                        v-if="getStatusMeta(row).kind === 'offline' && row.lastProbeError"
-                        trigger="hover"
-                        style="max-width: 320px"
-                      >
-                        <template #trigger>
-                          <span
-                            class="inline-flex shrink-0 cursor-help items-center gap-4px text-11.5px font-500"
-                            :class="getStatusMeta(row).colorCls"
-                          >
-                            <icon-carbon-misuse-outline class="shrink-0 text-12px" />
-                            <span>{{ getStatusMeta(row).label }}</span>
-                          </span>
-                        </template>
-                        离线原因：{{ row.lastProbeError }}
-                      </NTooltip>
-                      <span
-                        v-else
-                        class="inline-flex shrink-0 items-center gap-4px text-11.5px font-500"
-                        :class="getStatusMeta(row).colorCls"
-                      >
-                        <span
-                          v-if="getStatusMeta(row).kind === 'online'"
-                          class="ds-live-dot h-6px w-6px shrink-0 rd-full bg-[var(--ds-ok-bar)]"
-                        />
-                        <icon-carbon-warning-alt
-                          v-else-if="getStatusMeta(row).kind === 'untested'"
-                          class="shrink-0 text-12px"
-                        />
-                        <icon-carbon-misuse-outline
-                          v-else-if="getStatusMeta(row).kind === 'offline'"
-                          class="shrink-0 text-12px"
-                        />
-                        <icon-carbon-pause-outline v-else class="shrink-0 text-12px" />
-                        <span>{{ getStatusMeta(row).label }}</span>
-                        <span
-                          v-if="getOnlineLatencyLabel(row)"
-                          class="text-10.5px text-[var(--ds-ink-tertiary)] font-mono tabular-nums"
-                        >
-                          {{ getOnlineLatencyLabel(row) }}
-                        </span>
-                      </span>
-
-                      <NDropdown
-                        trigger="click"
-                        placement="bottom-end"
-                        :options="getRowOverflowOptions(row)"
-                        @select="key => handleMoreAction(String(key), row)"
-                      >
-                        <button
-                          type="button"
-                          :aria-label="`更多操作：${row.dsName}`"
-                          title="更多操作"
-                          class="ds-focus-ring h-22px w-22px flex shrink-0 cursor-pointer items-center justify-center rd-5px border-0 bg-transparent text-[var(--ds-ink-tertiary)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
-                        >
-                          <icon-carbon-overflow-menu-horizontal class="text-14px" />
-                        </button>
-                      </NDropdown>
-                    </div>
-
-                    <!-- 引擎 + 分类 + 有值才显的归属/敏感级别 -->
-                    <div
-                      class="mt-4px flex flex-wrap items-center gap-x-5px gap-y-2px text-11.5px text-[var(--ds-ink-tertiary)]"
-                    >
-                      <span
-                        class="ds-engine-badge inline-flex items-center rd-4px border px-4px py-1px text-10.5px font-600 font-mono leading-none"
-                      >
-                        {{ getEngineShortLabel(row.dsType) }}
-                      </span>
-                      <OrgCategoryBadge
-                        size="xs"
-                        :category-id="row.categoryId"
-                        :code="row.categoryCode"
-                        :name="row.categoryName"
-                        :color-token="row.categoryColorToken"
-                        :multi-scope="row.orgScopeMode === 'MULTI'"
-                      />
-                      <template v-if="getOwnershipLabel(row)">
-                        <span aria-hidden="true">·</span>
-                        <span class="max-w-110px truncate" :title="getOwnershipLabel(row)">
-                          {{ getOwnershipLabel(row) }}
-                        </span>
-                      </template>
-                      <span
-                        v-if="row.defaultSensitivityLevel?.trim()"
-                        class="rd-4px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] px-4px py-1px text-10.5px text-[var(--ds-ink-secondary)] font-500 leading-none"
-                      >
-                        {{ row.defaultSensitivityLevel }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- 精简连接地址行（无外框，悬停即复制） -->
+            <div v-if="!loading && rows.length === 0" class="min-h-0 flex-1 overflow-hidden">
+              <NScrollbar class="h-full" content-class="p-16px">
                 <div
-                  class="flex items-center justify-between gap-4px rd-6px bg-[var(--ds-surface-subtle)] px-8px py-4px"
+                  class="min-h-360px flex flex-col items-center justify-center gap-12px rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)] px-24px py-40px text-center"
                 >
-                  <span
-                    class="min-w-0 flex-1 truncate text-11.5px text-[var(--ds-ink-tertiary)] font-mono"
-                    :title="row.connSummary || '未配置连接地址'"
+                  <div
+                    class="h-48px w-48px flex items-center justify-center rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] text-[var(--ds-ink-tertiary)]"
                   >
-                    {{ row.connSummary || '未配置连接地址' }}
-                  </span>
-                  <button
-                    v-if="row.connSummary"
-                    type="button"
-                    :aria-label="
-                      copiedDsId === String(row.dsId) ? `已复制 ${row.dsName} 连接地址` : `复制 ${row.dsName} 连接地址`
-                    "
-                    title="复制连接地址"
-                    class="ds-focus-ring h-20px w-20px flex shrink-0 cursor-pointer items-center justify-center rd-4px border-0 bg-transparent text-[var(--ds-ink-tertiary)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
-                    @click="handleCopyConn(row)"
-                  >
-                    <icon-carbon-checkmark
-                      v-if="copiedDsId === String(row.dsId)"
-                      class="text-12.5px text-[var(--ds-ok)]"
-                    />
-                    <icon-carbon-copy v-else class="text-12px" />
-                  </button>
-                </div>
-
-                <!-- 极简底栏：纳管表数与同步态 + 探活/元数据浏览双捷径 -->
-                <footer class="flex items-center justify-between gap-6px border-t border-[var(--ds-border)] pt-8px">
-                  <div class="min-w-0 flex items-center gap-6px text-11.5px font-mono tabular-nums">
-                    <button
-                      type="button"
-                      class="ds-focus-ring shrink-0 cursor-pointer border-0 bg-transparent p-0 transition-colors hover:text-[var(--ds-accent)]"
-                      :class="
-                        (row.tableCount || 0) > 0
-                          ? 'text-[var(--ds-ink-primary)] font-600'
-                          : 'text-[var(--ds-ink-tertiary)]'
-                      "
-                      @click="(row.tableCount || 0) > 0 ? handleOpenExplorer(row) : handleOpenSyncSchedule(row)"
-                    >
-                      {{ (row.tableCount || 0) > 0 ? `${row.tableCount} 表` : '待同步' }}
-                    </button>
-                    <span
-                      v-if="row.syncEnabled === '1'"
-                      class="shrink-0 rd-4px bg-[var(--ds-accent-soft)] px-4px py-1px text-10px text-[var(--ds-accent)] font-500 font-sans leading-none"
-                    >
-                      定时
-                    </span>
-                    <span
-                      class="truncate"
-                      :class="getSyncMeta(row).toneCls"
-                      :title="
-                        row.lastSyncTime
-                          ? `最近同步：${row.lastSyncTime}`
-                          : row.lastTestTime
-                            ? `最近探活：${row.lastTestTime}`
-                            : ''
-                      "
-                    >
-                      {{
-                        row.lastSyncTime
-                          ? getSyncMeta(row).text
-                          : row.lastTestTime
-                            ? `探活 ${formatShortTime(row.lastTestTime)}`
-                            : '未同步'
-                      }}
-                    </span>
+                    <icon-carbon-data-base class="text-24px" />
                   </div>
-
-                  <div class="flex shrink-0 items-center gap-4px">
-                    <NTooltip v-if="hasAuth('metadata:datasource:test')" trigger="hover">
-                      <template #trigger>
-                        <NButton
-                          size="tiny"
-                          quaternary
-                          :loading="testingIds.has(String(row.dsId))"
-                          @click="handleQuickTest(row)"
-                        >
-                          <template #icon>
-                            <icon-carbon-plug class="text-13px" />
-                          </template>
-                          探活
-                        </NButton>
+                  <div class="text-15px text-[var(--ds-ink-primary)] font-600">
+                    {{ hasActiveFilters ? '当前筛选条件下暂无数据源' : '尚未纳管任何数据源' }}
+                  </div>
+                  <div class="max-w-420px text-13px text-[var(--ds-ink-tertiary)] leading-relaxed">
+                    {{
+                      hasActiveFilters
+                        ? '可调整搜索关键词、连通状态或连接大类筛选，或一键重置恢复全部列表。'
+                        : '点击右上角「新建数据源」，通过连接向导完成测试连通并自动同步元数据表结构。'
+                    }}
+                  </div>
+                  <div class="mt-4px flex items-center gap-8px">
+                    <NButton v-if="hasActiveFilters" size="small" @click="handleReset">重置筛选</NButton>
+                    <NButton v-if="hasAuth('metadata:datasource:add')" type="primary" size="small" @click="handleAdd">
+                      <template #icon>
+                        <icon-carbon-add />
                       </template>
-                      一键测试连接
-                    </NTooltip>
-                    <NButton
-                      v-if="hasAuth('metadata:catalog:list')"
-                      size="tiny"
-                      secondary
-                      :type="row.status === '1' ? 'default' : 'primary'"
-                      @click="handleOpenExplorer(row)"
-                    >
-                      {{ row.status === '1' ? '只读浏览' : '元数据' }}
+                      新建数据源
                     </NButton>
                   </div>
-                </footer>
-              </article>
-
-              <!-- 紧凑幽灵新增引导卡 -->
-              <button
-                v-if="showGhostAddCard"
-                type="button"
-                class="ds-focus-ring min-h-138px flex cursor-pointer flex-col items-center justify-center gap-6px rd-10px border border-[var(--ds-border-strong)] border-dashed bg-[var(--ds-surface)] p-16px text-center transition-colors hover:border-[var(--ds-accent)] hover:bg-[var(--ds-accent-soft)]"
-                @click="handleAdd"
-              >
-                <span
-                  class="h-32px w-32px flex items-center justify-center rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] text-[var(--ds-accent)]"
-                >
-                  <icon-carbon-add class="text-16px" />
-                </span>
-                <span class="text-13px text-[var(--ds-ink-primary)] font-600">接入新的数据源</span>
-                <div class="flex items-center gap-6px">
-                  <DatasourceTypeIcon v-for="eng in previewEngineTypes" :key="eng" :type="eng" :size="18" />
                 </div>
-              </button>
+              </NScrollbar>
             </div>
 
-            <!-- 专业表格视图（默认视图） -->
-            <div v-else class="overflow-hidden rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)]">
+            <!-- 紧凑卡片视图（统一使用 NScrollbar 悬浮细滚动条） -->
+            <div v-else-if="viewMode === 'card'" class="min-h-0 flex-1 overflow-hidden">
+              <NScrollbar class="h-full" content-class="p-16px">
+                <div class="grid grid-cols-1 gap-12px sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                  <article
+                    v-for="row in rows"
+                    :key="String(row.dsId)"
+                    class="ds-card group flex flex-col justify-between gap-10px rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface)] p-12px"
+                    :class="row.status === '1' ? 'ds-card-disabled' : ''"
+                  >
+                    <!-- 头部：28px 图标 + 单行名称 + 右上连通状态 + 更多菜单 -->
+                    <div class="flex items-start gap-9px">
+                      <DatasourceTypeIcon
+                        :type="row.dsType"
+                        :size="28"
+                        class="mt-1px shrink-0"
+                        :class="row.status === '1' ? 'opacity-60' : ''"
+                      />
+
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-6px">
+                          <button
+                            type="button"
+                            :title="row.dsName"
+                            :disabled="!canQueryDetail"
+                            class="ds-focus-ring min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-13.5px text-[var(--ds-ink-primary)] font-600 leading-18px transition-colors"
+                            :class="canQueryDetail ? 'cursor-pointer hover:text-[var(--ds-accent)]' : 'cursor-default'"
+                            @click="canQueryDetail && handleDetail(row)"
+                          >
+                            {{ row.dsName }}
+                          </button>
+
+                          <NTooltip
+                            v-if="getStatusMeta(row).kind === 'offline' && row.lastProbeError"
+                            trigger="hover"
+                            style="max-width: 320px"
+                          >
+                            <template #trigger>
+                              <span
+                                class="inline-flex shrink-0 cursor-help items-center gap-4px text-11.5px font-500"
+                                :class="getStatusMeta(row).colorCls"
+                              >
+                                <icon-carbon-misuse-outline class="shrink-0 text-12px" />
+                                <span>{{ getStatusMeta(row).label }}</span>
+                              </span>
+                            </template>
+                            离线原因：{{ row.lastProbeError }}
+                          </NTooltip>
+                          <span
+                            v-else
+                            class="inline-flex shrink-0 items-center gap-4px text-11.5px font-500"
+                            :class="getStatusMeta(row).colorCls"
+                          >
+                            <span
+                              v-if="getStatusMeta(row).kind === 'online'"
+                              class="ds-live-dot h-6px w-6px shrink-0 rd-full bg-[var(--ds-ok-bar)]"
+                            />
+                            <icon-carbon-warning-alt
+                              v-else-if="getStatusMeta(row).kind === 'untested'"
+                              class="shrink-0 text-12px"
+                            />
+                            <icon-carbon-misuse-outline
+                              v-else-if="getStatusMeta(row).kind === 'offline'"
+                              class="shrink-0 text-12px"
+                            />
+                            <icon-carbon-pause-outline v-else class="shrink-0 text-12px" />
+                            <span>{{ getStatusMeta(row).label }}</span>
+                            <span
+                              v-if="getOnlineLatencyLabel(row)"
+                              class="text-10.5px text-[var(--ds-ink-tertiary)] font-mono tabular-nums"
+                            >
+                              {{ getOnlineLatencyLabel(row) }}
+                            </span>
+                          </span>
+
+                          <NDropdown
+                            trigger="click"
+                            placement="bottom-end"
+                            :options="getRowOverflowOptions(row)"
+                            @select="key => handleMoreAction(String(key), row)"
+                          >
+                            <button
+                              type="button"
+                              :aria-label="`更多操作：${row.dsName}`"
+                              title="更多操作"
+                              class="ds-focus-ring h-22px w-22px flex shrink-0 cursor-pointer items-center justify-center rd-5px border-0 bg-transparent text-[var(--ds-ink-tertiary)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+                            >
+                              <icon-carbon-overflow-menu-horizontal class="text-14px" />
+                            </button>
+                          </NDropdown>
+                        </div>
+
+                        <!-- 引擎 + 克制分类圆点 + 归属 -->
+                        <div
+                          class="mt-4px flex flex-wrap items-center gap-x-6px gap-y-2px text-11.5px text-[var(--ds-ink-tertiary)]"
+                        >
+                          <span
+                            class="ds-engine-badge inline-flex items-center rd-4px border px-4px py-1px text-10px font-600 font-mono leading-none"
+                          >
+                            {{ getEngineShortLabel(row.dsType) }}
+                          </span>
+                          <span class="inline-flex items-center gap-4px text-[var(--ds-ink-secondary)]">
+                            <span
+                              class="h-5px w-5px shrink-0 rd-full"
+                              :style="{ backgroundColor: getCategoryDotColor(row) }"
+                            />
+                            <span class="max-w-100px truncate">{{ getCategoryDisplayName(row) }}</span>
+                          </span>
+                          <template v-if="getOwnershipLabel(row)">
+                            <span aria-hidden="true">·</span>
+                            <span class="max-w-120px truncate" :title="getOwnershipLabel(row)">
+                              {{ getOwnershipLabel(row) }}
+                            </span>
+                          </template>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 精简连接地址行（无外框，悬停即复制） -->
+                    <div
+                      class="flex items-center justify-between gap-4px rd-6px bg-[var(--ds-surface-subtle)] px-8px py-4px"
+                    >
+                      <span
+                        class="min-w-0 flex-1 truncate text-11.5px text-[var(--ds-ink-tertiary)] font-mono"
+                        :title="row.connSummary || '未配置连接地址'"
+                      >
+                        {{ row.connSummary || '未配置连接地址' }}
+                      </span>
+                      <button
+                        v-if="row.connSummary"
+                        type="button"
+                        :aria-label="
+                          copiedDsId === String(row.dsId)
+                            ? `已复制 ${row.dsName} 连接地址`
+                            : `复制 ${row.dsName} 连接地址`
+                        "
+                        title="复制连接地址"
+                        class="ds-focus-ring h-20px w-20px flex shrink-0 cursor-pointer items-center justify-center rd-4px border-0 bg-transparent text-[var(--ds-ink-tertiary)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-ink-primary)]"
+                        @click="handleCopyConn(row)"
+                      >
+                        <icon-carbon-checkmark
+                          v-if="copiedDsId === String(row.dsId)"
+                          class="text-12.5px text-[var(--ds-ok)]"
+                        />
+                        <icon-carbon-copy v-else class="text-12px" />
+                      </button>
+                    </div>
+
+                    <!-- 极简底栏：纳管表数与同步态 + 探活/元数据浏览双捷径 -->
+                    <footer class="flex items-center justify-between gap-6px border-t border-[var(--ds-border)] pt-8px">
+                      <div class="min-w-0 flex items-center gap-6px text-11.5px font-mono tabular-nums">
+                        <button
+                          type="button"
+                          :disabled="(row.tableCount || 0) > 0 ? !canOpenExplorer : !canOpenSyncDrawer"
+                          class="ds-focus-ring shrink-0 border-0 bg-transparent p-0 transition-colors"
+                          :class="[
+                            (row.tableCount || 0) > 0
+                              ? 'text-[var(--ds-ink-primary)] font-600'
+                              : 'text-[var(--ds-ink-tertiary)]',
+                            ((row.tableCount || 0) > 0 ? canOpenExplorer : canOpenSyncDrawer)
+                              ? 'cursor-pointer hover:text-[var(--ds-accent)]'
+                              : 'cursor-default'
+                          ]"
+                          @click="
+                            (row.tableCount || 0) > 0
+                              ? canOpenExplorer && handleOpenExplorer(row)
+                              : canOpenSyncDrawer && handleOpenSyncSchedule(row)
+                          "
+                        >
+                          {{ (row.tableCount || 0) > 0 ? `${row.tableCount} 表` : '待同步' }}
+                        </button>
+                        <span
+                          v-if="row.syncEnabled === '1'"
+                          class="shrink-0 rd-4px bg-[var(--ds-accent-soft)] px-4px py-1px text-10px text-[var(--ds-accent)] font-500 font-sans leading-none"
+                        >
+                          定时
+                        </span>
+                        <span
+                          class="truncate"
+                          :class="getSyncMeta(row).toneCls"
+                          :title="
+                            row.lastSyncTime
+                              ? `最近同步：${row.lastSyncTime}`
+                              : row.lastTestTime
+                                ? `最近探活：${row.lastTestTime}`
+                                : ''
+                          "
+                        >
+                          {{
+                            row.lastSyncTime
+                              ? getSyncMeta(row).text
+                              : row.lastTestTime
+                                ? `探活 ${formatShortTime(row.lastTestTime)}`
+                                : '未同步'
+                          }}
+                        </span>
+                      </div>
+
+                      <div class="flex shrink-0 items-center gap-4px">
+                        <NTooltip v-if="hasAuth('metadata:datasource:test')" trigger="hover">
+                          <template #trigger>
+                            <NButton
+                              size="tiny"
+                              quaternary
+                              :loading="testingIds.has(String(row.dsId))"
+                              @click="handleQuickTest(row)"
+                            >
+                              <template #icon>
+                                <icon-carbon-plug class="text-13px" />
+                              </template>
+                              探活
+                            </NButton>
+                          </template>
+                          一键测试连接
+                        </NTooltip>
+                        <button
+                          v-if="hasAuth('metadata:catalog:list')"
+                          type="button"
+                          class="ds-focus-ring ds-row-action-btn inline-flex h-24px cursor-pointer items-center rd-6px px-8px text-11.5px font-500"
+                          :class="row.status === '1' || row.connectStatus === '2' ? 'is-muted' : ''"
+                          @click="handleOpenExplorer(row)"
+                        >
+                          {{ row.status === '1' ? '只读浏览' : '元数据' }}
+                        </button>
+                      </div>
+                    </footer>
+                  </article>
+
+                  <!-- 紧凑幽灵新增引导卡 -->
+                  <button
+                    v-if="showGhostAddCard"
+                    type="button"
+                    class="ds-focus-ring min-h-138px flex cursor-pointer flex-col items-center justify-center gap-6px rd-10px border border-[var(--ds-border-strong)] border-dashed bg-[var(--ds-surface)] p-16px text-center transition-colors hover:border-[var(--ds-accent)] hover:bg-[var(--ds-accent-soft)]"
+                    @click="handleAdd"
+                  >
+                    <span
+                      class="h-32px w-32px flex items-center justify-center rd-8px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] text-[var(--ds-accent)]"
+                    >
+                      <icon-carbon-add class="text-16px" />
+                    </span>
+                    <span class="text-13px text-[var(--ds-ink-primary)] font-600">接入新的数据源</span>
+                    <div class="flex items-center gap-6px">
+                      <DatasourceTypeIcon v-for="eng in previewEngineTypes" :key="eng" :type="eng" :size="18" />
+                    </div>
+                  </button>
+                </div>
+              </NScrollbar>
+            </div>
+
+            <!-- 专业表格视图（默认视图：净朗 5 列、无缝贴边、flex-height 表头吸顶内部滚动） -->
+            <div v-else class="ds-table-box min-h-0 flex flex-1 flex-col overflow-hidden bg-[var(--ds-surface)]">
               <NDataTable
                 :columns="tableColumns"
                 :data="rows"
                 :row-key="row => String(row.dsId)"
                 :bordered="false"
-                :scroll-x="1040"
+                :flex-height="true"
+                :scroll-x="956"
                 size="small"
-                striped
+                class="ds-data-table h-full"
               />
             </div>
           </NSpin>
 
-          <!-- 精简分页栏 -->
-          <div v-if="total > 0" class="mt-14px flex items-center justify-between gap-12px">
-            <span class="text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums">共 {{ total }} 个数据源</span>
+          <!-- 精简分页与全盘遥测底栏（常驻吸底，列表/卡片双视图随时可达） -->
+          <footer
+            v-if="total > 0"
+            class="flex shrink-0 flex-wrap items-center justify-between gap-12px border-t border-[var(--ds-border)] bg-[var(--ds-surface)] px-16px py-9px"
+          >
+            <span class="text-12px text-[var(--ds-ink-tertiary)] font-mono tabular-nums">
+              共 {{ total }} 个数据源 · {{ activeTypeCount }} 类引擎 · {{ stats.totalTableCount || 0 }} 张表
+            </span>
             <NPagination
               v-model:page="searchParams.pageNum"
               v-model:page-size="searchParams.pageSize"
@@ -1736,7 +1682,7 @@ onBeforeUnmount(() => {
               @update:page="() => loadList()"
               @update:page-size="handleSearch"
             />
-          </div>
+          </footer>
         </main>
       </div>
     </section>
@@ -1999,8 +1945,8 @@ onBeforeUnmount(() => {
   --ds-border: #e5e7eb;
   --ds-border-strong: #d1d5db;
   --ds-ink-primary: #111827;
-  --ds-ink-secondary: #4b5563;
-  --ds-ink-tertiary: #596373;
+  --ds-ink-secondary: #374151;
+  --ds-ink-tertiary: #525e70;
   --ds-accent: #1d4ed8;
   --ds-accent-soft: #eff4ff;
   --ds-ok: #047857;
@@ -2047,6 +1993,180 @@ onBeforeUnmount(() => {
   color: var(--ds-ink-secondary);
 }
 
+/* 工具栏 Apple 精密控件系统：统一 30px 高度、8px 圆角、柔和边框与焦环 */
+.ds-search-input {
+  --n-height: 30px;
+  --n-border-radius: 8px;
+  --n-color: rgba(15, 23, 42, 0.045);
+  --n-color-focus: var(--ds-surface);
+  --n-border: 1px solid transparent;
+  --n-border-hover: 1px solid var(--ds-border-strong);
+  --n-font-size: 12.5px;
+}
+
+:global(.dark) .ds-search-input {
+  --n-color: rgba(255, 255, 255, 0.07);
+  --n-color-focus: #222630;
+}
+
+.ds-tool-btn {
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background-color: var(--ds-surface);
+  color: var(--ds-ink-secondary);
+  box-shadow: 0 1px 1.5px rgba(15, 23, 42, 0.035);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ds-tool-btn:hover:not(:disabled) {
+  background-color: var(--ds-surface-hover);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: var(--ds-ink-primary);
+}
+
+.ds-tool-btn.is-active {
+  border-color: rgb(var(--primary-color) / 0.42);
+  background-color: var(--ds-accent-soft);
+  color: var(--ds-accent);
+  font-weight: 500;
+}
+
+:global(.dark) .ds-tool-btn {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.055);
+  box-shadow: none;
+}
+
+:global(.dark) .ds-tool-btn:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.2);
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.ds-segmented {
+  background-color: rgba(15, 23, 42, 0.055);
+}
+
+:global(.dark) .ds-segmented {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.ds-seg-btn {
+  background: transparent;
+  color: var(--ds-ink-secondary);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.ds-seg-btn:hover:not(.is-selected) {
+  color: var(--ds-ink-primary);
+}
+
+.ds-seg-btn.is-selected {
+  background-color: var(--ds-surface);
+  color: var(--ds-ink-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+:global(.dark) .ds-seg-btn.is-selected {
+  background-color: #2c313d;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.ds-primary-btn {
+  border: 0;
+  background-color: rgb(var(--primary-color));
+  color: #ffffff;
+  box-shadow:
+    0 1px 2px rgb(var(--primary-color) / 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: filter 0.15s ease;
+}
+
+.ds-primary-btn:hover {
+  filter: brightness(1.06);
+}
+
+.ds-primary-btn:active {
+  filter: brightness(0.95);
+}
+
+/* 行内克制操作按钮：静息中性轻质感，悬停轻蓝反馈，消除表格右侧“蓝砖墙” */
+:deep(.ds-row-action-btn) {
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  background-color: var(--ds-surface);
+  color: var(--ds-ink-primary);
+  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.03);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+:deep(.ds-row-action-btn:hover) {
+  border-color: rgb(var(--primary-color) / 0.35);
+  background-color: var(--ds-accent-soft);
+  color: var(--ds-accent);
+}
+
+:deep(.ds-row-action-btn.is-muted) {
+  color: var(--ds-ink-tertiary);
+  background-color: var(--ds-surface-subtle);
+  box-shadow: none;
+}
+
+:deep(.ds-row-action-btn.is-muted:hover) {
+  border-color: rgba(15, 23, 42, 0.2);
+  background-color: var(--ds-surface);
+  color: var(--ds-ink-primary);
+}
+
+:global(.dark) :deep(.ds-row-action-btn) {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.055);
+  box-shadow: none;
+}
+
+:global(.dark) :deep(.ds-row-action-btn:hover) {
+  border-color: rgb(var(--primary-color) / 0.45);
+  background-color: var(--ds-accent-soft);
+  color: var(--ds-accent);
+}
+
+/* :bordered="false" 时防御性兜底 + Apple 细腻表头与舒展行韵律 */
+.ds-table-box :deep(.n-data-table-wrapper),
+.ds-table-box :deep(.n-data-table-base-table) {
+  min-height: 0;
+}
+
+.ds-data-table {
+  --n-th-color: #fafbfc;
+  --n-th-text-color: var(--ds-ink-tertiary);
+  --n-th-font-weight: 500;
+  --n-th-padding: 10px 16px;
+  --n-td-padding: 12px 16px;
+  --n-td-color: var(--ds-surface);
+  --n-td-color-hover: #f8fafc;
+  --n-border-color: rgba(15, 23, 42, 0.06);
+}
+
+:global(.dark) .ds-data-table {
+  --n-th-color: #161920;
+  --n-td-color: var(--ds-surface);
+  --n-td-color-hover: rgba(255, 255, 255, 0.035);
+  --n-border-color: rgba(255, 255, 255, 0.07);
+}
+
+.ds-data-table :deep(.n-data-table-th) {
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
 .ds-card {
   transition:
     border-color 0.15s ease,
@@ -2064,10 +2184,6 @@ onBeforeUnmount(() => {
 
 .ds-card-disabled {
   background: var(--ds-surface-subtle);
-}
-
-.ds-bar-seg {
-  transition: width 0.2s ease;
 }
 
 .ds-focus-ring:focus-visible {
@@ -2091,7 +2207,10 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .ds-card,
-  .ds-bar-seg {
+  .ds-tool-btn,
+  .ds-seg-btn,
+  .ds-primary-btn,
+  :deep(.ds-row-action-btn) {
     transition: none !important;
   }
 

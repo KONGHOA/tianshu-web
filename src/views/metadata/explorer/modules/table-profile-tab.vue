@@ -215,7 +215,7 @@ async function loadProfile() {
   if (!props.tableDetail?.tableId) return;
   loading.value = true;
   try {
-    const { data, error } = await fetchGetTableProfile(props.tableDetail.tableId);
+    const { data, error } = await fetchGetTableProfile(props.tableDetail.tableId, { maskSensitiveTopN: true });
     if (!error && data) {
       overview.value = data;
     }

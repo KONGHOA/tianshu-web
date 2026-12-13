@@ -26,7 +26,11 @@ const emit = defineEmits<{
 }>();
 
 const { hasAuth } = useAuth();
-const canViewLineage = computed(() => hasAuth('governance:lineage:view'));
+const canViewLineage = computed(
+  () => hasAuth('governance:lineage:query') || hasAuth('governance:lineage:list') || hasAuth('metadata:catalog:list')
+);
+const canQueryTableDetail = computed(() => hasAuth('metadata:catalog:query'));
+const canOpenExplorer = computed(() => hasAuth('metadata:catalog:list'));
 
 const activeTab = ref<'overview' | 'columns' | 'lineage'>('overview');
 const detailLoading = ref(false);
@@ -89,6 +93,10 @@ const upstreamNodes = computed(() => (lineageGraph.value?.nodes || []).filter(n 
 const downstreamNodes = computed(() => (lineageGraph.value?.nodes || []).filter(n => n.direction === 'DOWNSTREAM'));
 
 async function loadTableDetail(tableId: CommonType.IdType) {
+  if (!canQueryTableDetail.value) {
+    tableDetail.value = null;
+    return;
+  }
   const seq = ++detailReqSeq;
   detailLoading.value = true;
   try {
@@ -237,15 +245,19 @@ watch(activeTab, tab => {
       </div>
 
       <!-- 主操作 + 静默快捷操作 -->
-      <div class="mt-12px flex items-center gap-8px">
+      <div v-if="canOpenExplorer" class="mt-12px flex items-center gap-8px">
         <NButton type="primary" size="small" class="flex-1 font-500" @click="emit('openExplorer', item, activeTab)">
           <template #icon>
             <icon-carbon-arrow-up-right class="text-14px" />
           </template>
           进入元数据浏览
         </NButton>
-        <NButton size="small" secondary @click="emit('openExplorer', item, 'ddl')">DDL</NButton>
-        <NButton size="small" secondary @click="emit('openExplorer', item, 'profile')">画像</NButton>
+        <NButton v-if="canQueryTableDetail" size="small" secondary @click="emit('openExplorer', item, 'ddl')">
+          DDL
+        </NButton>
+        <NButton v-if="canQueryTableDetail" size="small" secondary @click="emit('openExplorer', item, 'profile')">
+          画像
+        </NButton>
       </div>
 
       <!-- macOS 分段页签切换 -->

@@ -74,7 +74,7 @@ function stopPolling() {
 }
 
 async function loadTask() {
-  if (!props.dsId) return;
+  if (!props.dsId || !hasAuth('metadata:sync:schedule')) return;
   taskLoading.value = true;
   try {
     const { data, error } = await fetchGetSyncTask(props.dsId);
@@ -96,7 +96,7 @@ async function loadTask() {
 }
 
 async function loadExecutions(silent = false) {
-  if (!props.dsId) return;
+  if (!props.dsId || !hasAuth('metadata:sync:execute')) return;
   if (!silent) execLoading.value = true;
   try {
     const { data, error } = await fetchGetSyncExecutions({
@@ -169,7 +169,11 @@ async function handleTriggerNow() {
       async: true
     });
     if (!error && data) {
-      window.$message?.success('已提交后台元数据同步任务，正在实时刷新进度');
+      if (data.status === 'FAILED') {
+        window.$message?.error(data.errorMessage || '触发元数据同步失败');
+      } else {
+        window.$message?.success('已提交后台元数据同步任务，正在实时刷新进度');
+      }
       pageNum.value = 1;
       await loadExecutions();
     }
@@ -320,7 +324,13 @@ onBeforeUnmount(() => {
         </NAlert>
 
         <!-- 定时同步策略配置 -->
-        <NCard size="small" embedded :bordered="false" title="定时同步与每日数据量采集策略">
+        <NCard
+          v-if="hasAuth('metadata:sync:schedule')"
+          size="small"
+          embedded
+          :bordered="false"
+          title="定时同步与每日数据量采集策略"
+        >
           <NSpin :show="taskLoading">
             <NForm label-placement="left" label-width="108" size="small">
               <NGrid :cols="2" :x-gap="14" responsive="screen" item-responsive>
@@ -404,7 +414,7 @@ onBeforeUnmount(() => {
         </NCard>
 
         <!-- 同步执行流水表 -->
-        <NCard size="small" embedded :bordered="false">
+        <NCard v-if="hasAuth('metadata:sync:execute')" size="small" embedded :bordered="false">
           <template #header>
             <div class="flex items-center justify-between">
               <span class="text-14px font-600">同步执行流水与失败定位</span>

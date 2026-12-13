@@ -101,10 +101,20 @@ function splitCodes(val?: string | null) {
     : [];
 }
 
+function normalizeArchType(val?: string | null): string {
+  const raw = (val || '').trim();
+  if (!raw) return '1';
+  const upper = raw.toUpperCase();
+  if (upper === 'B/S' || upper === 'BS' || upper === 'B/S 架构') return '1';
+  if (upper === 'C/S' || upper === 'CS' || upper === 'C/S 架构') return '2';
+  return raw;
+}
+
 function initForm() {
   model.value = createDefaultModel();
   if (props.operateType === 'edit' && props.rowData) {
     Object.assign(model.value, props.rowData);
+    model.value.archType = normalizeArchType(props.rowData.archType);
   }
   authLevelArr.value = splitCodes(model.value.authLevelCodes);
   usageSceneArr.value = splitCodes(model.value.usageSceneCodes);

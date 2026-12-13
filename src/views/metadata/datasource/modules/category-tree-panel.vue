@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { computed, h, ref } from 'vue';
+import { computed, h, ref, watch } from 'vue';
 import type { DropdownOption } from 'naive-ui';
 import IconCarbonAdd from '~icons/carbon/add';
 import IconCarbonEdit from '~icons/carbon/edit';
@@ -42,6 +42,29 @@ const { hasAuth } = useAuth();
 const { refresh: refreshGlobalTree } = useOrgCategoryTree(false);
 const pattern = ref('');
 const collapsedIds = ref<Set<string>>(new Set());
+let defaultCollapseInitialized = false;
+
+/** 渐进披露：首次加载时仅自动展开包含活跃数据源的一级分类，空子分支默认收起减少侧栏视觉噪点 */
+watch(
+  () => props.categories,
+  list => {
+    if (defaultCollapseInitialized || !list.length) return;
+    defaultCollapseInitialized = true;
+    const selectedStr = selectedCategoryId.value ? String(selectedCategoryId.value) : null;
+    const next = new Set<string>();
+    for (const node of list) {
+      if (!node.children?.length) continue;
+      const hasActiveChild = node.children.some(
+        ch => (ch.datasourceCount || 0) > 0 || (selectedStr !== null && String(ch.categoryId) === selectedStr)
+      );
+      if (!hasActiveChild) {
+        next.add(String(node.categoryId));
+      }
+    }
+    collapsedIds.value = next;
+  },
+  { immediate: true }
+);
 
 const modalVisible = ref(false);
 const modalType = ref<'add' | 'edit'>('add');
@@ -289,13 +312,15 @@ async function handleDelete(categoryId: CommonType.IdType) {
         : 'rd-12px border border-[var(--ds-border,#e5e7eb)] bg-[var(--ds-surface-subtle,#f8f9fb)]'
     "
   >
-    <!-- 顶部栏 -->
-    <div class="flex shrink-0 items-center justify-between border-b border-[var(--ds-border,#e5e7eb)] px-14px py-11px">
-      <div class="flex items-center gap-6px">
-        <span class="text-13px text-[var(--ds-ink-primary,#111827)] font-600 tracking-wide">数据组织分类</span>
+    <!-- 顶部栏：极简 macOS Finder 侧栏标题与操作 -->
+    <div class="flex shrink-0 items-center justify-between px-12px pb-6px pt-12px">
+      <div class="flex items-center gap-5px">
+        <span class="text-11.5px text-[var(--ds-ink-tertiary,#596373)] font-600 tracking-wider">数据组织分类</span>
         <NTooltip trigger="hover">
           <template #trigger>
-            <icon-carbon-information class="cursor-help text-13px text-[var(--ds-ink-tertiary,#596373)]" />
+            <icon-carbon-information
+              class="cursor-help text-12.5px text-[var(--ds-ink-tertiary,#596373)] opacity-70 transition-opacity hover:opacity-100"
+            />
           </template>
           预置 8
           大标准一级分类（不可删改编码），支持在任意一级分类下新建自定义二级子分类，全平台元数据与治理中心共享同一分类树。
@@ -306,25 +331,34 @@ async function handleDelete(categoryId: CommonType.IdType) {
           <button
             type="button"
             aria-label="新增二级子分类"
-            class="ds-focus-ring h-28px w-28px flex cursor-pointer items-center justify-center rd-7px border border-[var(--ds-border,#e5e7eb)] bg-[var(--ds-surface,#ffffff)] text-[var(--ds-ink-secondary,#4b5563)] transition-colors hover:border-[var(--ds-accent,#1d4ed8)] hover:text-[var(--ds-accent,#1d4ed8)]"
+            class="ds-focus-ring h-24px w-24px flex cursor-pointer items-center justify-center rd-6px border border-transparent bg-transparent text-[var(--ds-ink-secondary,#4b5563)] transition-colors hover:border-[var(--ds-border,#e5e7eb)] hover:bg-[var(--ds-surface,#ffffff)] hover:text-[var(--ds-accent,#1d4ed8)]"
             @click="openAddModal()"
           >
-            <icon-carbon-add class="text-16px" />
+            <icon-carbon-add class="text-15px" />
           </button>
         </template>
         新增二级子分类
       </NTooltip>
     </div>
 
-    <!-- 搜索与两级数据组织分类树 -->
-    <div class="min-h-0 flex flex-1 flex-col gap-10px p-10px">
-      <NInput v-model:value="pattern" size="small" placeholder="筛选组织分类" clearable aria-label="筛选组织分类">
+    <!-- 搜索框 -->
+    <div class="shrink-0 px-10px pb-8px pt-2px">
+      <NInput
+        v-model:value="pattern"
+        size="small"
+        placeholder="筛选组织分类"
+        clearable
+        aria-label="筛选组织分类"
+        class="ds-cat-search"
+      >
         <template #prefix>
           <icon-carbon-search class="text-13px text-[var(--ds-ink-tertiary,#596373)]" />
         </template>
       </NInput>
+    </div>
 
-      <NAlert v-if="loadError" type="error" :bordered="false" class="text-12px">
+    <div v-if="loadError" class="shrink-0 px-10px pb-8px">
+      <NAlert type="error" :bordered="false" class="text-12px">
         <div class="flex flex-col gap-6px">
           <span>{{ loadError }}</span>
           <div>
@@ -332,135 +366,158 @@ async function handleDelete(categoryId: CommonType.IdType) {
           </div>
         </div>
       </NAlert>
+    </div>
 
-      <NSpin :show="loading" class="min-h-180px flex-1 overflow-y-auto">
-        <div role="tree" aria-label="数据组织分类树" class="flex flex-col gap-2px text-13px">
-          <!-- 根节点：全部数据源 -->
-          <div
-            role="treeitem"
-            :aria-selected="isAllSelected"
-            tabindex="0"
-            class="ds-focus-ring group min-h-34px flex cursor-pointer items-center justify-between gap-6px rd-8px px-10px py-6px transition-colors"
-            :class="
-              isAllSelected
-                ? 'bg-[var(--ds-accent-soft,#eff4ff)] text-[var(--ds-accent,#1d4ed8)] font-600'
-                : 'text-[var(--ds-ink-primary,#111827)] hover:bg-[var(--ds-surface-hover,#f3f5f8)]'
-            "
-            @click="selectAll"
-            @keydown.enter.prevent="selectAll"
-            @keydown.space.prevent="selectAll"
-          >
-            <div class="min-w-0 flex items-center gap-8px">
-              <icon-carbon-layers
-                class="shrink-0 text-15px"
-                :class="isAllSelected ? 'text-[var(--ds-accent,#1d4ed8)]' : 'text-[var(--ds-ink-tertiary,#596373)]'"
-              />
-              <span class="truncate">全部数据源</span>
-            </div>
-            <span
-              class="shrink-0 text-12px font-mono tabular-nums"
-              :class="isAllSelected ? 'text-[var(--ds-accent,#1d4ed8)]' : 'text-[var(--ds-ink-tertiary,#596373)]'"
+    <!-- 唯一单轴 macOS 悬浮细滚动条（彻底替代原生 Windows 粗滚动条） -->
+    <div class="min-h-0 flex-1 overflow-hidden">
+      <NScrollbar class="h-full" content-class="px-8px pb-12px pt-2px">
+        <NSpin :show="loading" class="min-h-160px">
+          <div role="tree" aria-label="数据组织分类树" class="flex flex-col gap-1.5px text-12.5px">
+            <!-- 根节点：全部数据源 -->
+            <div
+              role="treeitem"
+              :aria-selected="isAllSelected"
+              tabindex="0"
+              class="ds-focus-ring group mb-4px min-h-32px flex cursor-pointer items-center justify-between gap-6px rd-8px px-10px py-5px transition-colors"
+              :class="
+                isAllSelected
+                  ? 'bg-[var(--ds-accent-soft,#eff4ff)] text-[var(--ds-accent,#1d4ed8)] font-600'
+                  : 'text-[var(--ds-ink-primary,#111827)] hover:bg-[var(--ds-surface-hover,#f3f5f8)]'
+              "
+              @click="selectAll"
+              @keydown.enter.prevent="selectAll"
+              @keydown.space.prevent="selectAll"
             >
-              {{ totalCount }}
-            </span>
-          </div>
-
-          <div
-            v-if="!loading && !loadError && flatRows.length === 0"
-            class="py-20px text-center text-12px text-[var(--ds-ink-tertiary,#596373)]"
-          >
-            {{ pattern.trim() ? '无匹配数据组织分类' : '暂无数据组织分类' }}
-          </div>
-
-          <!-- 两级数据组织分类树节点 -->
-          <div
-            v-for="row in flatRows"
-            :key="String(row.item.categoryId)"
-            role="treeitem"
-            :aria-selected="isSelected(row.item.categoryId)"
-            :aria-expanded="row.hasChildren ? row.expanded : undefined"
-            tabindex="0"
-            class="ds-focus-ring group min-h-34px flex cursor-pointer items-center justify-between gap-4px rd-8px py-5px pr-6px transition-colors"
-            :style="{ paddingLeft: `${8 + row.depth * 16}px` }"
-            :class="
-              isSelected(row.item.categoryId)
-                ? 'bg-[var(--ds-accent-soft,#eff4ff)] text-[var(--ds-accent,#1d4ed8)] font-600'
-                : 'text-[var(--ds-ink-primary,#111827)] hover:bg-[var(--ds-surface-hover,#f3f5f8)]'
-            "
-            @click="selectCategory(row.item.categoryId)"
-            @keydown.enter.prevent="selectCategory(row.item.categoryId)"
-            @keydown.space.prevent="selectCategory(row.item.categoryId)"
-          >
-            <div class="min-w-0 flex flex-1 items-center gap-5px">
-              <button
-                v-if="row.hasChildren"
-                type="button"
-                :aria-label="row.expanded ? '收起子分类' : '展开子分类'"
-                :aria-expanded="row.expanded"
-                class="ds-focus-ring h-22px w-22px flex shrink-0 cursor-pointer items-center justify-center rd-6px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary,#596373)] transition-colors hover:bg-black/6 dark:hover:bg-white/10"
-                @click.stop="toggleExpand(row.item.categoryId)"
-              >
-                <icon-carbon-chevron-right
-                  class="ds-caret text-13px transition-transform"
-                  :class="row.expanded ? 'rotate-90' : ''"
+              <div class="min-w-0 flex items-center gap-7px">
+                <icon-carbon-layers
+                  class="shrink-0 text-14px"
+                  :class="isAllSelected ? 'text-[var(--ds-accent,#1d4ed8)]' : 'text-[var(--ds-ink-tertiary,#596373)]'"
                 />
-              </button>
-              <span v-else class="w-10px shrink-0" />
-
+                <span class="truncate">全部数据源</span>
+              </div>
               <span
-                class="h-8px w-8px shrink-0 rd-full"
-                :style="{ backgroundColor: getOrgCategoryColorStyle(row.item.colorToken).dot }"
-              />
-              <span
-                class="truncate"
-                :class="row.depth === 0 ? 'font-500' : 'text-12.5px'"
-                :title="row.item.remark ? `${row.item.categoryName}：${row.item.remark}` : row.item.categoryName"
+                class="shrink-0 text-11.5px font-mono tabular-nums"
+                :class="
+                  isAllSelected ? 'text-[var(--ds-accent,#1d4ed8)] font-600' : 'text-[var(--ds-ink-tertiary,#596373)]'
+                "
               >
-                {{ row.item.categoryName }}
+                {{ totalCount }}
               </span>
-              <icon-carbon-locked
-                v-if="row.item.isBuiltin === '1'"
-                class="shrink-0 text-11px text-[var(--ds-ink-tertiary,#596373)] opacity-45"
-                title="系统内置一级分类"
-              />
             </div>
 
-            <div class="flex shrink-0 items-center gap-2px" @click.stop>
-              <NTooltip trigger="hover">
-                <template #trigger>
-                  <span
-                    class="px-4px text-12px font-mono tabular-nums"
-                    :class="
-                      isSelected(row.item.categoryId)
-                        ? 'text-[var(--ds-accent,#1d4ed8)]'
-                        : 'text-[var(--ds-ink-tertiary,#596373)]'
-                    "
-                  >
-                    {{ row.item.datasourceCount || 0 }}
-                  </span>
-                </template>
-                <span>{{ row.item.datasourceCount || 0 }} 个数据源 · {{ row.item.tableCount || 0 }} 张活跃表</span>
-              </NTooltip>
-              <NDropdown
-                v-if="hasAuth('metadata:category:manage')"
-                trigger="click"
-                placement="bottom-end"
-                :options="getRowActionOptions(row.item)"
-                @select="key => handleRowMenuSelect(String(key), row.item)"
-              >
+            <div
+              v-if="!loading && !loadError && flatRows.length === 0"
+              class="py-20px text-center text-12px text-[var(--ds-ink-tertiary,#596373)]"
+            >
+              {{ pattern.trim() ? '无匹配数据组织分类' : '暂无数据组织分类' }}
+            </div>
+
+            <!-- 两级数据组织分类树节点 -->
+            <div
+              v-for="row in flatRows"
+              :key="String(row.item.categoryId)"
+              role="treeitem"
+              :aria-selected="isSelected(row.item.categoryId)"
+              :aria-expanded="row.hasChildren ? row.expanded : undefined"
+              tabindex="0"
+              class="ds-focus-ring group min-h-30px flex cursor-pointer items-center justify-between gap-4px rd-7px py-4px pr-6px transition-colors"
+              :style="{ paddingLeft: `${6 + row.depth * 14}px` }"
+              :class="
+                isSelected(row.item.categoryId)
+                  ? 'bg-[var(--ds-accent-soft,#eff4ff)] text-[var(--ds-accent,#1d4ed8)] font-600'
+                  : row.depth === 0
+                    ? 'text-[var(--ds-ink-primary,#111827)] hover:bg-[var(--ds-surface-hover,#f3f5f8)]'
+                    : 'text-[var(--ds-ink-secondary,#4b5563)] hover:bg-[var(--ds-surface-hover,#f3f5f8)] hover:text-[var(--ds-ink-primary,#111827)]'
+              "
+              @click="selectCategory(row.item.categoryId)"
+              @keydown.enter.prevent="selectCategory(row.item.categoryId)"
+              @keydown.space.prevent="selectCategory(row.item.categoryId)"
+            >
+              <div class="min-w-0 flex flex-1 items-center gap-5px">
                 <button
+                  v-if="row.hasChildren"
                   type="button"
-                  :aria-label="`管理分类 ${row.item.categoryName}`"
-                  title="分类操作"
-                  class="ds-focus-ring h-24px w-24px flex cursor-pointer items-center justify-center rd-6px border-0 bg-transparent text-[var(--ds-ink-tertiary,#596373)] opacity-0 transition-opacity group-focus-within:opacity-100 hover:bg-black/6 hover:text-[var(--ds-ink-primary,#111827)] group-hover:opacity-100 dark:hover:bg-white/10"
+                  :aria-label="row.expanded ? '收起子分类' : '展开子分类'"
+                  :aria-expanded="row.expanded"
+                  class="ds-focus-ring h-18px w-18px flex shrink-0 cursor-pointer items-center justify-center rd-5px border-0 bg-transparent p-0 text-[var(--ds-ink-tertiary,#596373)] transition-colors hover:bg-black/6 dark:hover:bg-white/10"
+                  @click.stop="toggleExpand(row.item.categoryId)"
                 >
-                  <icon-carbon-overflow-menu-horizontal class="text-14px" />
+                  <icon-carbon-chevron-right
+                    class="ds-caret text-12px transition-transform"
+                    :class="row.expanded ? 'rotate-90' : ''"
+                  />
                 </button>
-              </NDropdown>
+                <span v-else class="w-18px shrink-0" />
+
+                <span
+                  v-if="(row.item.datasourceCount || 0) > 0 || isSelected(row.item.categoryId)"
+                  class="h-6px w-6px shrink-0 rd-full"
+                  :class="row.depth > 0 ? 'opacity-75' : ''"
+                  :style="{ backgroundColor: getOrgCategoryColorStyle(row.item.colorToken).dot }"
+                />
+                <span
+                  v-else
+                  class="h-6px w-6px shrink-0 rd-full border border-[var(--ds-border-strong,#d1d5db)] bg-transparent opacity-60"
+                />
+                <span
+                  class="truncate"
+                  :class="[
+                    row.depth === 0 ? 'font-500' : 'text-12px',
+                    (row.item.datasourceCount || 0) === 0 && !isSelected(row.item.categoryId)
+                      ? 'opacity-65 group-hover:opacity-100'
+                      : ''
+                  ]"
+                  :title="
+                    row.item.remark
+                      ? `${row.item.categoryName}：${row.item.remark}`
+                      : row.item.isBuiltin === '1'
+                        ? `${row.item.categoryName}（系统内置一级分类）`
+                        : row.item.categoryName
+                  "
+                >
+                  {{ row.item.categoryName }}
+                </span>
+              </div>
+
+              <div class="flex shrink-0 items-center gap-1px" @click.stop>
+                <NTooltip trigger="hover">
+                  <template #trigger>
+                    <span
+                      class="px-4px text-11.5px font-mono tabular-nums"
+                      :class="[
+                        isSelected(row.item.categoryId)
+                          ? 'text-[var(--ds-accent,#1d4ed8)] font-600'
+                          : (row.item.datasourceCount || 0) > 0
+                            ? 'text-[var(--ds-ink-secondary,#4b5563)]'
+                            : 'text-[var(--ds-ink-tertiary,#596373)] opacity-45'
+                      ]"
+                    >
+                      {{ row.item.datasourceCount || 0 }}
+                    </span>
+                  </template>
+                  <span>{{ row.item.datasourceCount || 0 }} 个数据源 · {{ row.item.tableCount || 0 }} 张活跃表</span>
+                </NTooltip>
+                <NDropdown
+                  v-if="hasAuth('metadata:category:manage')"
+                  trigger="click"
+                  placement="bottom-end"
+                  :options="getRowActionOptions(row.item)"
+                  @select="key => handleRowMenuSelect(String(key), row.item)"
+                >
+                  <button
+                    type="button"
+                    :aria-label="`管理分类 ${row.item.categoryName}`"
+                    title="分类操作"
+                    class="ds-focus-ring h-22px w-22px flex cursor-pointer items-center justify-center rd-5px border-0 bg-transparent text-[var(--ds-ink-tertiary,#596373)] opacity-0 transition-opacity group-focus-within:opacity-100 hover:bg-black/6 hover:text-[var(--ds-ink-primary,#111827)] group-hover:opacity-100 dark:hover:bg-white/10"
+                  >
+                    <icon-carbon-overflow-menu-horizontal class="text-13px" />
+                  </button>
+                </NDropdown>
+              </div>
             </div>
           </div>
-        </div>
-      </NSpin>
+        </NSpin>
+      </NScrollbar>
     </div>
 
     <!-- 新增 / 编辑数据组织分类弹窗 -->
@@ -513,6 +570,23 @@ async function handleDelete(categoryId: CommonType.IdType) {
 </template>
 
 <style scoped>
+.ds-cat-search :deep(.n-input-wrapper) {
+  border-radius: 8px;
+}
+
+.ds-cat-search {
+  --n-border-radius: 8px;
+  --n-color: rgba(15, 23, 42, 0.04);
+  --n-color-focus: var(--ds-surface, #ffffff);
+  --n-border: 1px solid transparent;
+  --n-border-hover: 1px solid var(--ds-border-strong, #d1d5db);
+}
+
+:global(.dark) .ds-cat-search {
+  --n-color: rgba(255, 255, 255, 0.06);
+  --n-color-focus: #1f242e;
+}
+
 .ds-focus-ring:focus-visible {
   outline: 2px solid var(--ds-accent, #1d4ed8);
   outline-offset: -2px;

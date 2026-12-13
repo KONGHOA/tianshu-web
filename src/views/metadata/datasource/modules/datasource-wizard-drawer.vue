@@ -8,6 +8,7 @@ import {
   fetchTestDatasourceConnection,
   fetchUpdateDatasource
 } from '@/service/api/metadata';
+import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
 import { useOrgCategoryTree } from '@/hooks/business/org-category';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
@@ -39,6 +40,7 @@ const emit = defineEmits<Emits>();
 
 const visible = defineModel<boolean>('visible', { default: false });
 
+const { hasAuth } = useAuth();
 const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode');
 
 const currentStep = ref(1);
@@ -48,6 +50,8 @@ const submitting = ref(false);
 const testResult = ref<Api.Metadata.TestConnectionResult | null>(null);
 const appOptions = ref<Api.Metadata.Application[]>([]);
 const originalConnSnapshot = ref<Record<string, any>>({});
+const testedConnSignature = ref<string | null>(null);
+const deletedDuplicateHint = ref('');
 const originalOrgSnapshot = ref<{ categoryId: CommonType.IdType | null; orgScopeMode: Api.Metadata.OrgScopeMode }>({
   categoryId: null,
   orgScopeMode: 'SINGLE'
@@ -99,8 +103,19 @@ function createDefaultModel(): Api.Metadata.DatasourceOperateParams {
     provideMode: null,
     contactName: '',
     contactPhone: '',
+    ignoreDeletedDuplicate: false,
     remark: ''
   };
+}
+
+function buildConnSignature(cfg?: Record<string, any> | null): string {
+  if (!cfg) return '';
+  const keys = Object.keys(cfg).sort();
+  const normalized: Record<string, string> = {};
+  for (const k of keys) {
+    normalized[k] = String(cfg[k] ?? '').trim();
+  }
+  return JSON.stringify(normalized);
 }
 
 const basicRules = {
@@ -303,7 +318,11 @@ function handleAppSelect(appId: CommonType.IdType | null) {
 }
 
 async function handleRunTest() {
-  await dynamicConnFormRef.value?.validate();
+  try {
+    await dynamicConnFormRef.value?.validate();
+  } catch {
+    return;
+  }
   testing.value = true;
   testResult.value = null;
   try {
@@ -315,6 +334,7 @@ async function handleRunTest() {
     if (!error && data) {
       testResult.value = data;
       formModel.value.connectStatus = data.passed ? '1' : '2';
+      testedConnSignature.value = buildConnSignature(formModel.value.connConfig);
     }
   } finally {
     testing.value = false;
@@ -331,12 +351,20 @@ async function handleNextStep() {
     return;
   }
   if (currentStep.value === 2) {
-    await dynamicConnFormRef.value?.validate();
+    try {
+      await dynamicConnFormRef.value?.validate();
+    } catch {
+      return;
+    }
     currentStep.value = 3;
     return;
   }
   if (currentStep.value === 3) {
-    await validateBasic();
+    try {
+      await validateBasic();
+    } catch {
+      return;
+    }
     currentStep.value = 4;
   }
 }
@@ -349,12 +377,39 @@ function parseLines(raw: string): string[] {
 }
 
 async function handleSubmit() {
-  await validateBasic();
-  await validateGov();
+  // 全步骤串联校验：任一步骤缺失均自动跳转对应步骤聚焦报错，杜绝跳步漏校验或隐藏 DOM 静默失败
+  try {
+    await dynamicConnFormRef.value?.validate();
+  } catch {
+    currentStep.value = 2;
+    window.$message?.warning('请先完善连接参数配置');
+    return;
+  }
+  try {
+    await validateBasic();
+  } catch {
+    currentStep.value = 3;
+    window.$message?.warning('请先完善基础身份信息');
+    return;
+  }
+  try {
+    await validateGov();
+  } catch {
+    currentStep.value = 4;
+    window.$message?.warning('请先完善来源与权属必填项');
+    return;
+  }
+
   submitting.value = true;
   try {
+    const curSig = buildConnSignature(formModel.value.connConfig);
+    const needResetConnectStatus =
+      props.operateType === 'edit' && endpointChanged.value && testedConnSignature.value !== curSig;
+
     const payload: Api.Metadata.DatasourceOperateParams = {
       ...formModel.value,
+      connectStatus: needResetConnectStatus ? null : formModel.value.connectStatus,
+      ignoreDeletedDuplicate: props.operateType === 'add' ? Boolean(formModel.value.ignoreDeletedDuplicate) : undefined,
       orgScopeMode: formModel.value.orgScopeMode || 'SINGLE',
       categoryId: formModel.value.orgScopeMode === 'MULTI' ? null : formModel.value.categoryId,
       filterConfig: {
@@ -367,10 +422,16 @@ async function handleSubmit() {
     const { error } =
       props.operateType === 'add' ? await fetchCreateDatasource(payload) : await fetchUpdateDatasource(payload);
     if (!error) {
+      deletedDuplicateHint.value = '';
       window.$message?.success(props.operateType === 'add' ? '新增数据源成功' : '修改数据源成功');
       await refreshGlobalOrgTree();
       visible.value = false;
       emit('submitted');
+    } else if (props.operateType === 'add') {
+      const errMsg = String((error as any)?.response?.data?.msg || (error as any)?.message || '');
+      if (errMsg.includes('回收站') || errMsg.includes('忽略回收站历史源')) {
+        deletedDuplicateHint.value = errMsg;
+      }
     }
   } finally {
     submitting.value = false;
@@ -385,6 +446,8 @@ async function loadInitialData() {
   filterText.value = { schemaIncludes: '', schemaExcludes: '', tableIncludes: '', tableExcludes: '' };
   testResult.value = null;
   originalConnSnapshot.value = {};
+  testedConnSignature.value = null;
+  deletedDuplicateHint.value = '';
   typeKeyword.value = '';
   activeTypeCategory.value = null;
   showFilterRules.value = false;
@@ -498,6 +561,50 @@ async function refreshCascadePreview() {
     previewLoading.value = false;
   }
 }
+
+watch(endpointChanged, changed => {
+  if (loadingDetail.value || props.operateType !== 'edit' || !changed || !activeTypeMeta.value) {
+    return;
+  }
+  // 端点变更后自动清除掩码占位密码，促使前端立即要求输入新密码且不携带旧在线态
+  const conn = formModel.value.connConfig;
+  if (conn) {
+    for (const field of activeTypeMeta.value.formSchema) {
+      if (field.secret && String(conn[field.key] ?? '').trim() === '********') {
+        conn[field.key] = '';
+      }
+    }
+  }
+});
+
+watch(
+  () => formModel.value.connConfig,
+  newConn => {
+    if (loadingDetail.value) return;
+    const curSig = buildConnSignature(newConn);
+    if (testedConnSignature.value !== null && curSig !== testedConnSignature.value) {
+      testResult.value = null;
+      testedConnSignature.value = null;
+      formModel.value.connectStatus = props.operateType === 'edit' ? null : '0';
+    } else if (props.operateType === 'edit' && endpointChanged.value && testedConnSignature.value !== curSig) {
+      testResult.value = null;
+      formModel.value.connectStatus = null;
+    }
+    deletedDuplicateHint.value = '';
+    formModel.value.ignoreDeletedDuplicate = false;
+  },
+  { deep: true }
+);
+
+watch(
+  () => formModel.value.dsName,
+  () => {
+    if (deletedDuplicateHint.value) {
+      deletedDuplicateHint.value = '';
+      formModel.value.ignoreDeletedDuplicate = false;
+    }
+  }
+);
 
 watch(
   () => [formModel.value.categoryId, formModel.value.orgScopeMode],
@@ -727,7 +834,14 @@ watch(visible, val => {
                 </div>
               </div>
 
-              <NButton size="small" secondary type="primary" :loading="testing" @click="handleRunTest">
+              <NButton
+                v-if="hasAuth('metadata:datasource:test')"
+                size="small"
+                secondary
+                type="primary"
+                :loading="testing"
+                @click="handleRunTest"
+              >
                 <template #icon>
                   <icon-carbon-plug />
                 </template>
@@ -1010,7 +1124,11 @@ watch(visible, val => {
                   <NFormItemGi label="联系人电话">
                     <NInput
                       v-model:value="formModel.contactPhone"
-                      placeholder="联系电话或警务通号"
+                      :placeholder="
+                        operateType === 'edit' && formModel.contactPhone?.includes('*')
+                          ? '保持原号码，如需修改请重新输入'
+                          : '联系电话或警务通号'
+                      "
                       clearable
                       class="font-mono"
                     />
@@ -1018,6 +1136,25 @@ watch(visible, val => {
                 </NGrid>
               </section>
             </NForm>
+
+            <!-- D-27: 回收站同名/同指纹防重拦截后的显式确认出口 -->
+            <NAlert
+              v-if="operateType === 'add' && deletedDuplicateHint"
+              type="warning"
+              title="检测到回收站历史同名或同端点数据源"
+              class="rd-10px text-12.5px"
+            >
+              <div class="leading-19px">{{ deletedDuplicateHint }}</div>
+              <div class="mt-8px flex items-center justify-between gap-10px">
+                <NCheckbox
+                  :checked="Boolean(formModel.ignoreDeletedDuplicate)"
+                  size="small"
+                  @update:checked="v => (formModel.ignoreDeletedDuplicate = Boolean(v))"
+                >
+                  忽略回收站历史源并强制新建（将分配全新数据源 ID）
+                </NCheckbox>
+              </div>
+            </NAlert>
           </div>
         </NSpin>
       </div>

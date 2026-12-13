@@ -900,13 +900,21 @@ const columns = computed<DataTableColumns<Api.Metadata.MetaColumn>>(() => [
   }
 ]);
 
-const columnToolOptions = computed<DropdownOption[]>(() => [
-  {
-    key: 'scan',
-    label: scanningTable.value ? '敏感字段识别中...' : '敏感字段识别',
-    disabled: scanningTable.value
+const canScanClassification = computed(
+  () => hasAuth('metadata:classification:scan') || hasAuth('governance:classification:list')
+);
+
+const columnToolOptions = computed<DropdownOption[]>(() => {
+  const opts: DropdownOption[] = [];
+  if (canScanClassification.value) {
+    opts.push({
+      key: 'scan',
+      label: scanningTable.value ? '敏感字段识别中...' : '敏感字段识别',
+      disabled: scanningTable.value
+    });
   }
-]);
+  return opts;
+});
 
 function handleColumnToolSelect(key: string | number) {
   if (key === 'scan') {
@@ -965,7 +973,13 @@ function handleColumnToolSelect(key: string | number) {
           </template>
           导入注释
         </NButton>
-        <NDropdown trigger="click" placement="bottom-end" :options="columnToolOptions" @select="handleColumnToolSelect">
+        <NDropdown
+          v-if="columnToolOptions.length > 0"
+          trigger="click"
+          placement="bottom-end"
+          :options="columnToolOptions"
+          @select="handleColumnToolSelect"
+        >
           <NButton size="small" secondary :loading="scanningTable">
             治理工具
             <icon-carbon-chevron-down class="ml-4px text-13px" />

@@ -5,6 +5,7 @@ import type { DataTableColumns } from 'naive-ui';
 import { fetchGetDatasourceVolume } from '@/service/api/metadata';
 import { type ECOption, useEcharts } from '@/hooks/common/echarts';
 import { useThemeStore } from '@/store/modules/theme';
+import { useAuth } from '@/hooks/business/auth';
 import DictTag from '@/components/custom/dict-tag.vue';
 import { formatBytes, formatBytesDelta, formatCount, formatDelta } from '../utils';
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>();
 
 const themeStore = useThemeStore();
+const { hasAuth } = useAuth();
 
 const loading = ref(false);
 const days = ref<number>(30);
@@ -415,7 +417,7 @@ watch(
           description="尚无每日数据量快照，请先执行一次元数据同步"
           class="py-40px"
         >
-          <template #extra>
+          <template v-if="hasAuth('metadata:sync:execute')" #extra>
             <NButton size="small" type="primary" @click="emit('triggerSync')">立即同步采集</NButton>
           </template>
         </NEmpty>

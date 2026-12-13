@@ -45,6 +45,27 @@ const formRules = computed<FormRules>(() => {
     if (props.isEdit && field.secret && !props.endpointChanged) {
       continue;
     }
+    if (field.secret) {
+      rules[field.key] = {
+        required: true,
+        trigger: ['blur', 'change'],
+        validator(_rule, val) {
+          const text = String(val ?? '').trim();
+          if (!text) {
+            return new Error(`${field.label}不能为空`);
+          }
+          if (text === '********') {
+            return new Error(
+              props.isEdit && props.endpointChanged
+                ? '连接端点已变更，请重新输入真实密码（不可提交脱敏占位符）'
+                : `${field.label}不能提交脱敏占位符`
+            );
+          }
+          return true;
+        }
+      };
+      continue;
+    }
     rules[field.key] = {
       required: true,
       type: field.component === 'number' ? 'number' : 'string',
@@ -188,7 +209,7 @@ defineExpose({
         </span>
       </button>
 
-      <div v-if="showAdvanced" class="border-t border-[var(--ds-border,#e5e7eb)] px-14px pb-4px pt-14px">
+      <div v-show="showAdvanced" class="border-t border-[var(--ds-border,#e5e7eb)] px-14px pb-4px pt-14px">
         <NGrid :cols="2" :x-gap="14">
           <NFormItemGi v-for="field in advancedFields" :key="field.key" :label="field.label" :path="field.key">
             <NSwitch v-if="field.component === 'switch'" v-model:value="model[field.key]" />

@@ -105,6 +105,15 @@ const topNTableColumns: DataTableColumns<TopNTableRow> = [
   }
 ];
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 function buildTopNOption(): ECOption {
   const isDark = themeStore.darkMode;
   const list = [...topNList.value].reverse();
@@ -119,7 +128,7 @@ function buildTopNOption(): ECOption {
         const first = arr[0] as { dataIndex?: number } | undefined;
         const item = first?.dataIndex !== undefined ? list[first.dataIndex] : undefined;
         if (!item) return '';
-        const label = item.value || '(空)';
+        const label = escapeHtml(String(item.value ?? '') || '(空)');
         return `<div style="max-width:300px;white-space:normal;word-break:break-all;"><b>${label}</b><br/>出现频次：${Number(item.count || 0).toLocaleString('zh-CN')}<br/>占比：${item.ratio ?? 0}%</div>`;
       }
     },

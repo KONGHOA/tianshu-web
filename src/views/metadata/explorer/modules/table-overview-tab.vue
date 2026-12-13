@@ -84,9 +84,22 @@ const gradingForm = reactive<{
   tagIds: []
 });
 
-const canEditGovernance = computed(
-  () => hasAuth('governance:classification:edit') || hasAuth('metadata:catalog:edit')
+const canConfirmTableGrading = computed(
+  () => hasAuth('governance:classification:grade') || hasAuth('metadata:classification:review')
 );
+const canEditGovernance = computed(() => canConfirmTableGrading.value || hasAuth('metadata:catalog:edit'));
+const canQueryVolume = computed(() => hasAuth('metadata:volume:query'));
+const canQueryCatalog = computed(
+  () =>
+    hasAuth('governance:catalog:list') ||
+    hasAuth('governance:catalog:query') ||
+    hasAuth('governance:catalog:edit') ||
+    hasAuth('governance:catalog:review')
+);
+const canScanClassification = computed(
+  () => hasAuth('metadata:classification:scan') || hasAuth('governance:classification:list')
+);
+const canOpenClassificationPage = computed(() => hasAuth('governance:classification:list'));
 
 const levelMap = computed(() => {
   const map: Record<string, Api.GovernanceClassification.SecurityLevel> = {};
@@ -240,7 +253,7 @@ async function handleSaveTableGrading() {
         ? levelMap.value[String(gradingForm.securityLevelId)]
         : null;
 
-    if (hasAuth('governance:classification:edit')) {
+    if (canConfirmTableGrading.value) {
       const { error } = await fetchConfirmTableGrading({
         tableIds: [props.tableDetail.tableId],
         categoryId: gradingForm.categoryId,
@@ -456,7 +469,10 @@ async function refreshVolumeChart() {
 }
 
 async function loadTableVolume() {
-  if (!props.tableDetail?.tableId) return;
+  if (!props.tableDetail?.tableId || !canQueryVolume.value) {
+    tableVolume.value = null;
+    return;
+  }
   volLoading.value = true;
   try {
     const { data, error } = await fetchGetTableVolume(props.tableDetail.tableId, days.value);
@@ -609,7 +625,7 @@ const dailyColumns = computed<DataTableColumns<Api.Metadata.TableDailyVolumePoin
 
 async function loadCatalogSummary() {
   const tableId = props.tableDetail?.tableId;
-  if (!tableId) {
+  if (!tableId || !canQueryCatalog.value) {
     catalogSummary.value = null;
     return;
   }
@@ -646,27 +662,32 @@ function goCatalogPortal() {
 }
 
 const governanceMoreOptions = computed<DropdownOption[]>(() => {
-  const opts: DropdownOption[] = [
-    {
+  const opts: DropdownOption[] = [];
+  if (canScanClassification.value) {
+    opts.push({
       key: 'scan',
       label: scanningTable.value ? '敏感字段识别中...' : '立即识别敏感字段',
       disabled: scanningTable.value
-    }
-  ];
-  if (!catalogSummary.value?.cataloged && hasAuth('governance:catalog:edit')) {
+    });
+  }
+  if (canQueryCatalog.value && !catalogSummary.value?.cataloged && hasAuth('governance:catalog:edit')) {
     opts.push({
       key: 'preCatalog',
       label: preCatalogLoading.value ? '预编目生成中...' : '一键预编目',
       disabled: preCatalogLoading.value
     });
-  } else if (catalogSummary.value?.cataloged) {
+  } else if (canQueryCatalog.value && catalogSummary.value?.cataloged) {
     opts.push({
       key: 'catalogPortal',
       label: catalogSummary.value.lifecycleStatus === 'ENABLED' ? '查看资源超市' : '前往编目工作台'
     });
   }
-  opts.push({ type: 'divider', key: 'div-gov' });
-  opts.push({ key: 'classification', label: '前往数据分类分级' });
+  if (canOpenClassificationPage.value) {
+    if (opts.length > 0) {
+      opts.push({ type: 'divider', key: 'div-gov' });
+    }
+    opts.push({ key: 'classification', label: '前往数据分类分级' });
+  }
   return opts;
 });
 
@@ -947,6 +968,7 @@ watch(
             编辑分类分级
           </NButton>
           <NDropdown
+            v-if="governanceMoreOptions.length > 0"
             trigger="click"
             placement="bottom-end"
             :options="governanceMoreOptions"
@@ -1035,7 +1057,10 @@ watch(
           <span v-else class="explorer-muted">暂无标签</span>
         </div>
 
-        <div class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px dark:border-white/8">
+        <div
+          v-if="canQueryCatalog"
+          class="flex items-center justify-between gap-12px border-b border-slate-100 py-10px dark:border-white/8"
+        >
           <span class="explorer-muted shrink-0">数据资源目录</span>
           <div v-if="catalogSummary?.cataloged" class="flex flex-wrap items-center justify-end gap-6px">
             <DictTag
@@ -1170,7 +1195,7 @@ watch(
     </NModal>
 
     <!-- 第 3 层：每日数据量变化趋势（图 / 表同卡切换 + macOS 分段控制器） -->
-    <section class="explorer-panel flex flex-col gap-12px p-16px">
+    <section v-if="canQueryVolume" class="explorer-panel flex flex-col gap-12px p-16px">
       <div class="flex flex-wrap items-center justify-between gap-8px">
         <div class="flex flex-wrap items-center gap-8px">
           <h3 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">每日数据量变化趋势</h3>

@@ -102,6 +102,15 @@ function handleEnterExplorer() {
   emit('openExplorer', detail.value);
 }
 
+function maskPhoneDisplay(raw?: string | null): string {
+  const s = (raw || '').trim();
+  if (!s) return '-';
+  if (s.includes('*')) return s;
+  if (s.length <= 2) return '*'.repeat(s.length);
+  if (s.length <= 7) return `${s[0]}${'*'.repeat(Math.max(1, s.length - 2))}${s[s.length - 1]}`;
+  return `${s.slice(0, 3)}${'*'.repeat(Math.min(8, Math.max(4, s.length - 7)))}${s.slice(-4)}`;
+}
+
 watch(visible, val => {
   if (val) {
     loadDetail();
@@ -150,7 +159,13 @@ watch(visible, val => {
                 </template>
                 元数据浏览
               </NButton>
-              <NButton size="small" type="primary" :loading="retesting" @click="handleRetest">
+              <NButton
+                v-if="hasAuth('metadata:datasource:test')"
+                size="small"
+                type="primary"
+                :loading="retesting"
+                @click="handleRetest"
+              >
                 <template #icon>
                   <icon-carbon-plug class="text-14px" />
                 </template>
@@ -232,7 +247,7 @@ watch(visible, val => {
               <NDescriptionsItem label="默认采集地行政区划">{{ detail.collectRegionCode || '-' }}</NDescriptionsItem>
               <NDescriptionsItem label="默认敏感级别">{{ detail.defaultSensitivityLevel || '-' }}</NDescriptionsItem>
               <NDescriptionsItem label="联系人">{{ detail.contactName || '-' }}</NDescriptionsItem>
-              <NDescriptionsItem label="联系电话">{{ detail.contactPhone || '-' }}</NDescriptionsItem>
+              <NDescriptionsItem label="联系电话">{{ maskPhoneDisplay(detail.contactPhone) }}</NDescriptionsItem>
             </NDescriptions>
           </div>
 

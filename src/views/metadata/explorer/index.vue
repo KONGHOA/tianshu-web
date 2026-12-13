@@ -88,6 +88,29 @@ const tableDetail = ref<Api.Metadata.MetaTableDetail | null>(null);
 const refreshTick = ref(0);
 
 const canEditOrgLayer = computed(() => hasAuth('governance:lineage:edit') || hasAuth('metadata:catalog:edit'));
+const canViewLineage = computed(
+  () => hasAuth('governance:lineage:query') || hasAuth('governance:lineage:list') || hasAuth('metadata:catalog:list')
+);
+const canViewVolume = computed(() => hasAuth('metadata:volume:query'));
+const canViewChanges = computed(() => hasAuth('metadata:change:list'));
+const canOpenSyncDrawer = computed(() => hasAuth('metadata:sync:schedule') || hasAuth('metadata:sync:execute'));
+const canConfigIngestion = computed(
+  () => hasAuth('integration:job:add') || hasAuth('integration:job:edit') || hasAuth('integration:job:list')
+);
+
+function resolveAllowedTableTab(
+  rawTab: string,
+  fallback: 'overview' | 'columns' = 'overview'
+): 'overview' | 'columns' | 'ddl' | 'lineage' | 'profile' | 'sample' | 'versions' {
+  if (rawTab === 'lineage') return canViewLineage.value ? 'lineage' : fallback;
+  if (rawTab === 'sample') return hasAuth('metadata:sample:preview') ? 'sample' : fallback;
+  if (rawTab === 'versions') return canViewChanges.value ? 'versions' : fallback;
+  if (['overview', 'columns', 'ddl', 'profile'].includes(rawTab)) {
+    return rawTab as 'overview' | 'columns' | 'ddl' | 'profile';
+  }
+  return fallback;
+}
+
 const { refresh: refreshOrgCategoryTree } = useOrgCategoryTree(false);
 
 async function applyHeaderSchemaOrgCategory(nextCode: string, resetManualChildren: boolean) {
@@ -568,11 +591,7 @@ async function hydrateFromRoute(force = false) {
       }
       viewLevel.value = 'TABLE';
       const queryTab = normalizeQueryId(route.query.tab);
-      if (['overview', 'columns', 'ddl', 'lineage', 'profile', 'sample', 'versions'].includes(queryTab)) {
-        tableTab.value = queryTab as typeof tableTab.value;
-      } else {
-        tableTab.value = 'columns';
-      }
+      tableTab.value = resolveAllowedTableTab(queryTab, 'columns');
       tableDetail.value = null;
       const detail = await loadTableDetail(queryTableId, false);
       if (detail) {
@@ -623,8 +642,10 @@ async function hydrateFromRoute(force = false) {
     if (queryTableId) {
       viewLevel.value = 'TABLE';
       const queryTab = normalizeQueryId(route.query.tab);
-      if (['overview', 'columns', 'ddl', 'lineage', 'profile', 'sample', 'versions'].includes(queryTab)) {
-        tableTab.value = queryTab as typeof tableTab.value;
+      if (queryTab) {
+        tableTab.value = resolveAllowedTableTab(queryTab, 'overview');
+      } else {
+        tableTab.value = resolveAllowedTableTab(tableTab.value, 'overview');
       }
       tableDetail.value = null;
       ctx.value = {
@@ -778,6 +799,10 @@ async function handleQuickSync(opts: QuickSyncOptions) {
       async: true
     });
     if (!error && data) {
+      if (data.status === 'FAILED') {
+        window.$message?.error(data.errorMessage || '触发元数据同步失败');
+        return;
+      }
       const targetLabel = [opts.dsName || String(opts.dsId), opts.dbName, opts.schemaName].filter(Boolean).join(' / ');
       const desc =
         opts.actionDesc ||
@@ -788,8 +813,14 @@ async function handleQuickSync(opts: QuickSyncOptions) {
           : collectStats
             ? '全量同步与日数据量快采'
             : '全量同步');
-      window.$message?.success(`已触发 [${targetLabel}] ${desc}`);
-      syncDrawerVisible.value = true;
+      if (data.status === 'PARTIAL_SUCCESS') {
+        window.$message?.warning(data.errorMessage || `[${targetLabel}] ${desc}部分成功，请在执行流水中查看失败明细`);
+      } else {
+        window.$message?.success(`已触发 [${targetLabel}] ${desc}`);
+      }
+      if (canOpenSyncDrawer.value) {
+        syncDrawerVisible.value = true;
+      }
       setTimeout(() => {
         loadDatasources();
         refreshTick.value += 1;
@@ -843,7 +874,7 @@ async function handleSyncCurrentTable() {
   }
   syncing.value = true;
   try {
-    const { error } = await fetchTriggerMetadataSync({
+    const { data, error } = await fetchTriggerMetadataSync({
       dsId: tableDetail.value.dsId,
       syncMode: 'TABLE_SCOPED',
       dbName: tableDetail.value.dbName,
@@ -853,7 +884,17 @@ async function handleSyncCurrentTable() {
       async: false
     });
     if (!error) {
-      window.$message?.success(`表「${tableDetail.value.tableName}」已同步刷新完成`);
+      if (data?.status === 'FAILED') {
+        window.$message?.error(data.errorMessage || `表「${tableDetail.value.tableName}」同步失败`);
+        return;
+      }
+      if (data?.status === 'PARTIAL_SUCCESS') {
+        window.$message?.warning(
+          data.errorMessage || `表「${tableDetail.value.tableName}」同步部分完成，请在同步流水中查看告警明细`
+        );
+      } else {
+        window.$message?.success(`表「${tableDetail.value.tableName}」已同步刷新完成`);
+      }
       await loadTableDetail(tableDetail.value.tableId, false);
       refreshTick.value += 1;
     }
@@ -897,11 +938,17 @@ const showTabBar = computed(() =>
   )
 );
 
-const tableMoreOptions = computed<DropdownOption[]>(() => [
-  { key: 'ingestion', label: '一键配置贴源接入' },
-  { key: 'schedule', label: '同步调度与执行流水' },
-  { key: 'refresh', label: '刷新表详情' }
-]);
+const tableMoreOptions = computed<DropdownOption[]>(() => {
+  const opts: DropdownOption[] = [];
+  if (canConfigIngestion.value) {
+    opts.push({ key: 'ingestion', label: '一键配置贴源接入' });
+  }
+  if (canOpenSyncDrawer.value) {
+    opts.push({ key: 'schedule', label: '同步调度与执行流水' });
+  }
+  opts.push({ key: 'refresh', label: '刷新表详情' });
+  return opts;
+});
 
 function handleTableMoreSelect(key: string | number) {
   if (key === 'schedule') {
@@ -1239,7 +1286,7 @@ onBeforeUnmount(() => {
 
           <!-- 数据源 / 数据库 / Schema 级：同步调度次级入口 -->
           <button
-            v-else-if="activeDsId"
+            v-else-if="activeDsId && canOpenSyncDrawer"
             type="button"
             class="explorer-action-btn explorer-focusable"
             @click="syncDrawerVisible = true"
@@ -1571,7 +1618,7 @@ onBeforeUnmount(() => {
             DDL 语句
           </button>
           <button
-            v-if="hasAuth('governance:lineage:view')"
+            v-if="canViewLineage"
             type="button"
             role="tab"
             :aria-selected="tableTab === 'lineage'"
@@ -1603,6 +1650,7 @@ onBeforeUnmount(() => {
             数据预览
           </button>
           <button
+            v-if="canViewChanges"
             type="button"
             role="tab"
             :aria-selected="tableTab === 'versions'"
@@ -1641,6 +1689,7 @@ onBeforeUnmount(() => {
             全部表与视图
           </button>
           <button
+            v-if="canViewVolume"
             type="button"
             role="tab"
             :aria-selected="dsTab === 'volume'"
@@ -1679,6 +1728,7 @@ onBeforeUnmount(() => {
             库内全部表与视图
           </button>
           <button
+            v-if="canViewVolume"
             type="button"
             role="tab"
             :aria-selected="dbTab === 'volume'"
@@ -1707,6 +1757,7 @@ onBeforeUnmount(() => {
             表与视图列表
           </button>
           <button
+            v-if="canViewVolume"
             type="button"
             role="tab"
             :aria-selected="schemaTab === 'volume'"
@@ -1748,7 +1799,7 @@ onBeforeUnmount(() => {
         />
         <TableDdlTab v-else-if="tableTab === 'ddl'" :table-detail="tableDetail" />
         <TableLineageTab
-          v-else-if="tableTab === 'lineage' && hasAuth('governance:lineage:view')"
+          v-else-if="tableTab === 'lineage' && canViewLineage"
           :table-detail="tableDetail"
           @drill-table="handleDrillTable"
           @updated="loadTableDetail(tableDetail.tableId, false)"
@@ -1762,7 +1813,7 @@ onBeforeUnmount(() => {
           v-else-if="tableTab === 'sample' && hasAuth('metadata:sample:preview')"
           :table-detail="tableDetail"
         />
-        <TableVersionDiffTab v-else-if="tableTab === 'versions'" :table-id="tableDetail.tableId" />
+        <TableVersionDiffTab v-else-if="tableTab === 'versions' && canViewChanges" :table-id="tableDetail.tableId" />
       </template>
     </NSpin>
 
@@ -1784,7 +1835,7 @@ onBeforeUnmount(() => {
         @drill-table="handleDrillTable"
       />
       <VolumeOverviewPanel
-        v-else-if="dsTab === 'volume'"
+        v-else-if="dsTab === 'volume' && canViewVolume"
         :ds-id="activeDsId"
         :refresh-trigger="refreshTick"
         @drill-table="handleDrillTable"
@@ -1818,7 +1869,7 @@ onBeforeUnmount(() => {
         @drill-table="handleDrillTable"
       />
       <VolumeOverviewPanel
-        v-else-if="dbTab === 'volume'"
+        v-else-if="dbTab === 'volume' && canViewVolume"
         :ds-id="activeDsId"
         :db-id="ctx.dbId"
         :db-name="ctx.dbName || ''"
@@ -1848,7 +1899,7 @@ onBeforeUnmount(() => {
         @drill-table="handleDrillTable"
       />
       <VolumeOverviewPanel
-        v-else-if="schemaTab === 'volume'"
+        v-else-if="schemaTab === 'volume' && canViewVolume"
         :ds-id="activeDsId"
         :db-id="ctx.dbId"
         :db-name="ctx.dbName || ''"
