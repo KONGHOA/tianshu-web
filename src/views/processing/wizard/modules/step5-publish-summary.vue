@@ -286,7 +286,22 @@ async function handleRunNow() {
         >
           查看对账台账
         </NButton>
-        <NButton size="small" secondary @click="router.push({ name: 'processing_ops' })">任务运维监控</NButton>
+        <NButton
+          size="small"
+          secondary
+          @click="
+            router.push({
+              path: '/ops/instances',
+              query: {
+                domain: 'PROCESSING',
+                ...(task.taskId ? { taskId: String(task.taskId), taskName: task.taskName || '' } : {}),
+                timePreset: 'LAST_7D'
+              }
+            })
+          "
+        >
+          任务运维监控
+        </NButton>
       </div>
     </section>
 

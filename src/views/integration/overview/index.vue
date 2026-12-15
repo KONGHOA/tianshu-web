@@ -254,7 +254,7 @@ async function handleTestCluster(clusterId: CommonType.IdType) {
 
 async function handleAttentionAction(item: Api.Integration.OverviewAttentionItem) {
   if (item.actionType === 'OPEN_GATE') {
-    router.push({ path: '/integration/ops', query: { tab: 'gates' } });
+    router.push({ path: '/ops/alerts', query: { tab: 'gates' } });
     return;
   }
   if (item.actionType === 'OPEN_JOB') {
@@ -311,12 +311,12 @@ function handleAttentionSecondary(item: Api.Integration.OverviewAttentionItem) {
   } else if (item.jobId) {
     router.push({ path: '/integration/canvas', query: { jobId: String(item.jobId) } });
   } else {
-    router.push('/integration/ops');
+    router.push({ path: '/ops/instances', query: { domain: 'INTEGRATION' } });
   }
 }
 
 function handlePipelineClick(node: Api.Integration.OverviewPipelineNode) {
-  if (node.seq === 2) router.push({ path: '/integration/ops', query: { tab: 'gates' } });
+  if (node.seq === 2) router.push({ path: '/ops/alerts', query: { tab: 'gates' } });
   else if (node.seq === 8) router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } });
   else if (node.seq === 1) router.push('/metadata/datasource');
   else router.push('/integration/jobs');
@@ -571,7 +571,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="cursor-pointer border-0 bg-transparent px-16px py-14px text-left transition-colors hover:bg-slate-900/[0.025] focus-visible:outline-2 focus-visible:outline-[#0E42D2] focus-visible:-outline-offset-2 dark:hover:bg-white/[0.03]"
-                @click="router.push('/integration/ops')"
+                @click="router.push({ path: '/ops/instances', query: { domain: 'INTEGRATION' } })"
               >
                 <div class="flex items-center justify-between gap-6px text-12.5px text-slate-500 dark:text-slate-400">
                   <span>作业执行成功率</span>
@@ -681,7 +681,7 @@ onBeforeUnmount(() => {
                 @click="
                   canViewEngineMonitor
                     ? router.push('/monitor/engine')
-                    : router.push({ path: '/integration/ops', query: { tab: 'alerts' } })
+                    : router.push({ path: '/ops/alerts', query: { tab: 'events' } })
                 "
               >
                 <div class="flex items-center justify-between gap-6px text-12.5px text-slate-500 dark:text-slate-400">
@@ -752,7 +752,7 @@ onBeforeUnmount(() => {
                 size="tiny"
                 text
                 type="primary"
-                @click="router.push({ path: '/integration/ops', query: { tab: 'alerts' } })"
+                @click="router.push({ path: '/ops/alerts', query: { tab: 'events' } })"
               >
                 全部运维记录 →
               </NButton>

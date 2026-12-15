@@ -365,6 +365,44 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
+    name: 'ops',
+    path: '/ops',
+    component: 'layout.base',
+    meta: {
+      title: 'ops',
+      i18nKey: 'route.ops'
+    },
+    children: [
+      {
+        name: 'ops_alerts',
+        path: '/ops/alerts',
+        component: 'view.ops_alerts',
+        meta: {
+          title: 'ops_alerts',
+          i18nKey: 'route.ops_alerts'
+        }
+      },
+      {
+        name: 'ops_instances',
+        path: '/ops/instances',
+        component: 'view.ops_instances',
+        meta: {
+          title: 'ops_instances',
+          i18nKey: 'route.ops_instances'
+        }
+      },
+      {
+        name: 'ops_schedules',
+        path: '/ops/schedules',
+        component: 'view.ops_schedules',
+        meta: {
+          title: 'ops_schedules',
+          i18nKey: 'route.ops_schedules'
+        }
+      }
+    ]
+  },
+  {
     name: 'processing',
     path: '/processing',
     component: 'layout.base',

@@ -58,6 +58,10 @@ declare module "@elegant-router/types" {
     "monitor_logininfor": "/monitor/logininfor";
     "monitor_online": "/monitor/online";
     "monitor_operlog": "/monitor/operlog";
+    "ops": "/ops";
+    "ops_alerts": "/ops/alerts";
+    "ops_instances": "/ops/instances";
+    "ops_schedules": "/ops/schedules";
     "processing": "/processing";
     "processing_fusion": "/processing/fusion";
     "processing_ops": "/processing/ops";
@@ -150,6 +154,7 @@ declare module "@elegant-router/types" {
     | "login"
     | "metadata"
     | "monitor"
+    | "ops"
     | "processing"
     | "service"
     | "social-callback"
@@ -208,6 +213,9 @@ declare module "@elegant-router/types" {
     | "monitor_logininfor"
     | "monitor_online"
     | "monitor_operlog"
+    | "ops_alerts"
+    | "ops_instances"
+    | "ops_schedules"
     | "processing_fusion"
     | "processing_ops"
     | "processing_reconcile"

@@ -3,6 +3,7 @@ import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { NButton, NDropdown, NSwitch, NTooltip } from 'naive-ui';
 import type { DataTableColumns, DropdownOption } from 'naive-ui';
+import IconCarbonActivity from '~icons/carbon/activity';
 import IconCarbonChartBar from '~icons/carbon/chart-bar';
 import IconCarbonFlowData from '~icons/carbon/flow-data';
 import IconCarbonOverflowMenuHorizontal from '~icons/carbon/overflow-menu-horizontal';
@@ -207,6 +208,13 @@ function renderReconcileInline(status?: string) {
 
 function getRowOverflowOptions(row: Api.Processing.ProcTask): DropdownOption[] {
   const options: DropdownOption[] = [];
+  if (row.taskId) {
+    options.push({
+      label: '查看运行记录',
+      key: 'opsInstances',
+      icon: () => <IconCarbonActivity class="text-14px text-sky-600" />
+    });
+  }
   if (isPublishedTask(row) && (row.codeColCount ?? 0) > 0) {
     options.push({
       label: '查看代码字段翻译率',
@@ -236,6 +244,13 @@ function getRowOverflowOptions(row: Api.Processing.ProcTask): DropdownOption[] {
 }
 
 function handleOverflowSelect(key: string, row: Api.Processing.ProcTask) {
+  if (key === 'opsInstances' && row.taskId) {
+    router.push({
+      path: '/ops/instances',
+      query: { domain: 'PROCESSING', taskId: String(row.taskId), taskName: row.taskName || '', timePreset: 'LAST_7D' }
+    });
+    return;
+  }
   if (key === 'transcodeReport') {
     openTranscodeReport(row);
     return;

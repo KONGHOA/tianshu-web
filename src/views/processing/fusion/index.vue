@@ -1094,6 +1094,31 @@ onMounted(async () => {
 
         <div class="mx-1 h-4 w-px bg-slate-200 dark:bg-neutral-700" />
 
+        <NTooltip v-if="task.taskId" trigger="hover">
+          <template #trigger>
+            <NButton
+              size="small"
+              quaternary
+              @click="
+                router.push({
+                  path: '/ops/instances',
+                  query: {
+                    domain: 'PROCESSING',
+                    taskId: String(task.taskId),
+                    taskName: task.taskName || '',
+                    timePreset: 'LAST_7D'
+                  }
+                })
+              "
+            >
+              <template #icon>
+                <icon-carbon-activity />
+              </template>
+              运行记录
+            </NButton>
+          </template>
+          前往任务运维中心查看本融合任务的历史运行批次、翻译率与日志
+        </NTooltip>
         <NTooltip v-if="canDryRun" trigger="hover">
           <template #trigger>
             <NButton size="small" quaternary :loading="loadingDryRun" @click="handleDryRun()">

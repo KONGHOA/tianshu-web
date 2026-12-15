@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useMessage } from 'naive-ui';
 import { useThemeStore } from '@/store/modules/theme';
 import { useEcharts } from '@/hooks/common/echarts';
@@ -10,6 +11,7 @@ defineOptions({
   name: 'OpsMonitorTab'
 });
 
+const router = useRouter();
 const message = useMessage();
 const themeStore = useThemeStore();
 
@@ -194,9 +196,12 @@ onMounted(() => {
       <NCard :bordered="false" class="rd-12px border border-slate-200/75 dark:border-white/8">
         <div class="mb-12px flex flex-wrap items-center justify-between gap-8px">
           <span class="text-14px text-slate-800 font-600 dark:text-slate-100">全链路九环节运行态势</span>
-          <NButton size="tiny" type="primary" secondary :loading="collecting" @click="handleCollectHeartbeat">
-            立即采集心跳
-          </NButton>
+          <div class="flex items-center gap-8px">
+            <NButton size="tiny" secondary @click="router.push('/ops/instances')">任务运维中心 →</NButton>
+            <NButton size="tiny" type="primary" secondary :loading="collecting" @click="handleCollectHeartbeat">
+              立即采集心跳
+            </NButton>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 gap-10px sm:grid-cols-3 lg:grid-cols-9">
