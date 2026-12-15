@@ -10,6 +10,49 @@
     "unicorn/consistent-function-scoping": "off",
     "unicorn/no-array-sort": "off",
     "unicorn/no-array-reverse": "off",
-    "unicorn/require-module-specifiers": "off"
-  }
+    "unicorn/require-module-specifiers": "off",
+
+    "eslint/no-var": "error",
+    "eslint/no-console": "error",
+    "eslint/no-alert": "error",
+    "eslint/no-eval": "error",
+    "eslint/no-implied-eval": "error",
+    "eslint/no-throw-literal": "error",
+    "eslint/no-new-wrappers": "error",
+    "eslint/guard-for-in": "error",
+    "eslint/radix": "error",
+    "eslint/no-script-url": "error",
+    "eslint/no-proto": "error",
+    "eslint/no-iterator": "error",
+    "eslint/no-extend-native": "error",
+    "eslint/no-caller": "error",
+    "eslint/no-bitwise": "error",
+    "eslint/default-case-last": "error",
+    "eslint/no-self-compare": "error",
+
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/prefer-as-const": "error",
+    "typescript/no-dynamic-delete": "error",
+    "typescript/no-extraneous-class": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-wrapper-object-types": "error",
+    "typescript/no-unsafe-function-type": "error",
+
+    "unicorn/prefer-node-protocol": "error",
+
+    "vue/no-arrow-functions-in-watch": "error",
+    "vue/no-deprecated-destroyed-lifecycle": "error",
+    "vue/no-multiple-slot-args": "error",
+    "vue/define-emits-declaration": "error",
+    "vue/define-props-declaration": "error"
+  },
+  "overrides": [
+    {
+      "files": ["packages/scripts/**", "scripts/**"],
+      "rules": {
+        "eslint/no-console": "off"
+      }
+    }
+  ]
 }

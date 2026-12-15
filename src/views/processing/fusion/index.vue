@@ -782,7 +782,7 @@ function applyRecommendedSecurity() {
   if (compliance.value.recommendedAcquireMode) {
     task.value.stdAcquireModeCode = compliance.value.recommendedAcquireMode;
   }
-  window.$message?.success('已按 GA/DSJ 231 就高原则同步目标表密级与获取方式');
+  window.$message?.success('已按安全就高原则同步目标表密级与获取方式');
   refreshComplianceNow();
 }
 
@@ -1083,13 +1083,13 @@ onMounted(async () => {
                   !compliance
                     ? '231 待检'
                     : compliance.hasBlockingRisk
-                      ? `231 提醒(${compliance.findings.length})·${compliance.recommendedSensitivityLevel}`
-                      : `231 合规·${compliance.recommendedSensitivityLevel}`
+                      ? `安全提醒(${compliance.findings.length})·${compliance.recommendedSensitivityLevel}`
+                      : `安全合规·${compliance.recommendedSensitivityLevel}`
                 }}
               </span>
             </button>
           </template>
-          点击查看设计态实时 GA/DSJ 231 合表安全推导与就高定级详情
+          点击查看设计态实时合表安全推导与就高定级详情
         </NTooltip>
 
         <div class="mx-1 h-4 w-px bg-slate-200 dark:bg-neutral-700" />
@@ -1987,11 +1987,11 @@ onMounted(async () => {
       </template>
     </NModal>
 
-    <!-- 弹窗 3：GA/DSJ 231 合表安全风控详情 -->
+    <!-- 弹窗 3：合表安全风控详情 -->
     <NModal
       v-model:show="complianceModalShow"
       preset="card"
-      title="设计态实时 GA/DSJ 231 多表合表安全风控报告"
+      title="设计态实时多表合表安全风控报告"
       :style="{ width: '680px' }"
     >
       <div v-if="compliance" class="space-y-3 text-xs">
@@ -2015,7 +2015,7 @@ onMounted(async () => {
         </div>
 
         <NAlert v-if="!compliance.findings.length" type="success" :bordered="false">
-          当前多表融合方案满足 GA/DSJ 231 敏感级别就高继承、侦控手段防外溢及合表 18 项关联推导安全校验！
+          当前多表融合方案满足敏感级别就高继承、侦控手段防外溢及合表 18 项关联推导安全校验！
         </NAlert>
         <div v-else class="space-y-2">
           <NAlert

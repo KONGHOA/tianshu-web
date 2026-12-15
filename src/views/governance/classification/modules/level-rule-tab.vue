@@ -56,7 +56,6 @@ useDict('meta_ga_sensitivity_category');
 const canManage = computed(
   () =>
     hasAuth('governance:classification:manage') ||
-    hasAuth('metadata:classification:rule') ||
     hasAuth('metadata:classification:rule:manage')
 );
 

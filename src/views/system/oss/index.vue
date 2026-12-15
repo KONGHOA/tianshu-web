@@ -151,7 +151,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         width: 130,
         render: row => {
           const divider = () => {
-            if (!hasAuth('system:oss:download') || !hasAuth('system:oss:delete')) {
+            if (!hasAuth('system:oss:download') || !hasAuth('system:oss:remove')) {
               return null;
             }
             return <NDivider vertical />;
@@ -174,7 +174,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
           };
 
           const deleteBtn = () => {
-            if (!hasAuth('system:oss:delete')) {
+            if (!hasAuth('system:oss:remove')) {
               return null;
             }
             return (
@@ -291,7 +291,7 @@ function handleToOssConfig() {
           :disabled-delete="checkedRowKeys.length === 0"
           :loading="loading"
           :show-add="false"
-          :show-delete="hasAuth('system:oss:delete')"
+          :show-delete="hasAuth('system:oss:remove')"
           @add="handleAdd"
           @delete="handleBatchDelete"
           @refresh="getData"

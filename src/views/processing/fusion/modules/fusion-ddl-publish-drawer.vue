@@ -180,7 +180,7 @@ watch([localTriggerMode, localCronExpr], ([tm, ce]) => {
               "
             >
               <div>
-                <div class="font-medium">GA/DSJ 231 合表安全合规提示</div>
+                <div class="font-medium">合表安全合规提示</div>
                 <div class="text-neutral-500">
                   参与源表 {{ compliance?.sourceTableCount || 0 }} 张 · 建议密级
                   {{ compliance?.recommendedSensitivityLevel || '04' }} · 预警

@@ -155,7 +155,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
 
           if (hasAuth('system:tenant:edit')) buttons.push(editBtn());
           if (hasAuth('system:tenant:edit')) buttons.push(syncBtn());
-          if (hasAuth('system:tenant:delete')) buttons.push(deleteBtn());
+          if (hasAuth('system:tenant:remove')) buttons.push(deleteBtn());
 
           return (
             <div class="flex-center gap-8px">
@@ -249,7 +249,7 @@ async function handleExport() {
           :disabled-delete="checkedRowKeys.length === 0"
           :loading="loading"
           :show-add="hasAuth('system:tenant:add')"
-          :show-delete="hasAuth('system:tenant:delete')"
+          :show-delete="hasAuth('system:tenant:remove')"
           :show-export="hasAuth('system:tenant:export')"
           @add="handleAdd"
           @delete="handleBatchDelete"

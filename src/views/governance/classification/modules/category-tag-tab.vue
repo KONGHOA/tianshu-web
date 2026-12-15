@@ -33,7 +33,7 @@ const { hasAuth } = useAuth();
 const { options: maskStrategyOptions } = useDict('meta_mask_strategy');
 
 const canManage = computed(
-  () => hasAuth('governance:classification:manage') || hasAuth('metadata:classification:rule')
+  () => hasAuth('governance:classification:manage') || hasAuth('metadata:classification:rule:manage')
 );
 
 const categoryType = ref<'POLICE_DOMAIN' | 'RESOURCE_LIB' | 'ELEMENT_TAG'>('POLICE_DOMAIN');

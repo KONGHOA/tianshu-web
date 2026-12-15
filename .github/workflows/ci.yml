@@ -2,7 +2,7 @@ name: TianShu Web CI
 
 on:
   push:
-    branches: [main, feat/*, fix/*]
+    branches: [main, feat/*, fix/*, refactor/*, chore/*]
   pull_request:
     branches: [main]
 
@@ -27,8 +27,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: TypeCheck, Lint and Production Build
+      - name: TypeCheck, Lint, Format, Deterministic Guard and Production Build
         run: |
           pnpm typecheck
-          pnpm lint
+          pnpm lint:check
+          pnpm fmt:check
+          pnpm guard
           pnpm build

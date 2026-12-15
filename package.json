@@ -27,8 +27,11 @@
     "dev:prod": "vite --mode prod",
     "dev:test": "vite --mode test",
     "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
     "gen-route": "sa gen-route",
+    "guard": "node scripts/guard-deterministic.mjs",
     "lint": "oxlint --fix && eslint --fix .",
+    "lint:check": "oxlint --deny-warnings && eslint --max-warnings=0 .",
     "prepare": "simple-git-hooks",
     "preview": "vite preview",
     "release": "sa release",
@@ -102,7 +105,7 @@
   },
   "simple-git-hooks": {
     "commit-msg": "pnpm sa git-commit-verify",
-    "pre-commit": "pnpm typecheck && pnpm lint && pnpm fmt && git diff --exit-code"
+    "pre-commit": "pnpm typecheck && pnpm lint:check && pnpm fmt:check && pnpm guard"
   },
   "engines": {
     "node": ">=20.19.0",
