@@ -509,7 +509,11 @@ async function handleSourceTableSelect(tableId: CommonType.IdType | null, keepMa
         comment: col.displayComment || col.sourceComment || ''
       }));
       const tsCol = data.columns.find(c => /update_time|modify_time|gxsj|cjsj|updated_at/i.test(c.columnName));
-      if (tsCol) form.incrementColumn = tsCol.columnName;
+      if (form.syncType === 'INCREMENT') {
+        form.incrementColumn = tsCol ? tsCol.columnName : '';
+      } else {
+        form.incrementColumn = '';
+      }
     }
   } finally {
     loadingCols.value = false;
@@ -690,7 +694,7 @@ function buildPayload(forceSynthesizeFromForm = false) {
     logicalModelId: form.logicalModelId,
     resourceCode: form.resourceCode,
     syncType: form.syncType,
-    incrementColumn: form.incrementColumn,
+    incrementColumn: form.syncType === 'INCREMENT' ? form.incrementColumn : '',
     incrementType: form.incrementType,
     ga211ReadStrategyJson: {
       splitSize: form.splitSize,
@@ -1269,9 +1273,13 @@ async function confirmPublish() {
   try {
     const { data, error } = await fetchPublishIntJob(id, publishOpts.syncToDolphin, publishOpts.onlineSchedule);
     if (!error && data) {
-      form.publishStatus = 'PUBLISHED';
+      form.publishStatus = data.job?.publishStatus || 'PUBLISHED';
       form.publishedVersion = data.job?.publishedVersion ?? form.draftVersion;
-      window.$message?.success(data.publishMessage || '任务已发布上线');
+      if (data.publishDegraded) {
+        window.$message?.warning(data.publishMessage || '任务已发布，但远端调度同步降级', { duration: 6000 });
+      } else {
+        window.$message?.success(data.publishMessage || '任务已发布上线');
+      }
       publishModalShow.value = false;
     }
   } finally {

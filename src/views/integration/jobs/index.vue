@@ -849,7 +849,11 @@ async function confirmPublish() {
       publishOpts.onlineSchedule
     );
     if (!error && data) {
-      window.$message?.success(data.publishMessage || '同步任务已发布上线');
+      if (data.publishDegraded) {
+        window.$message?.warning(data.publishMessage || '任务已发布，但远端调度同步降级', { duration: 6000 });
+      } else {
+        window.$message?.success(data.publishMessage || '同步任务已发布上线');
+      }
       publishModalShow.value = false;
       refreshAll();
     }

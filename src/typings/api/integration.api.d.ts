@@ -369,6 +369,9 @@ declare namespace Api {
       latestVersion?: JobVersion | null;
       watermarks: JobWatermark[];
       publishMessage?: string;
+      dsSynced?: boolean;
+      scheduleOnline?: boolean;
+      publishDegraded?: boolean;
     }
 
     interface JobTemplate {
