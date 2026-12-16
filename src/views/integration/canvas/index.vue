@@ -1540,7 +1540,18 @@ onActivated(() => {
           下线
         </NButton>
         <NButton v-else size="small" type="success" secondary @click="openPublishModal">发布上线</NButton>
-        <NButton size="small" type="primary" :loading="runningNow" :disabled="runningNow" @click="handleRunNow">
+        <NButton
+          size="small"
+          type="primary"
+          :loading="runningNow"
+          :disabled="runningNow || form.publishStatus === 'OFFLINE'"
+          :title="
+            form.publishStatus === 'OFFLINE'
+              ? '任务已下线停用，请先重新发布上线（可关闭定时调度仅作人工补数）'
+              : undefined
+          "
+          @click="handleRunNow"
+        >
           ▶ 立即运行
         </NButton>
       </NSpace>

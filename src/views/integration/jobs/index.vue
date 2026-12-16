@@ -1195,18 +1195,38 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
       render: row =>
         h('div', { class: 'inline-flex items-center justify-end gap-1px whitespace-nowrap' }, [
           canRunJob.value
-            ? h(
-                NButton,
-                {
-                  size: 'small',
-                  quaternary: true,
-                  type: 'primary',
-                  class: '!px-6px',
-                  loading: String(runningJobId.value) === String(row.jobId),
-                  onClick: () => handleRunNow(row)
-                },
-                () => '运行'
-              )
+            ? row.publishStatus === 'OFFLINE'
+              ? h(
+                  NTooltip,
+                  { placement: 'top', delay: 150 },
+                  {
+                    trigger: () =>
+                      h(
+                        NButton,
+                        {
+                          size: 'small',
+                          quaternary: true,
+                          type: 'primary',
+                          class: '!px-6px',
+                          disabled: true
+                        },
+                        () => '运行'
+                      ),
+                    default: () => '任务已下线停用，请先重新发布上线（可关闭定时调度仅作人工补数）'
+                  }
+                )
+              : h(
+                  NButton,
+                  {
+                    size: 'small',
+                    quaternary: true,
+                    type: 'primary',
+                    class: '!px-6px',
+                    loading: String(runningJobId.value) === String(row.jobId),
+                    onClick: () => handleRunNow(row)
+                  },
+                  () => '运行'
+                )
             : null,
           h(
             NButton,
@@ -2212,6 +2232,12 @@ onBeforeUnmount(() => {
                 v-if="canRunJob"
                 size="small"
                 secondary
+                :disabled="inspectedJob.publishStatus === 'OFFLINE'"
+                :title="
+                  inspectedJob.publishStatus === 'OFFLINE'
+                    ? '任务已下线停用，请先重新发布上线（可不开启定时调度）'
+                    : undefined
+                "
                 :loading="String(runningJobId) === String(inspectedJob.jobId)"
                 @click="handleRunNow(inspectedJob)"
               >
