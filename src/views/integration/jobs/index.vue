@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import {
   type DataTableColumns,
   type DataTableProps,
+  type DataTableRowKey,
   type DropdownOption,
   NButton,
   NDataTable,
@@ -19,15 +20,21 @@ import {
   NSwitch,
   NTooltip
 } from 'naive-ui';
-import { fetchGetDatasourceList } from '@/service/api/metadata';
 import {
+  fetchAssignIntJobTags,
   fetchDeleteIntJob,
+  fetchIntJobDetail,
+  fetchIntJobGroupTree,
+  fetchIntJobOwnerOptions,
   fetchIntJobPage,
+  fetchIntJobShapeCounts,
   fetchIntJobSummary,
+  fetchIntJobTags,
   fetchOfflineIntJob,
   fetchPublishIntJob,
   fetchRunIntJob
 } from '@/service/api/integration';
+import { useAuth } from '@/hooks/business/auth';
 import { useThemeStore } from '@/store/modules/theme';
 import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
 import IntCreateSceneModal, { type CreateScenePayload } from '../components/int-create-scene-modal.vue';
@@ -35,20 +42,55 @@ import IntPipelineBadge from '../components/int-pipeline-badge.vue';
 import IntTermHelp from '../components/int-term-help.vue';
 import { PIPELINE_STAGE_OPTIONS, RUN_STATUS_TAG, SCHEDULE_STATUS_LABEL } from '../components/int-constants';
 import IntVirtualTableDrawer from '../components/virtual-table-drawer.vue';
+import JobBatchImportModal from './modules/job-batch-import-modal.vue';
+import JobGroupTreePanel from './modules/job-group-tree-panel.vue';
+import JobMoveGroupModal from './modules/job-move-group-modal.vue';
+import JobOwnerHandoverModal from './modules/job-owner-handover-modal.vue';
+import JobQuickSearchModal from './modules/job-quick-search-modal.vue';
+import JobTagGovernanceModal from './modules/job-tag-governance-modal.vue';
 
 defineOptions({ name: 'IntegrationJobs' });
 
 const route = useRoute();
 const router = useRouter();
 const themeStore = useThemeStore();
+const { hasAuth } = useAuth();
+
+const canAddJob = computed(() => hasAuth('integration:job:add'));
+const canEditJob = computed(() => hasAuth('integration:job:edit'));
+const canPublishJob = computed(() => hasAuth('integration:job:publish'));
+const canRunJob = computed(() => hasAuth('integration:job:run'));
+const canRemoveJob = computed(() => hasAuth('integration:job:remove'));
+const canManageGroups = computed(() => hasAuth('integration:job:group:manage'));
+const canManageTags = computed(() => hasAuth('integration:job:tag:manage'));
+const canHandoverOwners = computed(() => hasAuth('integration:job:owner:handover'));
+const canBatchImport = computed(() => hasAuth('integration:job:batch:import'));
+
+const MAX_SAFE_PAGINATION_ITEMS = 10_000;
 
 const loading = ref(false);
+const treeLoading = ref(false);
 const initialized = ref(false);
 const fetchError = ref('');
 const runningJobId = ref<CommonType.IdType | null>(null);
 const rows = ref<Api.Integration.JobDefinition[]>([]);
 const total = ref(0);
-const datasources = ref<Api.Metadata.Datasource[]>([]);
+
+const groupTree = ref<Api.Integration.JobGroupNode[]>([]);
+const treeTotalJobs = ref(0);
+const treeFailedJobs = ref(0);
+const tags = ref<Api.Integration.JobTag[]>([]);
+const owners = ref<Api.Integration.JobOwnerOption[]>([]);
+const treeCollapsed = ref(false);
+const mobileTreeDrawerShow = ref(false);
+
+const scopeMeta = ref<Api.Integration.JobScopeMeta>({
+  effectiveScope: 'ALL',
+  maxAllowedScope: 'ALL',
+  defaultScope: 'ALL',
+  superAdmin: true
+});
+
 const summary = ref<Api.Integration.JobSummary>({
   totalJobs: 0,
   publishedJobs: 0,
@@ -63,22 +105,78 @@ const summary = ref<Api.Integration.JobSummary>({
 });
 
 const query = reactive({
+  viewScope: '' as '' | 'MINE' | 'DEPT' | 'ALL',
+  groupId: null as CommonType.IdType | null,
+  tagId: null as CommonType.IdType | null,
+  runShape: 'ALL' as Api.Integration.RunShapeKey,
   keyword: '',
   jobMode: null as string | null,
   pipelineStage: null as string | null,
   publishStatus: null as string | null,
   submitChannel: null as string | null,
   lastRunStatus: null as string | null,
-  mineOnly: false,
+  onlyFailed: false,
+  importBatchId: null as CommonType.IdType | null,
   pageNum: 1,
   pageSize: 20
 });
 
+const shapeCounts = ref<Api.Integration.JobShapeCounts>({
+  ALL: 0,
+  ONCE: 0,
+  FULL: 0,
+  INCREMENT: 0,
+  REALTIME: 0,
+  source: 'PRE_AGGREGATED'
+});
+
+const RUN_SHAPE_TABS: Array<{ key: Api.Integration.RunShapeKey; label: string }> = [
+  { key: 'ALL', label: '全部形态' },
+  { key: 'ONCE', label: '一次性' },
+  { key: 'FULL', label: '全量周期' },
+  { key: 'INCREMENT', label: '增量水位' },
+  { key: 'REALTIME', label: '实时·CDC' }
+];
+
+const SHAPE_BADGE_META: Record<string, { label: string; cls: string }> = {
+  ONCE: { label: '一次性', cls: 'bg-[#B45309]/10 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300' },
+  FULL: { label: '全量周期', cls: 'bg-primary/10 text-primary dark:bg-primary/22 dark:text-sky-300' },
+  INCREMENT: { label: '增量水位', cls: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/22 dark:text-violet-300' },
+  REALTIME: { label: '实时·CDC', cls: 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/20 dark:text-emerald-300' }
+};
+
+function resolveShapeBadge(shape?: string) {
+  return SHAPE_BADGE_META[(shape || 'FULL').toUpperCase()] || SHAPE_BADGE_META.FULL;
+}
+
+// 勾选与跨页全选状态
+const checkedRowKeys = ref<DataTableRowKey[]>([]);
+const selectAllMatching = ref(false);
+
+// 弹窗与抽屉状态
 const createSceneShow = ref(false);
 const vtableDrawerShow = ref(false);
 const filterPopoverShow = ref(false);
 const inspectDrawerShow = ref(false);
 const inspectedJob = ref<Api.Integration.JobDefinition | null>(null);
+const quickSearchShow = ref(false);
+const batchImportShow = ref(false);
+const tagGovModalShow = ref(false);
+
+const handoverModalShow = ref(false);
+const handoverMode = ref<'SELECTED' | 'BY_FILTER' | 'BY_GROUP'>('SELECTED');
+const handoverTargetIds = ref<CommonType.IdType[]>([]);
+const handoverGroupTarget = ref<Api.Integration.JobGroupNode | null>(null);
+
+const moveGroupModalShow = ref(false);
+const moveGroupMode = ref<'SELECTED' | 'BY_FILTER' | 'BY_BATCH'>('SELECTED');
+const moveGroupTargetIds = ref<CommonType.IdType[]>([]);
+
+const tagModalShow = ref(false);
+const tagTargetJobIds = ref<CommonType.IdType[]>([]);
+const tagSelectedIds = ref<string[]>([]);
+const tagAssignMode = ref<'REPLACE' | 'ADD' | 'REMOVE'>('REPLACE');
+const savingTags = ref(false);
 
 const publishModalShow = ref(false);
 const publishTarget = ref<Api.Integration.JobDefinition | null>(null);
@@ -130,42 +228,88 @@ const CHANNEL_FULL: Record<string, string> = {
   LOCAL_FALLBACK: '平台内置执行器'
 };
 
-const dsTypeMap = computed<Record<string, string>>(() => {
-  const m: Record<string, string> = {};
-  datasources.value.forEach(d => {
-    m[String(d.dsId)] = (d.dsType || 'postgresql').toLowerCase();
-  });
-  return m;
+const TAG_TONE_CLS: Record<string, string> = {
+  red: 'bg-[#C81E2B]/10 text-[#C81E2B] dark:bg-rose-500/20 dark:text-rose-300',
+  blue: 'bg-primary/10 text-primary dark:bg-primary/22 dark:text-sky-300',
+  purple: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/22 dark:text-violet-300',
+  amber: 'bg-[#B45309]/10 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300',
+  emerald: 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/20 dark:text-emerald-300',
+  slate: 'bg-[#F1F5F9] text-[#475569] dark:bg-white/10 dark:text-slate-300'
+};
+
+const effectiveScope = computed<'MINE' | 'DEPT' | 'ALL'>(() => {
+  const val = (query.viewScope || scopeMeta.value.effectiveScope || 'ALL').toUpperCase();
+  if (val === 'MINE' || val === 'DEPT' || val === 'ALL') return val;
+  return 'ALL';
 });
 
-const dsNameMap = computed<Record<string, string>>(() => {
-  const m: Record<string, string> = {};
-  datasources.value.forEach(d => {
-    if (d.dsName) {
-      m[String(d.dsId)] = d.dsName;
-    }
-  });
-  return m;
+const scopeOptions = computed(() => {
+  const max = (scopeMeta.value.maxAllowedScope || 'MINE').toUpperCase();
+  const list: Array<{ value: 'MINE' | 'DEPT' | 'ALL'; label: string }> = [{ value: 'MINE', label: '我负责的' }];
+  if (max === 'DEPT' || max === 'ALL') {
+    list.push({ value: 'DEPT', label: '本部门' });
+  }
+  if (max === 'ALL') {
+    list.push({ value: 'ALL', label: '全省全量' });
+  }
+  return list;
 });
+
+const selectedGroupBreadcrumb = computed(() => {
+  if (!query.groupId) return '';
+  const targetKey = String(query.groupId);
+  const findPath = (nodes: Api.Integration.JobGroupNode[], trail: string[]): string[] | null => {
+    for (const n of nodes) {
+      const next = [...trail, n.groupName];
+      if (String(n.groupId) === targetKey) return next;
+      if (n.children?.length) {
+        const hit = findPath(n.children, next);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  const parts = findPath(groupTree.value, []);
+  return parts ? parts.join(' / ') : '';
+});
+
+const activeTags = computed(() => tags.value.filter(t => (t.status || 'ACTIVE') === 'ACTIVE'));
+const primaryTagChips = computed(() => activeTags.value.slice(0, 8));
+const overflowTagOptions = computed<DropdownOption[]>(() =>
+  activeTags.value.slice(8).map(t => ({
+    label: `${t.tagName}${t.jobCount ? ` (${t.jobCount})` : ''}`,
+    key: String(t.tagId)
+  }))
+);
+
+const currentFilterCriteria = computed<Api.Integration.JobFilterCriteria>(() => ({
+  viewScope: effectiveScope.value,
+  groupId: query.groupId || undefined,
+  tagId: query.tagId || undefined,
+  runShape: query.runShape !== 'ALL' ? query.runShape : undefined,
+  keyword: query.keyword.trim() || undefined,
+  jobMode: query.jobMode || undefined,
+  pipelineStage: query.pipelineStage || undefined,
+  publishStatus: query.publishStatus || undefined,
+  submitChannel: query.submitChannel || undefined,
+  lastRunStatus: query.lastRunStatus || undefined,
+  onlyFailed: query.onlyFailed || undefined,
+  importBatchId: query.importBatchId || undefined
+}));
+
+const safePaginationItemCount = computed(() => Math.min(total.value, MAX_SAFE_PAGINATION_ITEMS));
+const isDeepPaginationCapped = computed(() => total.value > MAX_SAFE_PAGINATION_ITEMS);
 
 function inferSourceDsName(job: Api.Integration.JobDefinition): string {
-  if (job.sourceDsId && dsNameMap.value[String(job.sourceDsId)]) {
-    return dsNameMap.value[String(job.sourceDsId)];
-  }
-  return '';
+  return job.sourceDsName || '';
 }
 
 function inferTargetDsName(job: Api.Integration.JobDefinition): string {
-  if (job.targetDsId && dsNameMap.value[String(job.targetDsId)]) {
-    return dsNameMap.value[String(job.targetDsId)];
-  }
-  return '';
+  return job.targetDsName || '';
 }
 
 function inferSourceType(job: Api.Integration.JobDefinition): string {
-  if (job.sourceDsId && dsTypeMap.value[String(job.sourceDsId)]) {
-    return dsTypeMap.value[String(job.sourceDsId)];
-  }
+  if (job.sourceDsType) return job.sourceDsType.toLowerCase();
   const s = (job.sourceTableName || '').toLowerCase();
   if (s.includes('kafka')) return 'kafka';
   if (s.includes('s3') || s.includes('minio')) return 's3';
@@ -174,9 +318,7 @@ function inferSourceType(job: Api.Integration.JobDefinition): string {
 }
 
 function inferTargetType(job: Api.Integration.JobDefinition): string {
-  if (job.targetDsId && dsTypeMap.value[String(job.targetDsId)]) {
-    return dsTypeMap.value[String(job.targetDsId)];
-  }
+  if (job.targetDsType) return job.targetDsType.toLowerCase();
   const t = (job.targetTableName || '').toLowerCase();
   if (t.includes('doris') || t.includes('ods_') || t.includes('dwd_')) return 'doris';
   return 'postgresql';
@@ -194,14 +336,8 @@ const totalFailedJobs = computed(() => {
   return rows.value.filter(r => r.lastRunStatus === 'FAILED').length;
 });
 
-const activePrimaryTab = computed<'ALL' | 'MINE' | 'FAILED'>(() => {
-  if (query.lastRunStatus === 'FAILED') return 'FAILED';
-  if (query.mineOnly) return 'MINE';
-  return 'ALL';
-});
-
 const activeTelemetrySlot = computed<'PUBLISHED' | 'FAILED' | null>(() => {
-  if (query.lastRunStatus === 'FAILED') return 'FAILED';
+  if (query.onlyFailed || query.lastRunStatus === 'FAILED') return 'FAILED';
   if (query.publishStatus === 'PUBLISHED') return 'PUBLISHED';
   return null;
 });
@@ -229,9 +365,13 @@ const advancedFilterChips = computed(() => {
 
 const hasActiveFilters = computed(
   () =>
-    query.mineOnly ||
+    Boolean(query.groupId) ||
+    Boolean(query.tagId) ||
+    query.runShape !== 'ALL' ||
+    query.onlyFailed ||
     Boolean(query.lastRunStatus) ||
     Boolean(query.keyword.trim()) ||
+    Boolean(query.importBatchId) ||
     advancedFilterChips.value.length > 0
 );
 
@@ -293,9 +433,9 @@ function formatShortRunTime(raw?: string | null): string {
   return s.length >= 16 ? s.slice(5, 16) : s;
 }
 
-function resolveCreatorName(row: Api.Integration.JobDefinition): string {
-  if (row.createByName && row.createByName.trim()) return row.createByName.trim();
+function resolveOwnerName(row: Api.Integration.JobDefinition): string {
   if (row.ownerName && row.ownerName.trim() && row.ownerName !== 'system') return row.ownerName.trim();
+  if (row.createByName && row.createByName.trim()) return row.createByName.trim();
   return '系统内置';
 }
 
@@ -312,24 +452,117 @@ function rowClassName(row: Api.Integration.JobDefinition): string {
   return '';
 }
 
+function clearSelection() {
+  checkedRowKeys.value = [];
+  selectAllMatching.value = false;
+}
+
+async function loadTreeAndMeta() {
+  treeLoading.value = true;
+  try {
+    const [treeRes, tagsRes] = await Promise.all([
+      fetchIntJobGroupTree({
+        viewScope: query.viewScope || undefined,
+        includeEmpty: true
+      }),
+      fetchIntJobTags()
+    ]);
+    if (!treeRes.error && treeRes.data) {
+      groupTree.value = treeRes.data.tree || [];
+      treeTotalJobs.value = treeRes.data.totalJobs || 0;
+      treeFailedJobs.value = treeRes.data.failedJobs || 0;
+      if (treeRes.data.scope) {
+        scopeMeta.value = treeRes.data.scope;
+        if (!query.viewScope) {
+          query.viewScope = (treeRes.data.scope.effectiveScope as 'MINE' | 'DEPT' | 'ALL') || 'ALL';
+        }
+      }
+    }
+    if (!tagsRes.error && tagsRes.data) {
+      tags.value = tagsRes.data;
+    }
+  } finally {
+    treeLoading.value = false;
+  }
+}
+
+async function loadOwners() {
+  const { data, error } = await fetchIntJobOwnerOptions();
+  if (!error && data) {
+    owners.value = data;
+  }
+}
+
+function syncQueryToUrl() {
+  if (route.path !== '/integration/jobs') return;
+  const nextQuery: Record<string, string> = {};
+  if (query.viewScope) nextQuery.scope = query.viewScope;
+  if (query.groupId) nextQuery.groupId = String(query.groupId);
+  if (query.runShape && query.runShape !== 'ALL') nextQuery.shape = query.runShape;
+  if (query.tagId) nextQuery.tagId = String(query.tagId);
+  if (query.onlyFailed) nextQuery.onlyFailed = '1';
+  if (query.keyword.trim()) nextQuery.keyword = query.keyword.trim();
+  if (query.pageNum > 1) nextQuery.page = String(query.pageNum);
+  if (query.pageSize !== 20) nextQuery.size = String(query.pageSize);
+
+  const curKeys = ['scope', 'groupId', 'shape', 'tagId', 'onlyFailed', 'keyword', 'page', 'size'];
+  const same = curKeys.every(k => String(route.query[k] ?? '') === String(nextQuery[k] ?? ''));
+  if (!same) {
+    router.replace({ path: route.path, query: nextQuery });
+  }
+}
+
+function hydrateQueryFromRoute() {
+  const q = route.query;
+  const sc = String(q.scope || '').toUpperCase();
+  if (sc === 'MINE' || sc === 'DEPT' || sc === 'ALL') {
+    query.viewScope = sc;
+  }
+  const gid = String(q.groupId || '').trim();
+  query.groupId = gid || null;
+  const sh = String(q.shape || '').toUpperCase();
+  query.runShape = sh === 'ONCE' || sh === 'FULL' || sh === 'INCREMENT' || sh === 'REALTIME' ? sh : 'ALL';
+  const tid = String(q.tagId || '').trim();
+  query.tagId = tid || null;
+  query.onlyFailed = q.onlyFailed === '1' || q.onlyFailed === 'true';
+  query.keyword = String(q.keyword || '');
+  const p = Number(q.page);
+  query.pageNum = Number.isInteger(p) && p >= 1 ? p : 1;
+  const ps = Number(q.size);
+  query.pageSize = ps === 50 || ps === 100 ? ps : 20;
+}
+
 async function loadData() {
   const seq = ++requestSeq;
   loading.value = true;
   fetchError.value = '';
   try {
-    const [pageRes, sumRes] = await Promise.all([
+    const reqScope = query.viewScope || undefined;
+    const baseFilter = {
+      viewScope: reqScope,
+      groupId: query.groupId || undefined,
+      tagId: query.tagId || undefined,
+      keyword: query.keyword.trim() || undefined,
+      jobMode: query.jobMode || undefined,
+      pipelineStage: query.pipelineStage || undefined,
+      publishStatus: query.publishStatus || undefined,
+      submitChannel: query.submitChannel || undefined,
+      lastRunStatus: query.lastRunStatus || undefined,
+      onlyFailed: query.onlyFailed || undefined,
+      importBatchId: query.importBatchId || undefined
+    };
+    const [pageRes, sumRes, shapeRes] = await Promise.all([
       fetchIntJobPage({
-        keyword: query.keyword.trim() || undefined,
-        jobMode: query.jobMode || undefined,
-        pipelineStage: query.pipelineStage || undefined,
-        publishStatus: query.publishStatus || undefined,
-        submitChannel: query.submitChannel || undefined,
-        lastRunStatus: query.lastRunStatus || undefined,
-        mineOnly: query.mineOnly || undefined,
+        ...baseFilter,
+        runShape: query.runShape !== 'ALL' ? query.runShape : undefined,
         pageNum: query.pageNum,
         pageSize: query.pageSize
       }),
-      fetchIntJobSummary()
+      fetchIntJobSummary({
+        viewScope: reqScope,
+        groupId: query.groupId || undefined
+      }),
+      fetchIntJobShapeCounts(baseFilter)
     ]);
     if (seq !== requestSeq) return;
     if (!pageRes.error && pageRes.data) {
@@ -345,6 +578,12 @@ async function loadData() {
     }
     if (!sumRes.error && sumRes.data) {
       summary.value = sumRes.data;
+      if (sumRes.data.scope) {
+        scopeMeta.value = sumRes.data.scope;
+      }
+    }
+    if (!shapeRes.error && shapeRes.data) {
+      shapeCounts.value = shapeRes.data;
     }
   } catch {
     if (seq === requestSeq) {
@@ -357,15 +596,15 @@ async function loadData() {
   }
 }
 
-async function loadDatasources() {
-  const { data, error } = await fetchGetDatasourceList({ pageNum: 1, pageSize: 200 });
-  if (!error && data) {
-    datasources.value = data.rows || [];
-  }
+async function refreshAll() {
+  clearSelection();
+  await Promise.all([loadTreeAndMeta(), loadData()]);
 }
 
 function handleSearch() {
   query.pageNum = 1;
+  clearSelection();
+  syncQueryToUrl();
   loadData();
 }
 
@@ -373,20 +612,41 @@ function handleKeywordInput() {
   if (searchTimer) clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     handleSearch();
-  }, 280);
+  }, 240);
 }
 
-function handlePrimaryTab(tab: 'ALL' | 'MINE' | 'FAILED') {
-  if (tab === 'ALL') {
-    query.mineOnly = false;
-    query.lastRunStatus = null;
-  } else if (tab === 'MINE') {
-    query.mineOnly = true;
-    query.lastRunStatus = null;
-  } else {
-    query.mineOnly = false;
-    query.lastRunStatus = 'FAILED';
-  }
+function handleScopeChange(nextScope: 'MINE' | 'DEPT' | 'ALL') {
+  if (query.viewScope === nextScope) return;
+  query.viewScope = nextScope;
+  query.pageNum = 1;
+  clearSelection();
+  syncQueryToUrl();
+  Promise.all([loadTreeAndMeta(), loadData()]);
+}
+
+function handleSelectGroup(groupId: CommonType.IdType | null) {
+  query.groupId = groupId;
+  query.pageNum = 1;
+  mobileTreeDrawerShow.value = false;
+  clearSelection();
+  syncQueryToUrl();
+  loadData();
+}
+
+function handleSelectShape(nextShape: Api.Integration.RunShapeKey) {
+  if (query.runShape === nextShape) return;
+  query.runShape = nextShape;
+  handleSearch();
+}
+
+function handleToggleTag(tagId: CommonType.IdType) {
+  query.tagId = String(query.tagId) === String(tagId) ? null : tagId;
+  handleSearch();
+}
+
+function handleToggleFailedOnly() {
+  query.onlyFailed = !query.onlyFailed;
+  query.lastRunStatus = null;
   handleSearch();
 }
 
@@ -396,13 +656,14 @@ function handleSummaryShortcut(kind: 'ALL' | 'PUBLISHED' | 'FAILED' | 'STREAM') 
     return;
   }
   if (kind === 'PUBLISHED') {
+    query.onlyFailed = false;
     query.lastRunStatus = null;
     query.publishStatus = query.publishStatus === 'PUBLISHED' ? null : 'PUBLISHED';
   } else if (kind === 'FAILED') {
-    query.mineOnly = false;
-    query.lastRunStatus = query.lastRunStatus === 'FAILED' ? null : 'FAILED';
+    query.onlyFailed = !query.onlyFailed;
+    query.lastRunStatus = null;
   } else if (kind === 'STREAM') {
-    query.jobMode = query.jobMode === 'STREAMING' ? null : 'STREAMING';
+    query.runShape = query.runShape === 'REALTIME' ? 'ALL' : 'REALTIME';
   }
   handleSearch();
 }
@@ -425,15 +686,104 @@ function handleReset() {
     clearTimeout(searchTimer);
     searchTimer = null;
   }
+  query.groupId = null;
+  query.tagId = null;
+  query.runShape = 'ALL';
   query.keyword = '';
   query.jobMode = null;
   query.pipelineStage = null;
   query.publishStatus = null;
   query.submitChannel = null;
   query.lastRunStatus = null;
-  query.mineOnly = false;
+  query.onlyFailed = false;
+  query.importBatchId = null;
   query.pageNum = 1;
+  clearSelection();
+  syncQueryToUrl();
   loadData();
+}
+
+async function handleQuickSelect(item: Api.Integration.JobQuickSearchItem) {
+  const inCurrent = rows.value.find(r => String(r.jobId) === String(item.jobId));
+  if (inCurrent) {
+    openInspect(inCurrent);
+    return;
+  }
+  const { data, error } = await fetchIntJobDetail(item.jobId);
+  if (!error && data?.job) {
+    openInspect(data.job);
+  }
+}
+
+function openBatchHandover() {
+  handoverMode.value = selectAllMatching.value ? 'BY_FILTER' : 'SELECTED';
+  handoverTargetIds.value = checkedRowKeys.value.map(k => String(k));
+  handoverGroupTarget.value = null;
+  handoverModalShow.value = true;
+}
+
+function openSingleHandover(job: Api.Integration.JobDefinition) {
+  handoverMode.value = 'SELECTED';
+  handoverTargetIds.value = [job.jobId];
+  handoverGroupTarget.value = null;
+  handoverModalShow.value = true;
+}
+
+function openGroupHandover(group: Api.Integration.JobGroupNode) {
+  handoverMode.value = 'BY_GROUP';
+  handoverTargetIds.value = [];
+  handoverGroupTarget.value = group;
+  handoverModalShow.value = true;
+}
+
+function openBatchMoveGroup() {
+  moveGroupMode.value = selectAllMatching.value ? 'BY_FILTER' : 'SELECTED';
+  moveGroupTargetIds.value = checkedRowKeys.value.map(k => String(k));
+  moveGroupModalShow.value = true;
+}
+
+function openSingleMoveGroup(job: Api.Integration.JobDefinition) {
+  moveGroupMode.value = 'SELECTED';
+  moveGroupTargetIds.value = [job.jobId];
+  moveGroupModalShow.value = true;
+}
+
+function openAssignTagsModal(jobIds: CommonType.IdType[], currentTagIds: CommonType.IdType[] = []) {
+  tagTargetJobIds.value = jobIds;
+  tagSelectedIds.value = currentTagIds.map(id => String(id));
+  tagAssignMode.value = jobIds.length > 1 ? 'ADD' : 'REPLACE';
+  tagModalShow.value = true;
+}
+
+async function submitAssignTags() {
+  if (tagSelectedIds.value.length > 5) {
+    window.$message?.warning('单任务最多绑定 5 个运营标签');
+    return;
+  }
+  savingTags.value = true;
+  try {
+    const { error } = await fetchAssignIntJobTags({
+      jobIds: tagTargetJobIds.value,
+      tagIds: tagSelectedIds.value,
+      mode: tagAssignMode.value
+    });
+    if (!error) {
+      window.$message?.success('运营标签已更新');
+      tagModalShow.value = false;
+      await refreshAll();
+    }
+  } finally {
+    savingTags.value = false;
+  }
+}
+
+function handleBatchImportDone(result: Api.Integration.JobBatchImportResult) {
+  if (result.groupId) {
+    query.groupId = result.groupId;
+  }
+  query.importBatchId = result.importBatchId;
+  query.pageNum = 1;
+  refreshAll();
 }
 
 function openStudio(
@@ -475,7 +825,7 @@ async function handleRunNow(job: Api.Integration.JobDefinition) {
     const { data, error } = await fetchRunIntJob(job.jobId);
     if (!error && data) {
       window.$message?.success(`已触发执行「${job.jobName}」，批次号：${data.batchNo}`);
-      await loadData();
+      await refreshAll();
     }
   } finally {
     runningJobId.value = null;
@@ -501,7 +851,7 @@ async function confirmPublish() {
     if (!error && data) {
       window.$message?.success(data.publishMessage || '同步任务已发布上线');
       publishModalShow.value = false;
-      loadData();
+      refreshAll();
     }
   } finally {
     publishing.value = false;
@@ -518,7 +868,7 @@ function handleOffline(job: Api.Integration.JobDefinition) {
       const { error } = await fetchOfflineIntJob(job.jobId);
       if (!error) {
         window.$message?.success(`同步任务「${job.jobName}」已下线`);
-        loadData();
+        refreshAll();
       }
     }
   });
@@ -537,7 +887,7 @@ function handleDelete(job: Api.Integration.JobDefinition) {
         if (String(inspectedJob.value?.jobId) === String(job.jobId)) {
           inspectDrawerShow.value = false;
         }
-        loadData();
+        refreshAll();
       }
     }
   });
@@ -548,11 +898,25 @@ function getMoreOptions(job: Api.Integration.JobDefinition): DropdownOption[] {
     { label: '进入工作台', key: 'studio' },
     { label: '数据对账', key: 'reconcile' },
     { label: '运行实例与日志', key: 'runs' },
-    { label: '增量水位与版本', key: 'versions' },
-    { type: 'divider', key: 'd1' },
-    job.publishStatus === 'PUBLISHED' ? { label: '下线任务', key: 'offline' } : { label: '发布上线', key: 'publish' }
+    { label: '增量水位与版本', key: 'versions' }
   ];
-  if (job.publishStatus !== 'PUBLISHED') {
+  if (canEditJob.value || canHandoverOwners.value) {
+    opts.push({ type: 'divider', key: 'd-gov' });
+    if (canEditJob.value) {
+      opts.push({ label: '调整目录归属', key: 'move-group' });
+      opts.push({ label: '配置运营标签', key: 'assign-tags' });
+    }
+    if (canHandoverOwners.value) {
+      opts.push({ label: '转交责任人', key: 'handover' });
+    }
+  }
+  if (canPublishJob.value) {
+    opts.push({ type: 'divider', key: 'd1' });
+    opts.push(
+      job.publishStatus === 'PUBLISHED' ? { label: '下线任务', key: 'offline' } : { label: '发布上线', key: 'publish' }
+    );
+  }
+  if (canRemoveJob.value && job.publishStatus !== 'PUBLISHED') {
     opts.push({
       label: '删除任务',
       key: 'delete',
@@ -567,6 +931,13 @@ function handleMoreAction(key: string, job: Api.Integration.JobDefinition) {
   else if (key === 'reconcile') openStudio(job.jobId, 'reconcile');
   else if (key === 'runs') openStudio(job.jobId, 'runs');
   else if (key === 'versions') openStudio(job.jobId, 'versions');
+  else if (key === 'move-group') openSingleMoveGroup(job);
+  else if (key === 'assign-tags')
+    openAssignTagsModal(
+      [job.jobId],
+      (job.tags || []).map(t => t.tagId)
+    );
+  else if (key === 'handover') openSingleHandover(job);
   else if (key === 'publish') openPublishModal(job);
   else if (key === 'offline') handleOffline(job);
   else if (key === 'delete') handleDelete(job);
@@ -645,242 +1016,247 @@ function renderMoreDotsSvg() {
   );
 }
 
-/** 宽屏均衡 7 列布局：消除宽列空白荒漠，管道紧凑相连、指标与状态各司其职 */
-const tableColumns: DataTableColumns<Api.Integration.JobDefinition> = [
-  {
-    title: '任务名称',
-    key: 'jobName',
-    minWidth: 205,
-    sorter: (a, b) => a.jobName.localeCompare(b.jobName, 'zh-CN'),
-    render: row => {
-      const stageLabel = STAGE_SHORT[row.pipelineStage] || row.pipelineStage;
-      return h('div', { class: 'flex min-w-0 flex-col gap-4px py-3px' }, [
-        h(
-          'button',
-          {
-            type: 'button',
-            title: row.jobName,
-            class:
-              'min-w-0 w-fit max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-13.5px font-600 text-[#0F172A] transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-primary dark:text-slate-100',
-            onClick: () => openStudio(row.jobId)
-          },
-          row.jobName
-        ),
-        h('div', { class: 'flex min-w-0 items-center gap-6px text-11.5px text-[#526074] dark:text-[#98A2B3]' }, [
-          h('span', { class: 'truncate font-mono tabular-nums' }, row.jobCode),
-          stageLabel
-            ? h(
+const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>(() => {
+  const cols: DataTableColumns<Api.Integration.JobDefinition> = [];
+  if (canEditJob.value || canHandoverOwners.value) {
+    cols.push({
+      type: 'selection',
+      width: 38,
+      fixed: 'left'
+    });
+  }
+  cols.push(
+    {
+      title: '任务名称',
+      key: 'jobName',
+      minWidth: 186,
+      sorter: (a, b) => a.jobName.localeCompare(b.jobName, 'zh-CN'),
+      render: row => {
+        const shapeBadge = resolveShapeBadge(row.runShape);
+        const jobTags = (row.tags || []).slice(0, 2);
+        return h('div', { class: 'flex min-w-0 flex-col gap-4px py-3px' }, [
+          h(
+            'button',
+            {
+              type: 'button',
+              title: row.jobName,
+              class:
+                'min-w-0 w-fit max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-13px font-600 text-[#0F172A] transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-primary dark:text-slate-100',
+              onClick: () => openStudio(row.jobId)
+            },
+            row.jobName
+          ),
+          h(
+            'div',
+            { class: 'flex min-w-0 flex-wrap items-center gap-4px text-11px text-[#64748B] dark:text-[#98A2B3]' },
+            [
+              h('span', { class: 'truncate font-mono tabular-nums' }, row.jobCode),
+              h(
                 'span',
-                {
-                  class:
-                    'shrink-0 rd-4px bg-[#F1F5F9] px-5px py-0.5px text-11px text-[#475569] font-500 dark:bg-white/[0.08] dark:text-slate-300'
-                },
-                stageLabel
+                { class: `shrink-0 rd-4px px-5px py-0.5px text-10.5px font-500 ${shapeBadge.cls}` },
+                shapeBadge.label
+              ),
+              ...jobTags.map(t =>
+                h(
+                  'span',
+                  {
+                    class: `shrink-0 rd-4px px-5px py-0.5px text-10.5px font-500 ${TAG_TONE_CLS[t.colorToken] || TAG_TONE_CLS.blue}`
+                  },
+                  t.tagName
+                )
               )
-            : null
-        ])
-      ]);
-    }
-  },
-  {
-    title: '数据链路（源端 → 目标端）',
-    key: 'pipeline',
-    minWidth: 380,
-    render: row =>
-      h(IntPipelineBadge, {
-        sourceType: inferSourceType(row),
-        sourceDsName: inferSourceDsName(row),
-        sourceName: row.sourceTableName,
-        targetType: inferTargetType(row),
-        targetDsName: inferTargetDsName(row),
-        targetName: row.targetTableName,
-        syncType: row.syncType,
-        jobMode: row.jobMode
-      })
-  },
-  {
-    title: '调度与通道',
-    key: 'scheduleChannel',
-    width: 152,
-    render: row => {
-      const channelLabel = CHANNEL_SHORT[row.submitChannel] || row.submitChannel;
-      const scheduleText = row.cronExpr
-        ? `${row.cronExpr} · ${SCHEDULE_STATUS_LABEL[row.scheduleStatus] || row.scheduleStatus}`
-        : row.jobMode === 'STREAMING'
-          ? '实时常驻'
-          : '手动触发';
-      return h('div', { class: 'flex min-w-0 flex-col gap-4px py-2px' }, [
-        h('span', { class: 'truncate text-12.5px text-[#0F172A] font-500 dark:text-slate-100' }, channelLabel),
-        h(
-          'span',
-          {
-            class: 'truncate font-mono text-11.5px text-[#526074] tabular-nums dark:text-[#98A2B3]',
-            title: scheduleText
-          },
-          scheduleText
-        )
-      ]);
-    }
-  },
-  {
-    title: '最近运行',
-    key: 'status',
-    width: 148,
-    sorter: (a, b) => runStatusRank(a.lastRunStatus) - runStatusRank(b.lastRunStatus),
-    render: row => {
-      const runTime = formatShortRunTime(row.lastRunTime);
-      return h('div', { class: 'flex flex-col gap-4px py-2px' }, [
-        renderRunLine(row),
-        h(
-          'span',
-          {
-            class: 'whitespace-nowrap font-mono text-11.5px text-[#526074] tabular-nums dark:text-[#98A2B3]',
-            title: row.lastRunTime ? `最近运行：${formatFullTime(row.lastRunTime)}` : '尚未执行'
-          },
-          runTime || '—'
-        )
-      ]);
-    }
-  },
-  {
-    title: '今日入库',
-    key: 'todayRows',
-    width: 112,
-    align: 'right',
-    sorter: (a, b) => Number(a.todayRows || 0) - Number(b.todayRows || 0),
-    render: row => {
-      const rowsVal = Number(row.todayRows || 0);
-      const dirtyVal = Number(row.todayDirtyRows || 0);
-      const ranToday = isTodayTime(row.lastRunTime) || rowsVal > 0 || dirtyVal > 0;
-      const idleTip = row.lastRunTime
-        ? `今日暂无运行记录，最近运行于 ${formatFullTime(row.lastRunTime)}`
-        : '尚未执行过同步';
-      if (!ranToday) {
-        return h('div', { class: 'flex flex-col items-end gap-3px py-2px tabular-nums', title: idleTip }, [
-          h('span', { class: 'font-mono text-12.5px text-[#94A3B8] dark:text-slate-500' }, '—'),
-          h('span', { class: 'text-11px text-[#64748B] dark:text-[#98A2B3]' }, '今日未运行')
+            ]
+          )
         ]);
       }
-      return h('div', { class: 'flex flex-col items-end gap-3px py-2px tabular-nums' }, [
-        h(
-          'span',
+    },
+    {
+      title: '数据链路（源端 → 目标端）',
+      key: 'pipeline',
+      minWidth: 250,
+      render: row =>
+        h(IntPipelineBadge, {
+          sourceType: inferSourceType(row),
+          sourceDsName: inferSourceDsName(row),
+          sourceName: row.sourceTableName,
+          targetType: inferTargetType(row),
+          targetDsName: inferTargetDsName(row),
+          targetName: row.targetTableName,
+          syncType: row.syncType,
+          jobMode: row.jobMode
+        })
+    },
+    {
+      title: '运行与今日入库',
+      key: 'status',
+      width: 158,
+      sorter: (a, b) => runStatusRank(a.lastRunStatus) - runStatusRank(b.lastRunStatus),
+      render: row => {
+        const runTime = formatShortRunTime(row.lastRunTime);
+        const rowsVal = Number(row.todayRows || 0);
+        const dirtyVal = Number(row.todayDirtyRows || 0);
+        const ranToday = isTodayTime(row.lastRunTime) || rowsVal > 0 || dirtyVal > 0;
+        return h('div', { class: 'flex min-w-0 flex-col gap-4px py-2px tabular-nums' }, [
+          h('div', { class: 'flex items-center gap-6px whitespace-nowrap' }, [
+            renderRunLine(row),
+            ranToday
+              ? h(
+                  'span',
+                  { class: 'font-mono text-11.5px font-600 text-[#0F172A] dark:text-slate-100' },
+                  `${formatCompactRows(rowsVal)}行`
+                )
+              : null
+          ]),
+          h(
+            'div',
+            {
+              class: 'flex items-center gap-5px truncate text-11px text-[#64748B] dark:text-[#98A2B3]',
+              title: row.lastRunTime ? `最近运行：${formatFullTime(row.lastRunTime)}` : '尚未执行'
+            },
+            [
+              h('span', { class: 'font-mono' }, runTime || '尚未执行'),
+              dirtyVal > 0
+                ? h(
+                    'span',
+                    {
+                      class:
+                        'rd-4px bg-[#B45309]/10 px-4px py-0.5px text-10.5px font-500 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300'
+                    },
+                    `脏 ${formatCompactRows(dirtyVal)}`
+                  )
+                : h('span', { class: 'opacity-75' }, ranToday ? '· 今日已入库' : '· 今日未运行')
+            ]
+          )
+        ]);
+      }
+    },
+    {
+      title: '发布与责任',
+      key: 'createTime',
+      width: 132,
+      sorter: (a, b) => String(a.createTime || '').localeCompare(String(b.createTime || '')),
+      render: row => {
+        const owner = resolveOwnerName(row);
+        const updater = row.updateByName || owner;
+        const channelLabel = CHANNEL_SHORT[row.submitChannel] || row.submitChannel;
+        const scheduleShort = row.cronExpr ? '定时' : row.jobMode === 'STREAMING' ? '常驻' : '手动';
+        const pubBadgeCls =
+          row.publishStatus === 'PUBLISHED'
+            ? 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/18 dark:text-emerald-300'
+            : row.publishStatus === 'OFFLINE'
+              ? 'bg-[#B45309]/10 text-[#B45309] dark:bg-amber-500/18 dark:text-amber-300'
+              : 'bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.08] dark:text-[#98A2B3]';
+        return h(
+          NTooltip,
+          { placement: 'top', delay: 160 },
           {
-            class:
-              rowsVal > 0
-                ? 'font-mono text-13px font-600 text-[#0F172A] dark:text-slate-100'
-                : 'font-mono text-12.5px text-[#64748B] dark:text-[#98A2B3]'
-          },
-          `${rowsVal.toLocaleString('zh-CN')} 行`
-        ),
-        dirtyVal > 0
-          ? h(
-              'span',
-              {
-                class:
-                  'rd-4px bg-[#B45309]/10 px-5px py-0.5px text-11px font-500 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300'
-              },
-              `脏 ${formatCompactRows(dirtyVal)}`
-            )
-          : h(
-              'span',
-              { class: 'text-11px text-[#526074] dark:text-[#98A2B3]' },
-              row.reconcileEnabled === '1' ? '自动对账' : '无异常'
-            )
-      ]);
-    }
-  },
-  {
-    title: '发布 / 责任人',
-    key: 'createTime',
-    width: 138,
-    sorter: (a, b) => String(a.createTime || '').localeCompare(String(b.createTime || '')),
-    render: row => {
-      const creator = resolveCreatorName(row);
-      const updater = row.updateByName || creator;
-      const pubBadgeCls =
-        row.publishStatus === 'PUBLISHED'
-          ? 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/18 dark:text-emerald-300'
-          : row.publishStatus === 'OFFLINE'
-            ? 'bg-[#B45309]/10 text-[#B45309] dark:bg-amber-500/18 dark:text-amber-300'
-            : 'bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.08] dark:text-[#98A2B3]';
-      return h(
-        NTooltip,
-        { placement: 'top', delay: 160 },
-        {
-          trigger: () =>
-            h('div', { class: 'flex flex-col gap-4px whitespace-nowrap py-2px' }, [
-              h(
-                'span',
-                { class: `w-fit rd-5px px-6px py-1px text-11.5px font-500 ${pubBadgeCls}` },
-                publishText(row.publishStatus)
-              ),
-              h('span', { class: 'truncate text-11.5px text-[#526074] tabular-nums dark:text-[#98A2B3]' }, [
-                creator,
-                row.createTime ? ` · ${formatDateMinute(row.createTime).slice(0, 5)}` : ''
-              ])
-            ]),
-          default: () =>
-            h('div', { class: 'text-12px leading-relaxed tabular-nums' }, [
-              h('div', {}, `创建人：${creator}${row.createDeptName ? ` · ${row.createDeptName}` : ''}`),
-              h('div', {}, `创建时间：${formatFullTime(row.createTime)}`),
-              h('div', {}, `最近更新：${updater} · ${formatFullTime(row.updateTime)}`)
-            ])
-        }
-      );
-    }
-  },
-  {
-    title: '操作',
-    key: 'actions',
-    width: 146,
-    align: 'right',
-    render: row =>
-      h('div', { class: 'inline-flex items-center justify-end gap-2px whitespace-nowrap' }, [
-        h(
-          NButton,
-          {
-            size: 'small',
-            quaternary: true,
-            type: 'primary',
-            loading: String(runningJobId.value) === String(row.jobId),
-            onClick: () => handleRunNow(row)
-          },
-          () => '运行'
-        ),
-        h(
-          NButton,
-          {
-            size: 'small',
-            quaternary: true,
-            onClick: () => openInspect(row)
-          },
-          () => '详情'
-        ),
-        h(
-          NDropdown,
-          {
-            trigger: 'click',
-            placement: 'bottom-end',
-            options: getMoreOptions(row),
-            onSelect: (k: string) => handleMoreAction(k, row)
-          },
-          {
+            trigger: () =>
+              h('div', { class: 'flex flex-col gap-4px whitespace-nowrap py-2px' }, [
+                h('div', { class: 'flex items-center gap-5px' }, [
+                  h(
+                    'span',
+                    { class: `w-fit rd-4px px-5.5px py-0.5px text-11px font-500 ${pubBadgeCls}` },
+                    publishText(row.publishStatus)
+                  ),
+                  h('span', { class: 'text-11px text-[#64748B] dark:text-[#98A2B3]' }, scheduleShort)
+                ]),
+                h('span', { class: 'truncate text-11.5px text-[#526074] tabular-nums dark:text-[#98A2B3]' }, [
+                  owner,
+                  row.createTime ? ` · ${formatDateMinute(row.createTime).slice(0, 5)}` : ''
+                ])
+              ]),
             default: () =>
-              h(
+              h('div', { class: 'text-12px leading-relaxed tabular-nums' }, [
+                h('div', {}, `执行通道：${CHANNEL_FULL[row.submitChannel] || channelLabel}`),
+                h(
+                  'div',
+                  {},
+                  `调度策略：${row.cronExpr ? `${row.cronExpr}（${SCHEDULE_STATUS_LABEL[row.scheduleStatus] || row.scheduleStatus}）` : row.jobMode === 'STREAMING' ? '实时常驻' : '手动触发'}`
+                ),
+                h('div', {}, `数据分层：${STAGE_SHORT[row.pipelineStage] || row.pipelineStage}`),
+                h('div', {}, `责任人：${owner}${row.createDeptName ? ` · ${row.createDeptName}` : ''}`),
+                row.groupBreadcrumb ? h('div', {}, `归属目录：${row.groupBreadcrumb}`) : null,
+                h('div', {}, `最近更新：${updater} · ${formatFullTime(row.updateTime)}`)
+              ])
+          }
+        );
+      }
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 138,
+      align: 'right',
+      fixed: 'right',
+      render: row =>
+        h('div', { class: 'inline-flex items-center justify-end gap-1px whitespace-nowrap' }, [
+          canRunJob.value
+            ? h(
                 NButton,
                 {
                   size: 'small',
                   quaternary: true,
-                  class: '!w-28px !px-0',
-                  'aria-label': `更多操作：${row.jobName}`
+                  type: 'primary',
+                  class: '!px-6px',
+                  loading: String(runningJobId.value) === String(row.jobId),
+                  onClick: () => handleRunNow(row)
                 },
-                () => renderMoreDotsSvg()
+                () => '运行'
               )
-          }
-        )
-      ])
+            : null,
+          h(
+            NButton,
+            {
+              size: 'small',
+              quaternary: true,
+              class: '!px-6px',
+              onClick: () => openInspect(row)
+            },
+            () => '详情'
+          ),
+          h(
+            NDropdown,
+            {
+              trigger: 'click',
+              placement: 'bottom-end',
+              options: getMoreOptions(row),
+              onSelect: (k: string) => handleMoreAction(k, row)
+            },
+            {
+              default: () =>
+                h(
+                  NButton,
+                  {
+                    size: 'small',
+                    quaternary: true,
+                    class: '!w-26px !px-0',
+                    'aria-label': `更多操作：${row.jobName}`
+                  },
+                  () => renderMoreDotsSvg()
+                )
+            }
+          )
+        ])
+    }
+  );
+  return cols;
+});
+
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    quickSearchShow.value = true;
+    return;
   }
-];
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase() || '';
+    if (tag !== 'input' && tag !== 'textarea' && !target?.isContentEditable) {
+      e.preventDefault();
+      quickSearchShow.value = true;
+    }
+  }
+}
 
 function checkCrossModuleRedirect(): boolean {
   if (route.query.action === 'create') {
@@ -902,17 +1278,26 @@ watch(
   }
 );
 
+watch(checkedRowKeys, keys => {
+  if (keys.length === 0) {
+    selectAllMatching.value = false;
+  }
+});
+
 onMounted(async () => {
+  window.addEventListener('keydown', handleGlobalKeydown);
   if (checkCrossModuleRedirect()) return;
-  await Promise.all([loadDatasources(), loadData()]);
+  hydrateQueryFromRoute();
+  await Promise.all([loadTreeAndMeta(), loadData(), loadOwners()]);
 });
 
 onActivated(async () => {
   if (checkCrossModuleRedirect()) return;
-  await loadData();
+  await Promise.all([loadTreeAndMeta(), loadData()]);
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown);
   if (searchTimer) {
     clearTimeout(searchTimer);
     searchTimer = null;
@@ -921,22 +1306,39 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="int-jobs-page min-h-full w-full flex flex-col gap-12px">
-    <!-- 1. 顶部一体化全景壳体：命令顶栏 + 4 列紧凑发丝线态势带 -->
+  <div class="int-jobs-page min-h-full w-full flex flex-col gap-12px" :class="{ 'is-dark': themeStore.darkMode }">
+    <!-- 1. 顶部一体化全景壳体：命令顶栏 + 角色视角切换 + Ctrl+K 直达 + 4 列紧凑态势带 -->
     <section class="int-shell shrink-0 overflow-hidden">
       <header
-        class="flex flex-wrap items-center justify-between gap-12px border-b border-[#0F172A]/[0.07] px-18px py-12px dark:border-white/8"
+        class="flex flex-wrap items-center justify-between gap-10px border-b border-[#0F172A]/[0.07] px-18px py-11px dark:border-white/8"
       >
         <div class="flex flex-wrap items-center gap-10px">
           <h1 class="m-0 text-16px text-[#0F172A] font-600 leading-22px tracking-[-0.01em] dark:text-slate-100">
             同步任务
           </h1>
-          <span class="int-count-pill tabular-nums">共 {{ summary.totalJobs }} 条</span>
+          <span class="int-count-pill tabular-nums">共 {{ summary.totalJobs.toLocaleString('zh-CN') }} 条</span>
+
+          <!-- 三段角色权限视角收口器（MINE / DEPT / ALL） -->
+          <div class="int-segmented" role="tablist" aria-label="责任视角切换">
+            <button
+              v-for="opt in scopeOptions"
+              :key="opt.value"
+              type="button"
+              role="tab"
+              :aria-selected="effectiveScope === opt.value"
+              class="int-seg-btn focus-visible:outline-2 focus-visible:outline-primary"
+              :class="{ 'is-selected': effectiveScope === opt.value }"
+              @click="handleScopeChange(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+
           <button
             v-if="summary.zetaStreamJobs > 0"
             type="button"
             class="int-stream-pill tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
-            :class="{ 'is-active': query.jobMode === 'STREAMING' }"
+            :class="{ 'is-active': query.runShape === 'REALTIME' }"
             @click="handleSummaryShortcut('STREAM')"
           >
             <span class="int-live-dot h-6px w-6px rd-full bg-[#0F8A43] dark:bg-emerald-400" aria-hidden="true" />
@@ -945,16 +1347,34 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex flex-wrap items-center gap-8px">
+          <!-- Ctrl+K 毫秒直达命令面板入口 -->
+          <button
+            type="button"
+            class="int-quick-trigger focus-visible:outline-2 focus-visible:outline-primary"
+            @click="quickSearchShow = true"
+          >
+            <icon-carbon-search class="text-13px opacity-75" />
+            <span>快速定位任务</span>
+            <kbd class="int-kbd">Ctrl K</kbd>
+          </button>
+
+          <NButton v-if="canBatchImport" size="small" quaternary @click="batchImportShow = true">
+            <template #icon>
+              <icon-carbon-batch-job />
+            </template>
+            批量接入
+          </NButton>
+
           <NTooltip trigger="hover">
             <template #trigger>
-              <NButton size="small" secondary @click="vtableDrawerShow = true">
+              <NButton size="small" quaternary @click="vtableDrawerShow = true">
                 <template #icon>
                   <icon-carbon-grid />
                 </template>
-                虚拟表管理
+                虚拟表
               </NButton>
             </template>
-            登记 Kafka、SFTP/FTP、HTTP 等非关系源字段结构，使其可像常规库表一样配置同步
+            登记 Kafka、SFTP/FTP、HTTP 等非关系源字段结构
           </NTooltip>
 
           <NTooltip trigger="hover">
@@ -962,17 +1382,17 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="int-icon-btn focus-visible:outline-2 focus-visible:outline-primary"
-                aria-label="刷新同步任务列表"
+                aria-label="刷新同步任务列表与目录树"
                 :disabled="loading"
-                @click="loadData"
+                @click="refreshAll"
               >
                 <icon-carbon-renew class="text-15px" :class="{ 'animate-spin': loading }" />
               </button>
             </template>
-            刷新任务列表与统计
+            刷新目录树与任务统计
           </NTooltip>
 
-          <NButton size="small" type="primary" @click="createSceneShow = true">
+          <NButton v-if="canAddJob" size="small" type="primary" @click="createSceneShow = true">
             <template #icon>
               <icon-carbon-add />
             </template>
@@ -981,11 +1401,10 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- 4 格发丝线可穿透态势带（视觉重心统一靠左紧聚，告别右侧漂浮空图标与默认长蓝线） -->
+      <!-- 4 格发丝线可穿透态势带 -->
       <div
         class="grid grid-cols-2 divide-y divide-[#0F172A]/[0.07] lg:grid-cols-4 lg:divide-x lg:divide-y-0 dark:divide-white/8"
       >
-        <!-- 格 1：全部任务 -->
         <button
           type="button"
           class="int-kpi-cell focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
@@ -993,11 +1412,11 @@ onBeforeUnmount(() => {
         >
           <div class="flex items-center gap-6px text-12px text-[#526074] dark:text-[#98A2B3]">
             <icon-carbon-flow-data class="text-13px opacity-75" />
-            <span>全部同步任务</span>
+            <span>{{ selectedGroupBreadcrumb ? '当前目录任务' : '当前视角任务' }}</span>
           </div>
           <div class="mt-6px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
             <span class="text-22px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
-              {{ summary.totalJobs }}
+              {{ summary.totalJobs.toLocaleString('zh-CN') }}
             </span>
             <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
               草稿 {{ summary.draftJobs }} · 下线 {{ summary.offlineJobs }}
@@ -1005,7 +1424,6 @@ onBeforeUnmount(() => {
           </div>
         </button>
 
-        <!-- 格 2：已发布上线 -->
         <button
           type="button"
           class="int-kpi-cell focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
@@ -1024,7 +1442,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="mt-6px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
             <span class="text-22px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
-              {{ summary.publishedJobs }}
+              {{ summary.publishedJobs.toLocaleString('zh-CN') }}
             </span>
             <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
               调度托管 {{ summary.dsManagedJobs }} · 实时流 {{ summary.zetaStreamJobs }}
@@ -1032,7 +1450,6 @@ onBeforeUnmount(() => {
           </div>
         </button>
 
-        <!-- 格 3：执行异常 -->
         <button
           type="button"
           class="int-kpi-cell focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
@@ -1075,7 +1492,6 @@ onBeforeUnmount(() => {
           </div>
         </button>
 
-        <!-- 格 4：今日入库量（紧聚排布 + 紧凑外链） -->
         <button
           type="button"
           class="int-kpi-cell group focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
@@ -1114,263 +1530,452 @@ onBeforeUnmount(() => {
       class="flex shrink-0 items-center justify-between gap-10px rd-10px border border-[#C81E2B]/28 bg-[#C81E2B]/[0.06] px-14px py-9px text-12.5px text-[#C81E2B] dark:border-rose-500/35 dark:bg-rose-500/12 dark:text-rose-300"
     >
       <span class="inline-flex items-center gap-6px">
-        <icon-carbon-warning-alt class="text-15px shrink-0" />
+        <icon-carbon-warning-alt class="shrink-0 text-15px" />
         {{ fetchError }}
       </span>
       <NButton size="tiny" type="error" secondary @click="loadData">重试</NButton>
     </div>
 
-    <!-- 2. 主任务清单工作区（flex-1 撑满剩余视口，分页条稳稳贴底） -->
-    <section class="int-panel min-h-0 flex flex-1 flex-col overflow-hidden">
-      <!-- 清爽工具栏：左 macOS 风格三段视图切换 · 右搜索框 + 收纳筛选 -->
-      <div
-        class="flex shrink-0 flex-wrap items-center justify-between gap-10px border-b border-[#0F172A]/[0.07] px-16px py-11px dark:border-white/8"
-      >
-        <div class="int-segmented" role="tablist" aria-label="任务视图切换">
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="activePrimaryTab === 'ALL'"
-            class="int-seg-btn focus-visible:outline-2 focus-visible:outline-primary"
-            :class="{ 'is-selected': activePrimaryTab === 'ALL' }"
-            @click="handlePrimaryTab('ALL')"
-          >
-            全部
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="activePrimaryTab === 'MINE'"
-            class="int-seg-btn focus-visible:outline-2 focus-visible:outline-primary"
-            :class="{ 'is-selected': activePrimaryTab === 'MINE' }"
-            @click="handlePrimaryTab('MINE')"
-          >
-            我创建的
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="activePrimaryTab === 'FAILED'"
-            class="int-seg-btn focus-visible:outline-2 focus-visible:outline-primary"
-            :class="{
-              'is-selected': activePrimaryTab === 'FAILED',
-              'is-danger': activePrimaryTab === 'FAILED'
-            }"
-            @click="handlePrimaryTab('FAILED')"
-          >
-            <span>执行失败</span>
-            <span
-              v-if="totalFailedJobs > 0"
-              class="ml-4px rd-full bg-[#C81E2B]/12 px-5px py-1px text-10.5px text-[#C81E2B] font-600 leading-none tabular-nums dark:bg-rose-500/24 dark:text-rose-300"
+    <!-- 2. 左树右表一体化工作区（严格 min-w-0 约束，确保零横向溢切、操作列永不被遮挡） -->
+    <section class="int-panel min-h-520px min-w-0 w-full flex flex-1 overflow-hidden">
+      <!-- 左侧受控 3 层资产目录树（桌面 216px 精炼侧栏，可折叠，窄屏抽屉化） -->
+      <div v-show="!treeCollapsed" class="hidden w-216px shrink-0 overflow-hidden rd-l-12px lg:block">
+        <JobGroupTreePanel
+          :tree="groupTree"
+          :selected-group-id="query.groupId"
+          :total-jobs="treeTotalJobs"
+          :failed-jobs="treeFailedJobs"
+          :loading="treeLoading"
+          :can-manage="canManageGroups"
+          :can-handover="canHandoverOwners"
+          :owners="owners"
+          @select="handleSelectGroup"
+          @refresh="refreshAll"
+          @handover-group="openGroupHandover"
+        />
+      </div>
+
+      <!-- 右侧任务表格与批量治理主工作区 -->
+      <div class="min-w-0 flex flex-1 flex-col overflow-hidden">
+        <!-- 第 1 排：5 态运行形态快速视图 + 仅看失败 + 搜索/高级筛选 -->
+        <div
+          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-[#0F172A]/[0.07] px-14px py-9px dark:border-white/8"
+        >
+          <div class="flex min-w-0 flex-wrap items-center gap-8px">
+            <!-- 桌面折叠目录树 -->
+            <button
+              type="button"
+              class="int-icon-btn hidden lg:inline-flex"
+              :title="treeCollapsed ? '展开资产目录树' : '收起资产目录树'"
+              @click="treeCollapsed = !treeCollapsed"
             >
-              {{ totalFailedJobs }}
+              <icon-carbon-side-panel-open v-if="treeCollapsed" class="text-14px" />
+              <icon-carbon-side-panel-close v-else class="text-14px" />
+            </button>
+            <!-- 窄屏打开目录抽屉 -->
+            <NButton size="tiny" secondary class="lg:!hidden" @click="mobileTreeDrawerShow = true">
+              <template #icon>
+                <icon-carbon-folders />
+              </template>
+              目录
+            </NButton>
+
+            <!-- 5 态严格互斥运行形态快速视图 -->
+            <div class="int-segmented" role="tablist" aria-label="运行形态快速视图">
+              <button
+                v-for="tab in RUN_SHAPE_TABS"
+                :key="tab.key"
+                type="button"
+                role="tab"
+                :aria-selected="query.runShape === tab.key"
+                class="int-seg-btn tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
+                :class="{ 'is-selected': query.runShape === tab.key }"
+                @click="handleSelectShape(tab.key)"
+              >
+                <span>{{ tab.label }}</span>
+                <span class="ml-4px font-mono text-11px opacity-70">
+                  {{ (shapeCounts[tab.key] ?? 0).toLocaleString('zh-CN') }}
+                </span>
+              </button>
+            </div>
+
+            <!-- 正交异常状态开关 -->
+            <button
+              type="button"
+              class="int-tag-chip"
+              :class="{ 'is-danger-active': query.onlyFailed }"
+              @click="handleToggleFailedOnly"
+            >
+              <span>仅看失败</span>
+              <span v-if="totalFailedJobs > 0" class="ml-3px font-mono text-10.5px font-600">
+                {{ totalFailedJobs }}
+              </span>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-6px">
+            <NInput
+              v-model:value="query.keyword"
+              size="small"
+              clearable
+              placeholder="筛选名称、表名或责任人"
+              class="!w-176px xl:!w-216px"
+              @input="handleKeywordInput"
+              @keyup.enter="handleSearch"
+              @clear="handleSearch"
+            >
+              <template #prefix>
+                <icon-carbon-search class="text-14px text-[#526074] dark:text-[#98A2B3]" />
+              </template>
+            </NInput>
+
+            <NPopover v-model:show="filterPopoverShow" trigger="click" placement="bottom-end" :width="308">
+              <template #trigger>
+                <NButton size="small" :type="advancedFilterChips.length ? 'primary' : 'default'" secondary>
+                  <template #icon>
+                    <icon-carbon-filter />
+                  </template>
+                  筛选
+                  <span
+                    v-if="advancedFilterChips.length"
+                    class="ml-4px inline-flex h-16px min-w-16px items-center justify-center rd-full bg-primary px-4px text-10.5px text-white font-600 leading-none tabular-nums"
+                  >
+                    {{ advancedFilterChips.length }}
+                  </span>
+                </NButton>
+              </template>
+
+              <div class="flex flex-col gap-12px p-4px">
+                <div
+                  class="flex items-center justify-between border-b border-[#0F172A]/[0.07] pb-8px dark:border-white/8"
+                >
+                  <span class="text-13px text-[#0F172A] font-600 dark:text-slate-100">筛选条件</span>
+                  <NButton
+                    v-if="advancedFilterChips.length"
+                    size="tiny"
+                    text
+                    type="primary"
+                    @click="clearAdvancedFilters"
+                  >
+                    清空全部
+                  </NButton>
+                </div>
+
+                <div class="flex flex-col gap-4px">
+                  <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
+                    <IntTermHelp term="sync_mode" label="同步模式" />
+                  </span>
+                  <NSelect
+                    v-model:value="query.jobMode"
+                    :options="jobModeOptions"
+                    size="small"
+                    clearable
+                    placeholder="全部模式"
+                    @update:value="handleSearch"
+                  />
+                </div>
+
+                <div class="flex flex-col gap-4px">
+                  <span class="text-12px text-[#526074] dark:text-[#98A2B3]">发布状态</span>
+                  <NSelect
+                    v-model:value="query.publishStatus"
+                    :options="publishStatusOptions"
+                    size="small"
+                    clearable
+                    placeholder="全部状态"
+                    @update:value="handleSearch"
+                  />
+                </div>
+
+                <div class="flex flex-col gap-4px">
+                  <span class="text-12px text-[#526074] dark:text-[#98A2B3]">数据分层</span>
+                  <NSelect
+                    v-model:value="query.pipelineStage"
+                    :options="PIPELINE_STAGE_OPTIONS"
+                    size="small"
+                    clearable
+                    placeholder="全部分层"
+                    @update:value="handleSearch"
+                  />
+                </div>
+
+                <div class="flex flex-col gap-4px">
+                  <span class="text-12px text-[#526074] dark:text-[#98A2B3]">执行通道</span>
+                  <NSelect
+                    v-model:value="query.submitChannel"
+                    :options="channelFilterOptions"
+                    size="small"
+                    clearable
+                    placeholder="全部通道"
+                    @update:value="handleSearch"
+                  />
+                </div>
+              </div>
+            </NPopover>
+          </div>
+        </div>
+
+        <!-- 第 2 排：目录面包屑 + 受控运营标签快捷条 + 分级标签治理入口 -->
+        <div
+          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-[#0F172A]/[0.07] bg-[#FAFBFD] px-14px py-7px dark:border-white/8 dark:bg-white/[0.02]"
+        >
+          <div class="flex min-w-0 flex-wrap items-center gap-6px">
+            <!-- 当前选中目录面包屑 -->
+            <span
+              v-if="selectedGroupBreadcrumb"
+              class="inline-flex h-24px items-center gap-5px rd-6px bg-primary/10 px-8px text-12px text-primary font-500"
+            >
+              <span class="max-w-220px truncate">{{ selectedGroupBreadcrumb }}</span>
+              <button
+                type="button"
+                class="inline-flex cursor-pointer border-0 bg-transparent p-0 text-primary hover:opacity-75"
+                aria-label="清除目录筛选"
+                @click="handleSelectGroup(null)"
+              >
+                <icon-carbon-close class="text-12px" />
+              </button>
             </span>
+
+            <!-- 导入批次过滤提示 -->
+            <span
+              v-if="query.importBatchId"
+              class="inline-flex h-24px items-center gap-5px rd-6px bg-violet-500/12 px-8px text-12px text-violet-700 font-500 dark:bg-violet-500/20 dark:text-violet-300"
+            >
+              <span>导入批次</span>
+              <button
+                type="button"
+                class="inline-flex cursor-pointer border-0 bg-transparent p-0 text-current hover:opacity-75"
+                @click="
+                  query.importBatchId = null;
+                  handleSearch();
+                "
+              >
+                <icon-carbon-close class="text-12px" />
+              </button>
+            </span>
+
+            <span class="text-11.5px text-[#64748B] dark:text-[#98A2B3]">运营标签</span>
+
+            <!-- Top 8 活跃运营标签快捷条 -->
+            <button
+              v-for="tag in primaryTagChips"
+              :key="String(tag.tagId)"
+              type="button"
+              class="int-tag-chip"
+              :class="{ 'is-active': String(query.tagId) === String(tag.tagId) }"
+              @click="handleToggleTag(tag.tagId)"
+            >
+              <span>{{ tag.tagName }}</span>
+              <span v-if="tag.jobCount" class="ml-3px font-mono text-10.5px opacity-70">{{ tag.jobCount }}</span>
+            </button>
+
+            <NDropdown
+              v-if="overflowTagOptions.length"
+              trigger="click"
+              :options="overflowTagOptions"
+              @select="(k: string) => handleToggleTag(k)"
+            >
+              <button type="button" class="int-tag-chip">
+                <span>更多 +{{ overflowTagOptions.length }}</span>
+              </button>
+            </NDropdown>
+          </div>
+
+          <button
+            type="button"
+            class="inline-flex h-24px shrink-0 cursor-pointer items-center gap-4px rd-6px border border-transparent bg-transparent px-7px text-11.5px text-[#526074] font-500 transition-colors hover:border-[#0F172A]/10 hover:bg-white hover:text-primary dark:text-[#98A2B3] dark:hover:border-white/12 dark:hover:bg-white/6 dark:hover:text-sky-300"
+            @click="tagGovModalShow = true"
+          >
+            <icon-carbon-tag-group class="text-13px" />
+            <span>{{ canManageTags ? '标签治理' : '配额与审计' }}</span>
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-8px">
-          <NInput
-            v-model:value="query.keyword"
-            size="small"
-            clearable
-            placeholder="搜索任务名、编码、表名或责任人"
-            class="!w-240px sm:!w-290px"
-            @input="handleKeywordInput"
-            @keyup.enter="handleSearch"
-            @clear="handleSearch"
+        <!-- 跨页全选与批量治理浮条 -->
+        <div
+          v-if="checkedRowKeys.length > 0"
+          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-primary/20 bg-primary/[0.06] px-14px py-8px text-12.5px dark:border-primary/30 dark:bg-primary/14"
+        >
+          <div class="flex flex-wrap items-center gap-8px text-[#0F172A] dark:text-slate-100">
+            <span class="font-600 tabular-nums">
+              {{
+                selectAllMatching
+                  ? `已跨页全选当前筛选全部 ${total.toLocaleString('zh-CN')} 条任务`
+                  : `已勾选当前页 ${checkedRowKeys.length} 条任务`
+              }}
+            </span>
+            <NButton
+              v-if="!selectAllMatching && total > checkedRowKeys.length"
+              size="tiny"
+              text
+              type="primary"
+              @click="selectAllMatching = true"
+            >
+              全选当前筛选全部 {{ total.toLocaleString('zh-CN') }} 条
+            </NButton>
+            <NButton v-else-if="selectAllMatching" size="tiny" text type="primary" @click="selectAllMatching = false">
+              仅作用于当前页 {{ checkedRowKeys.length }} 条
+            </NButton>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-6px">
+            <NButton v-if="canHandoverOwners" size="tiny" type="primary" secondary @click="openBatchHandover">
+              转交责任人
+            </NButton>
+            <NButton v-if="canEditJob" size="tiny" secondary @click="openBatchMoveGroup">调整归属目录</NButton>
+            <NButton
+              v-if="canEditJob && !selectAllMatching"
+              size="tiny"
+              secondary
+              @click="openAssignTagsModal(checkedRowKeys.map(k => String(k)))"
+            >
+              批量打标
+            </NButton>
+            <NButton size="tiny" quaternary @click="clearSelection">取消</NButton>
+          </div>
+        </div>
+
+        <!-- 活跃高级筛选芯片行 -->
+        <div
+          v-if="advancedFilterChips.length"
+          class="flex shrink-0 flex-wrap items-center gap-6px border-b border-[#0F172A]/[0.07] bg-[#FAFBFD] px-14px py-7px dark:border-white/8 dark:bg-white/[0.02]"
+        >
+          <button
+            v-for="chip in advancedFilterChips"
+            :key="chip.key"
+            type="button"
+            class="inline-flex h-23px cursor-pointer items-center gap-5px border border-primary/28 rd-full bg-primary/[0.07] px-9px text-12px text-primary font-500 transition-colors hover:bg-primary/14"
+            @click="clearAdvancedChip(chip.key)"
           >
-            <template #prefix>
-              <icon-carbon-search class="text-14px text-[#526074] dark:text-[#98A2B3]" />
-            </template>
-          </NInput>
+            <span>{{ chip.label }}</span>
+            <icon-carbon-close class="text-12px" aria-hidden="true" />
+          </button>
+          <NButton size="tiny" text type="primary" @click="clearAdvancedFilters">清空条件</NButton>
+        </div>
 
-          <!-- 收纳式高级筛选弹出层 -->
-          <NPopover v-model:show="filterPopoverShow" trigger="click" placement="bottom-end" :width="308">
-            <template #trigger>
-              <NButton size="small" :type="advancedFilterChips.length ? 'primary' : 'default'" secondary>
-                <template #icon>
-                  <icon-carbon-filter />
-                </template>
-                筛选
-                <span
-                  v-if="advancedFilterChips.length"
-                  class="ml-4px inline-flex h-16px min-w-16px items-center justify-center rd-full bg-primary px-4px text-10.5px text-white font-600 leading-none tabular-nums"
-                >
-                  {{ advancedFilterChips.length }}
-                </span>
-              </NButton>
-            </template>
+        <!-- 表格主体（受控标准分页，20/50/100 行） -->
+        <div class="min-h-0 flex flex-1 flex-col">
+          <div v-if="!initialized && loading" class="flex flex-col gap-10px p-16px">
+            <NSkeleton v-for="n in 6" :key="n" height="52px" :sharp="false" />
+          </div>
 
-            <div class="flex flex-col gap-12px p-4px">
-              <div
-                class="flex items-center justify-between border-b border-[#0F172A]/[0.07] pb-8px dark:border-white/8"
-              >
-                <span class="text-13px text-[#0F172A] font-600 dark:text-slate-100">筛选条件</span>
-                <NButton
-                  v-if="advancedFilterChips.length"
-                  size="tiny"
-                  text
-                  type="primary"
-                  @click="clearAdvancedFilters"
-                >
-                  清空全部
+          <div
+            v-else-if="!rows.length"
+            class="flex flex-1 flex-col items-center justify-center gap-10px px-16px py-56px text-center"
+          >
+            <span
+              class="inline-flex h-44px w-44px items-center justify-center rd-12px bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.06] dark:text-[#98A2B3]"
+            >
+              <icon-carbon-flow-data class="text-22px" />
+            </span>
+            <template v-if="hasActiveFilters">
+              <div class="text-14px text-[#0F172A] font-600 dark:text-slate-100">没有匹配的同步任务</div>
+              <div class="text-12.5px text-[#526074] dark:text-[#98A2B3]">
+                尝试放宽搜索关键词、切换目录或清除当前筛选条件
+              </div>
+              <NButton size="small" secondary class="mt-2px" @click="handleReset">清空筛选</NButton>
+            </template>
+            <template v-else>
+              <div class="text-14px text-[#0F172A] font-600 dark:text-slate-100">当前视角下暂无同步任务</div>
+              <div class="text-12.5px text-[#526074] dark:text-[#98A2B3]">
+                可新建单表链路或使用「批量接入」从源数据源一键拆表创建并自动归位
+              </div>
+              <div class="mt-2px flex items-center gap-8px">
+                <NButton v-if="canBatchImport" size="small" secondary @click="batchImportShow = true">
+                  整库批量接入
+                </NButton>
+                <NButton v-if="canAddJob" size="small" type="primary" @click="createSceneShow = true">
+                  新建同步任务
                 </NButton>
               </div>
+            </template>
+          </div>
 
-              <div class="flex flex-col gap-4px">
-                <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
-                  <IntTermHelp term="sync_mode" label="同步模式" />
-                </span>
-                <NSelect
-                  v-model:value="query.jobMode"
-                  :options="jobModeOptions"
-                  size="small"
-                  clearable
-                  placeholder="全部模式"
-                  @update:value="handleSearch"
-                />
-              </div>
-
-              <div class="flex flex-col gap-4px">
-                <span class="text-12px text-[#526074] dark:text-[#98A2B3]">发布状态</span>
-                <NSelect
-                  v-model:value="query.publishStatus"
-                  :options="publishStatusOptions"
-                  size="small"
-                  clearable
-                  placeholder="全部状态"
-                  @update:value="handleSearch"
-                />
-              </div>
-
-              <div class="flex flex-col gap-4px">
-                <span class="text-12px text-[#526074] dark:text-[#98A2B3]">数据分层</span>
-                <NSelect
-                  v-model:value="query.pipelineStage"
-                  :options="PIPELINE_STAGE_OPTIONS"
-                  size="small"
-                  clearable
-                  placeholder="全部分层"
-                  @update:value="handleSearch"
-                />
-              </div>
-
-              <div class="flex flex-col gap-4px">
-                <span class="text-12px text-[#526074] dark:text-[#98A2B3]">执行通道</span>
-                <NSelect
-                  v-model:value="query.submitChannel"
-                  :options="channelFilterOptions"
-                  size="small"
-                  clearable
-                  placeholder="全部通道"
-                  @update:value="handleSearch"
-                />
-              </div>
-            </div>
-          </NPopover>
-        </div>
-      </div>
-
-      <!-- 活跃高级筛选芯片行 -->
-      <div
-        v-if="advancedFilterChips.length"
-        class="flex shrink-0 flex-wrap items-center gap-6px border-b border-[#0F172A]/[0.07] bg-[#FAFBFD] px-16px py-8px dark:border-white/8 dark:bg-white/[0.02]"
-      >
-        <button
-          v-for="chip in advancedFilterChips"
-          :key="chip.key"
-          type="button"
-          class="inline-flex h-24px cursor-pointer items-center gap-5px border border-primary/28 rd-full bg-primary/[0.07] px-9px text-12px text-primary font-500 transition-colors hover:bg-primary/14 focus-visible:outline-2 focus-visible:outline-primary"
-          @click="clearAdvancedChip(chip.key)"
-        >
-          <span>{{ chip.label }}</span>
-          <icon-carbon-close class="text-12px" aria-hidden="true" />
-        </button>
-        <NButton size="tiny" text type="primary" @click="clearAdvancedFilters">清空条件</NButton>
-      </div>
-
-      <!-- 表格主体（撑满卡片剩余高度，横向宽表优雅滚动） -->
-      <div class="min-h-0 flex flex-1 flex-col">
-        <div v-if="!initialized && loading" class="flex flex-col gap-10px p-16px">
-          <NSkeleton v-for="n in 7" :key="n" height="54px" :sharp="false" />
-        </div>
-
-        <div
-          v-else-if="!rows.length"
-          class="flex flex-1 flex-col items-center justify-center gap-10px px-16px py-64px text-center"
-        >
-          <span
-            class="inline-flex h-44px w-44px items-center justify-center rd-12px bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.06] dark:text-[#98A2B3]"
+          <div
+            v-else
+            class="min-w-0 w-full overflow-hidden transition-opacity duration-160"
+            :class="{ 'pointer-events-none opacity-45': isStale }"
           >
-            <icon-carbon-flow-data class="text-22px" />
-          </span>
-          <template v-if="hasActiveFilters">
-            <div class="text-14px text-[#0F172A] font-600 dark:text-slate-100">没有匹配的同步任务</div>
-            <div class="text-12.5px text-[#526074] dark:text-[#98A2B3]">尝试放宽搜索关键词或清除当前筛选条件</div>
-            <NButton size="small" secondary class="mt-2px" @click="handleReset">清空筛选</NButton>
-          </template>
-          <template v-else>
-            <div class="text-14px text-[#0F172A] font-600 dark:text-slate-100">尚未创建同步任务</div>
-            <div class="text-12.5px text-[#526074] dark:text-[#98A2B3]">
-              创建首条接入链路以配置源表抽取、数据落标与自动对账
-            </div>
-            <NButton size="small" type="primary" class="mt-2px" @click="createSceneShow = true">
-              <template #icon>
-                <icon-carbon-add />
-              </template>
-              新建同步任务
-            </NButton>
-          </template>
+            <NDataTable
+              v-model:checked-row-keys="checkedRowKeys"
+              size="medium"
+              :bordered="false"
+              :single-line="true"
+              :theme-overrides="tableThemeOverrides"
+              :columns="tableColumns"
+              :data="rows"
+              :row-key="r => r.jobId"
+              :row-class-name="rowClassName"
+              :scroll-x="896"
+            />
+          </div>
         </div>
 
-        <div v-else class="transition-opacity duration-160" :class="{ 'pointer-events-none opacity-45': isStale }">
-          <NDataTable
-            size="medium"
-            :bordered="false"
-            :single-line="true"
-            :theme-overrides="tableThemeOverrides"
-            :columns="tableColumns"
-            :data="rows"
-            :row-key="r => r.jobId"
-            :row-class-name="rowClassName"
-            :scroll-x="1265"
+        <!-- 受控标准分页栏（封顶 10,000 OFFSET 安全护栏） -->
+        <div
+          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-t border-[#0F172A]/[0.07] bg-[#FAFBFD] px-16px py-10px rd-br-12px dark:border-white/8 dark:bg-white/[0.02]"
+        >
+          <div class="flex flex-wrap items-center gap-8px text-12px text-[#526074] tabular-nums dark:text-[#98A2B3]">
+            <span>共 {{ total.toLocaleString('zh-CN') }} 条同步任务</span>
+            <span
+              v-if="isDeepPaginationCapped"
+              class="rd-5px bg-[#B45309]/10 px-6px py-1px text-11px text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300"
+            >
+              标准翻页仅展示前 10,000 条，请用左侧目录树下钻或 Ctrl+K 瞬时直达
+            </span>
+          </div>
+          <NPagination
+            size="small"
+            :page="query.pageNum"
+            :page-size="query.pageSize"
+            :item-count="safePaginationItemCount"
+            show-size-picker
+            :page-sizes="[20, 50, 100]"
+            @update:page="
+              p => {
+                query.pageNum = p;
+                clearSelection();
+                syncQueryToUrl();
+                loadData();
+              }
+            "
+            @update:page-size="
+              ps => {
+                query.pageSize = ps;
+                query.pageNum = 1;
+                clearSelection();
+                syncQueryToUrl();
+                loadData();
+              }
+            "
           />
         </div>
       </div>
-
-      <!-- 贴底分页栏 -->
-      <div
-        class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-t border-[#0F172A]/[0.07] bg-[#FAFBFD] px-16px py-10px dark:border-white/8 dark:bg-white/[0.02]"
-      >
-        <span class="text-12px text-[#526074] tabular-nums dark:text-[#98A2B3]">共 {{ total }} 条同步任务</span>
-        <NPagination
-          size="small"
-          :page="query.pageNum"
-          :page-size="query.pageSize"
-          :item-count="total"
-          show-size-picker
-          :page-sizes="[12, 20, 50]"
-          @update:page="
-            p => {
-              query.pageNum = p;
-              loadData();
-            }
-          "
-          @update:page-size="
-            ps => {
-              query.pageSize = ps;
-              query.pageNum = 1;
-              loadData();
-            }
-          "
-        />
-      </div>
     </section>
+
+    <!-- 窄屏左侧目录树抽屉 -->
+    <NDrawer v-model:show="mobileTreeDrawerShow" placement="left" :width="276">
+      <NDrawerContent title="资产目录树" closable body-content-style="padding: 0">
+        <JobGroupTreePanel
+          :tree="groupTree"
+          :selected-group-id="query.groupId"
+          :total-jobs="treeTotalJobs"
+          :failed-jobs="treeFailedJobs"
+          :loading="treeLoading"
+          :can-manage="canManageGroups"
+          :can-handover="canHandoverOwners"
+          :owners="owners"
+          @select="handleSelectGroup"
+          @refresh="refreshAll"
+          @handover-group="openGroupHandover"
+        />
+      </NDrawerContent>
+    </NDrawer>
 
     <!-- 3. Apple Inspector 风格侧滑「任务速览」抽屉 -->
     <NDrawer v-model:show="inspectDrawerShow" width="min(460px, 92vw)">
       <NDrawerContent v-if="inspectedJob" :title="inspectedJob.jobName" closable :native-scrollbar="false">
-        <div class="flex flex-col gap-16px">
+        <div class="flex flex-col gap-14px">
           <!-- 顶部身份与双状态摘要 -->
           <div class="flex flex-wrap items-center gap-6px text-12px tabular-nums">
             <span
@@ -1413,13 +2018,70 @@ onBeforeUnmount(() => {
             </span>
           </div>
 
+          <!-- 资产归属目录与运营标签卡 -->
+          <div class="int-inspector-card flex flex-col gap-10px p-14px">
+            <div class="flex items-center justify-between gap-8px text-12px">
+              <span class="text-[#526074] font-600 dark:text-[#98A2B3]">目录归属与运营标签</span>
+              <span class="rd-full bg-primary/10 px-7px py-1px text-10.5px text-primary font-500">
+                {{ inspectedJob.groupAssignMode === 'PINNED' ? '人工锁定' : '自动归位' }}
+              </span>
+            </div>
+            <div class="text-12.5px text-[#0F172A] font-500 dark:text-slate-100">
+              {{ inspectedJob.groupBreadcrumb || inspectedJob.groupName || '待自动归位' }}
+            </div>
+            <div class="flex flex-wrap items-center gap-6px">
+              <span
+                v-for="t in inspectedJob.tags || []"
+                :key="String(t.tagId)"
+                class="rd-5px px-7px py-2px text-11.5px font-500"
+                :class="TAG_TONE_CLS[t.colorToken] || TAG_TONE_CLS.blue"
+              >
+                {{ t.tagName }}
+              </span>
+              <span v-if="!(inspectedJob.tags && inspectedJob.tags.length)" class="text-11.5px text-[#64748B]">
+                未绑定运营标签
+              </span>
+            </div>
+            <div v-if="canEditJob || canHandoverOwners" class="flex flex-wrap items-center gap-6px pt-2px">
+              <NButton v-if="canEditJob" size="tiny" secondary @click="openSingleMoveGroup(inspectedJob)">
+                调整目录
+              </NButton>
+              <NButton
+                v-if="canEditJob"
+                size="tiny"
+                secondary
+                @click="
+                  openAssignTagsModal(
+                    [inspectedJob.jobId],
+                    (inspectedJob.tags || []).map(t => t.tagId)
+                  )
+                "
+              >
+                配置标签
+              </NButton>
+              <NButton v-if="canHandoverOwners" size="tiny" secondary @click="openSingleHandover(inspectedJob)">
+                转交责任人
+              </NButton>
+            </div>
+          </div>
+
           <!-- 纵向数据链路拓扑卡 -->
           <div class="int-inspector-card flex flex-col gap-10px p-14px">
             <div class="flex items-center justify-between text-12px">
               <span class="text-[#526074] font-600 dark:text-[#98A2B3]">数据链路拓扑</span>
-              <span class="rd-full bg-primary/10 px-8px py-1px text-11px text-primary font-500">
-                {{ syncModeShort(inspectedJob) }}
-              </span>
+              <div class="flex items-center gap-6px">
+                <span
+                  class="rd-full px-8px py-1px text-11px font-500"
+                  :class="resolveShapeBadge(inspectedJob.runShape).cls"
+                >
+                  {{ resolveShapeBadge(inspectedJob.runShape).label }}
+                </span>
+                <span
+                  class="rd-full bg-[#F1F5F9] px-8px py-1px text-11px text-[#526074] font-500 dark:bg-white/10 dark:text-slate-300"
+                >
+                  {{ syncModeShort(inspectedJob) }}
+                </span>
+              </div>
             </div>
 
             <div class="flex items-start gap-10px">
@@ -1510,52 +2172,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 治理与合规保障 -->
+          <!-- 协作审计 -->
           <div class="int-inspector-card flex flex-col gap-10px p-14px">
-            <div class="text-12px text-[#526074] font-600 dark:text-[#98A2B3]">治理与合规保障</div>
-            <div class="flex flex-wrap gap-8px">
-              <span
-                class="inline-flex items-center gap-4px rd-6px px-8px py-4px text-12px font-500"
-                :class="
-                  inspectedJob.injectGa240Cols === '1'
-                    ? 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/18 dark:text-emerald-300'
-                    : 'bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.07] dark:text-[#98A2B3]'
-                "
-              >
-                <span>标准管理公共列 {{ inspectedJob.injectGa240Cols === '1' ? '已启' : '关闭' }}</span>
-                <IntTermHelp term="ga240_cols" />
-              </span>
-              <span
-                class="inline-flex items-center gap-4px rd-6px px-8px py-4px text-12px font-500"
-                :class="
-                  inspectedJob.reconcileEnabled === '1'
-                    ? 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/18 dark:text-emerald-300'
-                    : 'bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.07] dark:text-[#98A2B3]'
-                "
-              >
-                <span>数据对账 {{ inspectedJob.reconcileEnabled === '1' ? '已启' : '关闭' }}</span>
-                <IntTermHelp term="reconcile_213" />
-              </span>
-              <span
-                class="inline-flex items-center rd-6px px-8px py-4px text-12px font-500"
-                :class="
-                  inspectedJob.lineageEnabled === '1'
-                    ? 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/18 dark:text-emerald-300'
-                    : 'bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.07] dark:text-[#98A2B3]'
-                "
-              >
-                血缘上报 {{ inspectedJob.lineageEnabled === '1' ? '已启' : '关闭' }}
-              </span>
-            </div>
-          </div>
-
-          <!-- 多人协作审计 -->
-          <div class="int-inspector-card flex flex-col gap-10px p-14px">
-            <div class="text-12px text-[#526074] font-600 dark:text-[#98A2B3]">协作审计记录</div>
+            <div class="text-12px text-[#526074] font-600 dark:text-[#98A2B3]">责任与审计记录</div>
             <div class="grid grid-cols-[84px_1fr] gap-y-8px text-12.5px tabular-nums">
-              <span class="text-[#526074] dark:text-[#98A2B3]">创建人</span>
+              <span class="text-[#526074] dark:text-[#98A2B3]">责任人</span>
               <span class="text-[#0F172A] dark:text-slate-100">
-                {{ resolveCreatorName(inspectedJob) }}
+                {{ resolveOwnerName(inspectedJob) }}
                 <span v-if="inspectedJob.createDeptName" class="text-[#526074] dark:text-[#98A2B3]">
                   · {{ inspectedJob.createDeptName }}
                 </span>
@@ -1564,11 +2187,6 @@ onBeforeUnmount(() => {
               <span class="text-[#526074] dark:text-[#98A2B3]">创建时间</span>
               <span class="font-mono text-[#0F172A] dark:text-slate-100">
                 {{ formatFullTime(inspectedJob.createTime) }}
-              </span>
-
-              <span class="text-[#526074] dark:text-[#98A2B3]">最近修改</span>
-              <span class="text-[#0F172A] dark:text-slate-100">
-                {{ inspectedJob.updateByName || resolveCreatorName(inspectedJob) }}
               </span>
 
               <span class="text-[#526074] dark:text-[#98A2B3]">更新时间</span>
@@ -1587,6 +2205,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="flex items-center gap-6px">
               <NButton
+                v-if="canRunJob"
                 size="small"
                 secondary
                 :loading="String(runningJobId) === String(inspectedJob.jobId)"
@@ -1604,13 +2223,80 @@ onBeforeUnmount(() => {
       </NDrawerContent>
     </NDrawer>
 
+    <!-- 弹窗集群 -->
+    <JobQuickSearchModal v-model:show="quickSearchShow" :view-scope="effectiveScope" @select="handleQuickSelect" />
+
+    <JobOwnerHandoverModal
+      v-model:show="handoverModalShow"
+      :mode="handoverMode"
+      :selected-job-ids="handoverTargetIds"
+      :group-id="handoverGroupTarget?.groupId"
+      :group-name="handoverGroupTarget?.groupName"
+      :filter="currentFilterCriteria"
+      :total-matching-count="total"
+      :owners="owners"
+      @done="refreshAll"
+    />
+
+    <JobMoveGroupModal
+      v-model:show="moveGroupModalShow"
+      :mode="moveGroupMode"
+      :selected-job-ids="moveGroupTargetIds"
+      :import-batch-id="query.importBatchId"
+      :filter="currentFilterCriteria"
+      :total-matching-count="total"
+      :tree="groupTree"
+      @done="refreshAll"
+    />
+
+    <JobBatchImportModal
+      v-model:show="batchImportShow"
+      :tree="groupTree"
+      :tags="activeTags"
+      :owners="owners"
+      @done="handleBatchImportDone"
+    />
+
+    <JobTagGovernanceModal v-model:show="tagGovModalShow" :can-manage="canManageTags" @changed="refreshAll" />
+
+    <!-- 配置任务运营标签弹窗 -->
+    <NModal v-model:show="tagModalShow" preset="card" title="配置任务运营标签" style="width: 440px; max-width: 92vw">
+      <div class="flex flex-col gap-12px">
+        <div class="text-12px text-[#526074] dark:text-[#98A2B3]">
+          单任务硬上限 5 个运营标签，用于跨目录标记核心 SLA、专项专班或夜间错峰策略（仅展示在用状态标签）。
+        </div>
+        <NSelect
+          v-model:value="tagSelectedIds"
+          multiple
+          :options="activeTags.map(t => ({ label: t.tagName, value: String(t.tagId) }))"
+          placeholder="选择需要绑定的运营标签（最多 5 个）"
+        />
+        <NSelect
+          v-if="tagTargetJobIds.length > 1"
+          v-model:value="tagAssignMode"
+          size="small"
+          :options="[
+            { label: '追加选中标签到勾选任务', value: 'ADD' },
+            { label: '全量覆盖勾选任务的标签', value: 'REPLACE' },
+            { label: '从勾选任务移除选中标签', value: 'REMOVE' }
+          ]"
+        />
+      </div>
+      <template #footer>
+        <div class="flex items-center justify-end gap-8px">
+          <NButton size="small" @click="tagModalShow = false">取消</NButton>
+          <NButton size="small" type="primary" :loading="savingTags" @click="submitAssignTags">保存标签</NButton>
+        </div>
+      </template>
+    </NModal>
+
     <!-- 5 场景新建引导弹窗 -->
     <IntCreateSceneModal v-model:show="createSceneShow" @launch="handleSceneLaunch" />
 
     <!-- 虚拟表 Schema 注册抽屉 -->
     <IntVirtualTableDrawer v-model:show="vtableDrawerShow" />
 
-    <!-- 发布上线确认弹窗（Apple Settings 行风格） -->
+    <!-- 发布上线确认弹窗 -->
     <NModal v-model:show="publishModalShow" preset="card" title="发布同步任务" style="width: 480px; max-width: 92vw">
       <div v-if="publishTarget" class="flex flex-col gap-14px">
         <div class="int-inspector-card flex flex-col gap-4px p-12px">
@@ -1682,8 +2368,8 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
-:global(.dark) .int-shell,
-:global(.dark) .int-panel {
+.int-jobs-page.is-dark .int-shell,
+.int-jobs-page.is-dark .int-panel {
   background-color: #1c1c1e;
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
@@ -1700,9 +2386,110 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-:global(.dark) .int-count-pill {
+.int-jobs-page.is-dark .int-count-pill {
   background-color: rgba(255, 255, 255, 0.08);
   color: #cbd5e1;
+}
+
+.int-quick-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  background-color: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.int-quick-trigger:hover {
+  background-color: #ffffff;
+  border-color: rgba(var(--primary-color), 0.4);
+  color: #0f172a;
+}
+
+.int-jobs-page.is-dark .int-quick-trigger {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+}
+
+.int-jobs-page.is-dark .int-quick-trigger:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.int-kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background-color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: #64748b;
+}
+
+.int-jobs-page.is-dark .int-kbd {
+  border-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.int-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background-color: rgba(15, 23, 42, 0.045);
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.int-tag-chip:hover {
+  background-color: rgba(var(--primary-color), 0.08);
+  color: rgb(var(--primary-color));
+}
+
+.int-tag-chip.is-active {
+  border-color: rgba(var(--primary-color), 0.35);
+  background-color: rgba(var(--primary-color), 0.1);
+  color: rgb(var(--primary-color));
+  font-weight: 600;
+}
+
+.int-tag-chip.is-danger-active {
+  border-color: rgba(200, 30, 43, 0.35);
+  background-color: rgba(200, 30, 43, 0.1);
+  color: #c81e2b;
+  font-weight: 600;
+}
+
+.int-jobs-page.is-dark .int-tag-chip {
+  border-color: transparent;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+}
+
+.int-jobs-page.is-dark .int-tag-chip.is-active {
+  background-color: rgba(var(--primary-color), 0.22);
+  color: #93c5fd;
+}
+
+.int-jobs-page.is-dark .int-tag-chip.is-danger-active {
+  background-color: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
 }
 
 .int-stream-pill {
@@ -1728,7 +2515,7 @@ onBeforeUnmount(() => {
   border-color: rgba(15, 138, 67, 0.45);
 }
 
-:global(.dark) .int-stream-pill {
+.int-jobs-page.is-dark .int-stream-pill {
   border-color: rgba(52, 211, 153, 0.3);
   background-color: rgba(16, 185, 129, 0.14);
   color: #6ee7b7;
@@ -1762,13 +2549,13 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
-:global(.dark) .int-icon-btn {
+.int-jobs-page.is-dark .int-icon-btn {
   border-color: rgba(255, 255, 255, 0.12);
   background-color: rgba(255, 255, 255, 0.05);
   color: #cbd5e1;
 }
 
-:global(.dark) .int-icon-btn:hover:not(:disabled) {
+.int-jobs-page.is-dark .int-icon-btn:hover:not(:disabled) {
   background-color: rgba(255, 255, 255, 0.1);
   color: #ffffff;
 }
@@ -1778,7 +2565,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 13px 18px;
+  padding: 9px 16px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -1790,7 +2577,7 @@ onBeforeUnmount(() => {
   background-color: #f8fafc;
 }
 
-:global(.dark) .int-kpi-cell:hover {
+.int-jobs-page.is-dark .int-kpi-cell:hover {
   background-color: rgba(255, 255, 255, 0.03);
 }
 
@@ -1817,7 +2604,7 @@ onBeforeUnmount(() => {
   background-color: #c81e2b;
 }
 
-:global(.dark) .int-kpi-cell.is-active {
+.int-jobs-page.is-dark .int-kpi-cell.is-active {
   background-color: rgba(var(--primary-color), 0.12);
 }
 
@@ -1826,25 +2613,25 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  height: 30px;
+  height: 28px;
   border-radius: 8px;
   background-color: #eef2f6;
 }
 
-:global(.dark) .int-segmented {
+.int-jobs-page.is-dark .int-segmented {
   background-color: rgba(255, 255, 255, 0.08);
 }
 
 .int-seg-btn {
   display: inline-flex;
   align-items: center;
-  height: 26px;
-  padding: 0 11px;
+  height: 24px;
+  padding: 0 10px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: #475569;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -1854,7 +2641,7 @@ onBeforeUnmount(() => {
     box-shadow 0.16s ease;
 }
 
-:global(.dark) .int-seg-btn {
+.int-jobs-page.is-dark .int-seg-btn {
   color: #b0bac9;
 }
 
@@ -1862,7 +2649,7 @@ onBeforeUnmount(() => {
   color: #0f172a;
 }
 
-:global(.dark) .int-seg-btn:hover:not(.is-selected) {
+.int-jobs-page.is-dark .int-seg-btn:hover:not(.is-selected) {
   color: #f8fafc;
 }
 
@@ -1873,18 +2660,10 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
 }
 
-.int-seg-btn.is-selected.is-danger {
-  color: #c81e2b;
-}
-
-:global(.dark) .int-seg-btn.is-selected {
+.int-jobs-page.is-dark .int-seg-btn.is-selected {
   background-color: #323236;
   color: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-}
-
-:global(.dark) .int-seg-btn.is-selected.is-danger {
-  color: #fda4af;
 }
 
 .int-inspector-card {
@@ -1893,7 +2672,7 @@ onBeforeUnmount(() => {
   background-color: #f8fafc;
 }
 
-:global(.dark) .int-inspector-card {
+.int-jobs-page.is-dark .int-inspector-card {
   border-color: rgba(255, 255, 255, 0.09);
   background-color: rgba(255, 255, 255, 0.03);
 }
@@ -1909,7 +2688,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(15, 23, 42, 0.08);
 }
 
-:global(.dark) .int-drawer-ds-icon {
+.int-jobs-page.is-dark .int-drawer-ds-icon {
   background-color: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.1);
 }
@@ -1918,7 +2697,7 @@ onBeforeUnmount(() => {
   background-color: rgba(var(--primary-color), 0.055) !important;
 }
 
-:global(.dark) :deep(.int-row-selected td) {
+.int-jobs-page.is-dark :deep(.int-row-selected td) {
   background-color: rgba(var(--primary-color), 0.14) !important;
 }
 

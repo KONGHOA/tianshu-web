@@ -137,6 +137,12 @@ export function fetchIntJobPage(params?: {
   submitChannel?: string;
   lastRunStatus?: string;
   mineOnly?: boolean;
+  viewScope?: string;
+  groupId?: CommonType.IdType | null;
+  tagId?: CommonType.IdType | null;
+  onlyFailed?: boolean;
+  importBatchId?: CommonType.IdType | null;
+  runShape?: string;
   pageNum?: number;
   pageSize?: number;
 }) {
@@ -147,10 +153,248 @@ export function fetchIntJobPage(params?: {
   });
 }
 
-export function fetchIntJobSummary() {
+export function fetchIntJobShapeCounts(params?: {
+  keyword?: string;
+  jobMode?: string;
+  pipelineStage?: string;
+  publishStatus?: string;
+  submitChannel?: string;
+  lastRunStatus?: string;
+  mineOnly?: boolean;
+  viewScope?: string;
+  groupId?: CommonType.IdType | null;
+  tagId?: CommonType.IdType | null;
+  onlyFailed?: boolean;
+  importBatchId?: CommonType.IdType | null;
+}) {
+  return request<Api.Integration.JobShapeCounts>({
+    url: '/integration/job/shape-counts',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchIntJobSummary(params?: { viewScope?: string; groupId?: CommonType.IdType | null }) {
   return request<Api.Integration.JobSummary>({
     url: '/integration/job/summary',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchIntJobQuickSearch(params: { keyword: string; viewScope?: string; limit?: number }) {
+  return request<Api.Integration.JobQuickSearchItem[]>({
+    url: '/integration/job/quick-search',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchIntJobGroupTree(params?: { viewScope?: string; includeEmpty?: boolean }) {
+  return request<Api.Integration.JobGroupTreeResult>({
+    url: '/integration/job/groups/tree',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchPreviewIntJobAutoGroup(sourceDsId: CommonType.IdType, incomingTableCount = 0) {
+  return request<Api.Integration.JobAutoGroupPreview>({
+    url: '/integration/job/groups/preview-auto',
+    method: 'get',
+    params: { sourceDsId, incomingTableCount }
+  });
+}
+
+export function fetchSaveIntJobGroup(data: {
+  groupId?: CommonType.IdType | null;
+  parentId?: CommonType.IdType | null;
+  groupCode?: string;
+  groupName: string;
+  defaultOwnerUserId?: CommonType.IdType | null;
+  defaultOwnerName?: string;
+  orderNum?: number;
+  remark?: string;
+}) {
+  return request<Api.Integration.JobGroupNode>({
+    url: '/integration/job/groups/save',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchDeleteIntJobGroup(groupId: CommonType.IdType) {
+  return request<void>({
+    url: `/integration/job/groups/${groupId}`,
+    method: 'delete'
+  });
+}
+
+export function fetchMoveIntJobsGroup(data: {
+  mode: 'SELECTED' | 'BY_FILTER' | 'BY_BATCH';
+  jobIds?: CommonType.IdType[];
+  importBatchId?: CommonType.IdType | null;
+  filter?: Api.Integration.JobFilterCriteria;
+  targetGroupId?: CommonType.IdType | null;
+  restoreAuto?: boolean;
+}) {
+  return request<{
+    affectedCount: number;
+    restoreAuto: boolean;
+    targetGroupId?: CommonType.IdType;
+    targetGroupName?: string;
+  }>({
+    url: '/integration/job/move-group',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchIntJobTags() {
+  return request<Api.Integration.JobTag[]>({
+    url: '/integration/job/tags',
     method: 'get'
+  });
+}
+
+export function fetchIntJobTagsGovernance(includeDeprecated = true) {
+  return request<Api.Integration.JobTagGovernanceResult>({
+    url: '/integration/job/tags/governance',
+    method: 'get',
+    params: { includeDeprecated }
+  });
+}
+
+export function fetchSaveIntJobTag(data: {
+  tagId?: CommonType.IdType | null;
+  tagCode?: string;
+  tagName: string;
+  tagCategory?: 'SLA' | 'BIZ' | 'OPS' | string;
+  tagScope?: 'GLOBAL' | 'DEPT' | string;
+  colorToken?: string;
+  orderNum?: number;
+  remark?: string;
+}) {
+  return request<Api.Integration.JobTag>({
+    url: '/integration/job/tags/save',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchExecuteIntJobTagLifecycle(
+  tagId: CommonType.IdType,
+  data: {
+    action: 'DEACTIVATE' | 'REACTIVATE' | 'MERGE' | 'DELETE';
+    targetTagId?: CommonType.IdType | null;
+    confirmCascade?: boolean;
+    reason?: string;
+  }
+) {
+  return request<Record<string, any>>({
+    url: `/integration/job/tags/${tagId}/lifecycle`,
+    method: 'post',
+    data
+  });
+}
+
+export function fetchDeleteIntJobTag(tagId: CommonType.IdType, params?: { confirmCascade?: boolean; reason?: string }) {
+  return request<Record<string, any>>({
+    url: `/integration/job/tags/${tagId}`,
+    method: 'delete',
+    params
+  });
+}
+
+export function fetchRestoreIntJobTag(auditId: CommonType.IdType) {
+  return request<{
+    tagId: CommonType.IdType;
+    tagName: string;
+    restoredRelCount: number;
+    skippedQuotaCount: number;
+  }>({
+    url: `/integration/job/tags/restore/${auditId}`,
+    method: 'post'
+  });
+}
+
+export function fetchIntJobTagAuditLogs(params?: { pageNum?: number; pageSize?: number }) {
+  return request<Api.Integration.JobTagAuditLogPage>({
+    url: '/integration/job/tags/audit-logs',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchAssignIntJobTags(data: {
+  jobIds: CommonType.IdType[];
+  tagIds: CommonType.IdType[];
+  mode?: 'REPLACE' | 'ADD' | 'REMOVE';
+}) {
+  return request<{ affectedCount: number }>({
+    url: '/integration/job/tags/assign',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchIntJobOwnerOptions() {
+  return request<Api.Integration.JobOwnerOption[]>({
+    url: '/integration/job/owner/options',
+    method: 'get'
+  });
+}
+
+export function fetchHandoverIntJobOwners(data: {
+  mode: 'SELECTED' | 'BY_FILTER' | 'BY_GROUP';
+  jobIds?: CommonType.IdType[];
+  groupId?: CommonType.IdType | null;
+  filter?: Api.Integration.JobFilterCriteria;
+  toOwnerUserId: CommonType.IdType;
+  toOwnerName?: string;
+  reason: string;
+}) {
+  return request<{
+    handoverId?: CommonType.IdType | null;
+    mode: string;
+    affectedCount: number;
+    toOwnerUserId: CommonType.IdType;
+    toOwnerName: string;
+  }>({
+    url: '/integration/job/owner/handover',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchIntJobHandoverLogs(params?: { pageNum?: number; pageSize?: number }) {
+  return request<Api.Integration.JobOwnerHandoverLogPage>({
+    url: '/integration/job/owner/handover/logs',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchBatchImportIntJobs(data: {
+  sourceDsId: CommonType.IdType;
+  targetDsId: CommonType.IdType;
+  tables: Api.Integration.JobBatchImportTableItem[];
+  targetGroupId?: CommonType.IdType | null;
+  splitBySchemaWhenLarge?: boolean;
+  targetTablePrefix?: string;
+  pipelineStage?: string;
+  syncType?: string;
+  jobMode?: string;
+  executionMode?: 'ONCE' | 'PERIODIC' | 'REALTIME' | string;
+  submitChannel?: string;
+  ownerUserId?: CommonType.IdType | null;
+  ownerName?: string;
+  tagIds?: CommonType.IdType[];
+}) {
+  return request<Api.Integration.JobBatchImportResult>({
+    url: '/integration/job/batch-import',
+    method: 'post',
+    data
   });
 }
 

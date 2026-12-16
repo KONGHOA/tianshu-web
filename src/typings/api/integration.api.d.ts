@@ -47,6 +47,8 @@ declare namespace Api {
       jobName: string;
       jobDesc?: string;
       jobMode: 'BATCH' | 'STREAMING' | 'MULTI_TABLE' | string;
+      executionMode?: 'ONCE' | 'PERIODIC' | 'REALTIME' | string;
+      runShape?: 'ONCE' | 'FULL' | 'INCREMENT' | 'REALTIME' | string;
       pipelineStage: 'INGEST_ODS' | 'STREAM_FUSED' | 'STD_PROCESS' | string;
       creationMode: 'WIZARD' | 'CANVAS' | string;
       submitChannel: 'DOLPHIN_ZETA_REST' | 'DOLPHIN_NATIVE_SEATUNNEL' | 'ZETA_DIRECT' | 'LOCAL_FALLBACK' | string;
@@ -89,7 +91,21 @@ declare namespace Api {
       lastRunTime?: string;
       todayRows: number;
       todayDirtyRows: number;
+      ownerUserId?: CommonType.IdType | null;
       ownerName?: string;
+      groupId?: CommonType.IdType | null;
+      groupPath?: string;
+      groupAssignMode?: 'AUTO' | 'PINNED' | string;
+      sourceAppId?: CommonType.IdType | null;
+      importBatchId?: CommonType.IdType | null;
+      sourceDsName?: string;
+      sourceDsType?: string;
+      targetDsName?: string;
+      targetDsType?: string;
+      sourceAppName?: string;
+      groupName?: string;
+      groupBreadcrumb?: string;
+      tags?: JobTag[];
       createBy?: CommonType.IdType | null;
       createByName?: string;
       createDept?: CommonType.IdType | null;
@@ -103,6 +119,14 @@ declare namespace Api {
 
     type JobPage = CommonType.PaginatingQueryRecord<JobDefinition>;
 
+    interface JobScopeMeta {
+      requestedScope?: string | null;
+      effectiveScope: 'MINE' | 'DEPT' | 'ALL' | string;
+      maxAllowedScope: 'MINE' | 'DEPT' | 'ALL' | string;
+      defaultScope: 'MINE' | 'DEPT' | 'ALL' | string;
+      superAdmin: boolean;
+    }
+
     interface JobSummary {
       totalJobs: number;
       publishedJobs: number;
@@ -114,6 +138,197 @@ declare namespace Api {
       zetaStreamJobs: number;
       todayRows: number;
       todayDirtyRows: number;
+      scope?: JobScopeMeta;
+    }
+
+    interface JobGroupNode {
+      groupId: CommonType.IdType;
+      parentId: CommonType.IdType;
+      groupCode: string;
+      groupName: string;
+      groupPath: string;
+      levelDepth: number;
+      groupType: 'ORG_DOMAIN' | 'APPLICATION' | 'DATASOURCE' | 'CUSTOM_PACK' | string;
+      originMode: 'AUTO' | 'MANUAL' | string;
+      refOrgCatId?: CommonType.IdType | null;
+      refAppId?: CommonType.IdType | null;
+      refDsId?: CommonType.IdType | null;
+      defaultOwnerUserId?: CommonType.IdType | null;
+      defaultOwnerName?: string;
+      directJobCount: number;
+      subtreeJobCount: number;
+      failedJobCount: number;
+      onlineJobCount: number;
+      onceJobCount?: number;
+      fullJobCount?: number;
+      incrementJobCount?: number;
+      realtimeJobCount?: number;
+      isBuiltin: '0' | '1';
+      orderNum: number;
+      remark?: string;
+      children?: JobGroupNode[];
+    }
+
+    interface JobGroupTreeResult {
+      tree: JobGroupNode[];
+      totalJobs: number;
+      failedJobs: number;
+      onlineJobs: number;
+      scope: JobScopeMeta;
+    }
+
+    interface JobAutoGroupPreview {
+      sourceDsId: CommonType.IdType;
+      sourceDsName: string;
+      sourceDsType: string;
+      l1Name: string;
+      l2Name: string;
+      l3Name: string;
+      fullBreadcrumb: string;
+      existingJobCount: number;
+      projectedJobCount: number;
+      suggestSplitBySchema: boolean;
+      defaultOwnerUserId?: CommonType.IdType | null;
+      defaultOwnerName?: string;
+    }
+
+    type RunShapeKey = 'ALL' | 'ONCE' | 'FULL' | 'INCREMENT' | 'REALTIME';
+
+    interface JobShapeCounts {
+      ALL: number;
+      ONCE: number;
+      FULL: number;
+      INCREMENT: number;
+      REALTIME: number;
+      source?: 'PRE_AGGREGATED' | 'LIVE_FACET' | 'EMPTY' | string;
+    }
+
+    interface JobTag {
+      tagId: CommonType.IdType;
+      tagCode: string;
+      tagName: string;
+      tagCategory: 'SLA' | 'BIZ' | 'OPS' | string;
+      colorToken: string;
+      tagScope?: 'GLOBAL' | 'DEPT' | string;
+      ownerDeptId?: CommonType.IdType | null;
+      ownerDeptName?: string;
+      status?: 'ACTIVE' | 'DEPRECATED' | string;
+      boundJobCount?: number;
+      canManage?: boolean;
+      isSystem: '0' | '1';
+      orderNum: number;
+      remark?: string;
+      jobCount?: number;
+    }
+
+    interface JobTagQuotaMeta {
+      globalUsed: number;
+      globalLimit: number;
+      deptUsed: number;
+      deptLimit: number;
+      totalActiveUsed: number;
+      totalActiveLimit: number;
+      isGlobalAdmin: boolean;
+      currentDeptId?: CommonType.IdType | null;
+      currentDeptName?: string;
+    }
+
+    interface JobTagGovernanceResult {
+      tags: JobTag[];
+      quota: JobTagQuotaMeta;
+    }
+
+    interface JobTagAuditLog {
+      auditId: CommonType.IdType;
+      tagId: CommonType.IdType;
+      tagCode?: string;
+      tagName?: string;
+      actionType: 'CREATE' | 'UPDATE' | 'DEACTIVATE' | 'REACTIVATE' | 'MERGE' | 'DELETE' | 'RESTORE' | string;
+      targetTagId?: CommonType.IdType | null;
+      affectedJobCount: number;
+      affectedJobIdsJson?: string[];
+      reason?: string;
+      operatorName?: string;
+      createTime?: string;
+    }
+
+    type JobTagAuditLogPage = CommonType.PaginatingQueryRecord<JobTagAuditLog>;
+
+    interface JobQuickSearchItem {
+      jobId: CommonType.IdType;
+      jobCode: string;
+      jobName: string;
+      sourceTableName?: string;
+      targetTableName?: string;
+      sourceDsName?: string;
+      sourceDsType?: string;
+      targetDsName?: string;
+      groupId?: CommonType.IdType | null;
+      groupBreadcrumb?: string;
+      ownerName?: string;
+      executionMode?: string;
+      runShape?: string;
+      publishStatus: string;
+      lastRunStatus?: string;
+      lastRunTime?: string;
+    }
+
+    interface JobFilterCriteria {
+      viewScope?: string;
+      groupId?: CommonType.IdType | null;
+      tagId?: CommonType.IdType | null;
+      runShape?: string;
+      keyword?: string;
+      jobMode?: string;
+      pipelineStage?: string;
+      publishStatus?: string;
+      submitChannel?: string;
+      lastRunStatus?: string;
+      onlyFailed?: boolean;
+      importBatchId?: CommonType.IdType | null;
+    }
+
+    interface JobOwnerOption {
+      userId: CommonType.IdType;
+      userName: string;
+      nickName: string;
+      deptId?: CommonType.IdType | null;
+      deptName?: string;
+    }
+
+    interface JobOwnerHandoverLog {
+      handoverId: CommonType.IdType;
+      handoverMode: 'SELECTED' | 'BY_FILTER' | 'BY_GROUP' | string;
+      fromOwnerUserId?: CommonType.IdType | null;
+      fromOwnerName?: string;
+      toOwnerUserId: CommonType.IdType;
+      toOwnerName: string;
+      affectedCount: number;
+      filterSnapshotJson?: Record<string, any>;
+      reason: string;
+      createTime?: string;
+    }
+
+    type JobOwnerHandoverLogPage = CommonType.PaginatingQueryRecord<JobOwnerHandoverLog>;
+
+    interface JobBatchImportTableItem {
+      sourceTableId?: CommonType.IdType | null;
+      schemaName?: string;
+      sourceTableName: string;
+      targetTableName?: string;
+      jobName?: string;
+      tableComment?: string;
+    }
+
+    interface JobBatchImportResult {
+      importBatchId: CommonType.IdType;
+      createdCount: number;
+      createdJobIds: CommonType.IdType[];
+      splitBySchema: boolean;
+      groupId?: CommonType.IdType | null;
+      groupBreadcrumb?: string;
+      executionMode?: string;
+      runShape?: string;
     }
 
     interface DagNode {

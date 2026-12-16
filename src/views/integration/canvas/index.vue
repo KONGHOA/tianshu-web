@@ -144,6 +144,7 @@ const form = reactive({
   jobName: '新建数据同步任务',
   jobDesc: '',
   jobMode: 'BATCH',
+  executionMode: 'PERIODIC' as 'PERIODIC' | 'ONCE' | 'REALTIME',
   pipelineStage: 'INGEST_ODS',
   creationMode: 'WIZARD',
   submitChannel: 'DOLPHIN_ZETA_REST',
@@ -676,6 +677,7 @@ function buildPayload(forceSynthesizeFromForm = false) {
     jobName: form.jobName.trim() || '未命名同步任务',
     jobDesc: form.jobDesc,
     jobMode: form.jobMode,
+    executionMode: form.jobMode === 'STREAMING' || form.syncType === 'CDC' ? 'REALTIME' : form.executionMode,
     pipelineStage: form.pipelineStage,
     creationMode: useCanvasDag ? 'CANVAS' : 'WIZARD',
     submitChannel: form.submitChannel,
@@ -718,7 +720,7 @@ function buildPayload(forceSynthesizeFromForm = false) {
     injectGa240Cols: form.injectGa240Cols,
     zetaClusterId: form.zetaClusterId,
     dsClusterId: form.dsClusterId,
-    cronExpr: form.submitChannel === 'ZETA_DIRECT' ? '' : form.cronExpr,
+    cronExpr: form.submitChannel === 'ZETA_DIRECT' || form.executionMode === 'ONCE' ? '' : form.cronExpr,
     missedFirePolicy: form.missedFirePolicy,
     reconcileEnabled: form.reconcileEnabled,
     lineageEnabled: form.lineageEnabled,
@@ -1039,6 +1041,7 @@ function resetNewJobForm() {
     jobName: '新建数据同步任务',
     jobDesc: '',
     jobMode: 'BATCH',
+    executionMode: 'PERIODIC',
     pipelineStage: 'INGEST_ODS',
     creationMode: 'WIZARD',
     submitChannel: 'DOLPHIN_ZETA_REST',
@@ -1105,6 +1108,11 @@ async function loadExistingJob(jobId: CommonType.IdType) {
       jobName: j.jobName,
       jobDesc: j.jobDesc || '',
       jobMode: j.jobMode || 'BATCH',
+      executionMode: (j.executionMode ||
+        (j.jobMode === 'STREAMING' || j.syncType === 'CDC' ? 'REALTIME' : 'PERIODIC')) as
+        | 'PERIODIC'
+        | 'ONCE'
+        | 'REALTIME',
       pipelineStage: j.pipelineStage || 'INGEST_ODS',
       creationMode: j.creationMode || 'WIZARD',
       submitChannel: j.submitChannel || 'DOLPHIN_ZETA_REST',
@@ -2859,6 +2867,25 @@ onActivated(() => {
                   <NFormItem label="作业运行模式">
                     <NSelect v-model:value="form.jobMode" :options="JOB_MODE_OPTIONS" />
                   </NFormItem>
+                  <NFormItem
+                    v-if="form.jobMode !== 'STREAMING' && form.syncType !== 'CDC'"
+                    label="执行意图（运行形态归位）"
+                  >
+                    <NSelect
+                      v-model:value="form.executionMode"
+                      :options="[
+                        { label: '周期同步（归入全量/增量周期视图）', value: 'PERIODIC' },
+                        { label: '一次性临时接入（禁止配置 Cron）', value: 'ONCE' }
+                      ]"
+                      @update:value="
+                        val => {
+                          if (val === 'ONCE') {
+                            form.cronExpr = '';
+                          }
+                        }
+                      "
+                    />
+                  </NFormItem>
                   <NFormItem label="数仓分层阶段">
                     <NSelect v-model:value="form.pipelineStage" :options="PIPELINE_STAGE_OPTIONS" />
                   </NFormItem>
@@ -2888,11 +2915,13 @@ onActivated(() => {
                     <NInputGroup>
                       <NInput
                         v-model:value="form.cronExpr"
-                        :disabled="form.submitChannel === 'ZETA_DIRECT'"
-                        placeholder="0 0 2 * * ?"
+                        :disabled="form.submitChannel === 'ZETA_DIRECT' || form.executionMode === 'ONCE'"
+                        :placeholder="form.executionMode === 'ONCE' ? '一次性任务禁止配置定时表达式' : '0 0 2 * * ?'"
                       />
                       <NButton
-                        :disabled="!form.cronExpr || form.submitChannel === 'ZETA_DIRECT'"
+                        :disabled="
+                          !form.cronExpr || form.submitChannel === 'ZETA_DIRECT' || form.executionMode === 'ONCE'
+                        "
                         :loading="cronPreviewLoading"
                         @click="handlePreviewCron"
                       >
