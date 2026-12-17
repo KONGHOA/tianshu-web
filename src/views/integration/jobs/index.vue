@@ -6,6 +6,7 @@ import {
   type DataTableProps,
   type DataTableRowKey,
   type DropdownOption,
+  NAlert,
   NButton,
   NDataTable,
   NDrawer,
@@ -34,6 +35,7 @@ import {
   fetchPublishIntJob,
   fetchRunIntJob
 } from '@/service/api/integration';
+import { extractRequestErrorMessage, isRequestErrorNotified } from '@/service/request/shared';
 import { useAuth } from '@/hooks/business/auth';
 import { useThemeStore } from '@/store/modules/theme';
 import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
@@ -185,6 +187,7 @@ const publishOpts = reactive({
   onlineSchedule: false
 });
 const publishing = ref(false);
+const publishErrorMsg = ref('');
 
 let requestSeq = 0;
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -836,12 +839,29 @@ function openPublishModal(job: Api.Integration.JobDefinition) {
   publishTarget.value = job;
   publishOpts.syncToDolphin = job.submitChannel.startsWith('DOLPHIN');
   publishOpts.onlineSchedule = Boolean(job.cronExpr && job.submitChannel.startsWith('DOLPHIN'));
+  publishErrorMsg.value = '';
   publishModalShow.value = true;
 }
 
-async function confirmPublish() {
+function handlePublishModalToggle(show: boolean) {
+  publishModalShow.value = show;
+  if (!show) {
+    publishErrorMsg.value = '';
+  }
+}
+
+function openPublishTargetInStudio() {
   if (!publishTarget.value) return;
+  const targetId = publishTarget.value.jobId;
+  publishModalShow.value = false;
+  publishErrorMsg.value = '';
+  openStudio(targetId);
+}
+
+async function confirmPublish() {
+  if (!publishTarget.value || publishing.value) return;
   publishing.value = true;
+  publishErrorMsg.value = '';
   try {
     const { data, error } = await fetchPublishIntJob(
       publishTarget.value.jobId,
@@ -855,7 +875,18 @@ async function confirmPublish() {
         window.$message?.success(data.publishMessage || '同步任务已发布上线');
       }
       publishModalShow.value = false;
+      publishErrorMsg.value = '';
       refreshAll();
+    } else {
+      const errMsg = extractRequestErrorMessage(error, '同步任务发布失败，请检查任务配置或定时调度引擎状态');
+      publishErrorMsg.value = errMsg;
+      if (!isRequestErrorNotified(error)) {
+        window.$message?.error(errMsg, {
+          duration: 6000,
+          closable: true,
+          keepAliveOnHover: true
+        });
+      }
     }
   } finally {
     publishing.value = false;
@@ -2327,8 +2358,32 @@ onBeforeUnmount(() => {
     <IntVirtualTableDrawer v-model:show="vtableDrawerShow" />
 
     <!-- 发布上线确认弹窗 -->
-    <NModal v-model:show="publishModalShow" preset="card" title="发布同步任务" style="width: 480px; max-width: 92vw">
+    <NModal
+      :show="publishModalShow"
+      preset="card"
+      title="发布同步任务"
+      style="width: 480px; max-width: 92vw"
+      @update:show="handlePublishModalToggle"
+    >
       <div v-if="publishTarget" class="flex flex-col gap-14px">
+        <NAlert
+          v-if="publishErrorMsg"
+          type="error"
+          title="发布失败"
+          closable
+          data-testid="publish-error-alert"
+          @close="publishErrorMsg = ''"
+        >
+          <div class="flex flex-col gap-8px text-12.5px leading-19px">
+            <span class="break-words">{{ publishErrorMsg }}</span>
+            <div>
+              <NButton size="tiny" type="error" secondary @click="openPublishTargetInStudio">
+                前往工作台检查配置
+              </NButton>
+            </div>
+          </div>
+        </NAlert>
+
         <div class="int-inspector-card flex flex-col gap-4px p-12px">
           <div class="flex items-center justify-between gap-8px">
             <span class="truncate text-13.5px text-[#0F172A] font-600 dark:text-slate-100">
@@ -2381,8 +2436,10 @@ onBeforeUnmount(() => {
 
       <template #footer>
         <div class="flex items-center justify-end gap-8px">
-          <NButton @click="publishModalShow = false">取消</NButton>
-          <NButton type="primary" :loading="publishing" @click="confirmPublish">发布上线</NButton>
+          <NButton :disabled="publishing" @click="handlePublishModalToggle(false)">取消</NButton>
+          <NButton type="primary" :loading="publishing" :disabled="publishing" @click="confirmPublish">
+            发布上线
+          </NButton>
         </div>
       </template>
     </NModal>

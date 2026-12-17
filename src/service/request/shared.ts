@@ -41,13 +41,63 @@ export async function handleExpiredRequest(state: RequestInstanceState) {
   return success;
 }
 
-export function showErrorMsg(state: RequestInstanceState | undefined, message: string, options?: MessageOptions) {
+const notifiedRequestErrors = new WeakSet<object>();
+
+export function markRequestErrorNotified(error: unknown) {
+  if (error && typeof error === 'object') {
+    notifiedRequestErrors.add(error);
+  }
+}
+
+export function isRequestErrorNotified(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && notifiedRequestErrors.has(error));
+}
+
+export function extractRequestErrorMessage(error: unknown, fallback = '操作失败，请稍后重试'): string {
+  if (!error) return fallback;
+  if (typeof error === 'string') {
+    const trimmed = error.trim();
+    return trimmed || fallback;
+  }
+  if (typeof error === 'object') {
+    const errObj = error as {
+      message?: unknown;
+      response?: { data?: { msg?: unknown; message?: unknown } | string };
+    };
+    const respData = errObj.response?.data;
+    if (respData && typeof respData === 'object') {
+      const backendMsg = typeof respData.msg === 'string' ? respData.msg.trim() : '';
+      if (backendMsg) return backendMsg;
+      const altMsg = typeof respData.message === 'string' ? respData.message.trim() : '';
+      if (altMsg) return altMsg;
+    } else if (typeof respData === 'string' && respData.trim()) {
+      try {
+        const parsed = JSON.parse(respData) as { msg?: unknown; message?: unknown };
+        if (typeof parsed.msg === 'string' && parsed.msg.trim()) return parsed.msg.trim();
+        if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim();
+      } catch {
+        // 非 JSON 字符串忽略并回落至 error.message
+      }
+    }
+    const rawMsg = typeof errObj.message === 'string' ? errObj.message.trim() : '';
+    if (rawMsg && rawMsg !== 'the backend request error') {
+      return rawMsg;
+    }
+  }
+  return fallback;
+}
+
+export function showErrorMsg(
+  state: RequestInstanceState | undefined,
+  message: string,
+  options?: MessageOptions
+): boolean {
   const safeMsg = message?.trim();
-  if (!safeMsg) return;
+  if (!safeMsg || !window.$message?.error) return false;
 
   if (!state) {
-    window.$message?.error(safeMsg, options);
-    return;
+    window.$message.error(safeMsg, options);
+    return true;
   }
 
   if (!state.errMsgStack?.length) {
@@ -64,6 +114,7 @@ export function showErrorMsg(state: RequestInstanceState | undefined, message: s
       state.errMsgStack = state.errMsgStack.filter(msg => msg !== safeMsg);
     }, 800);
 
-    window.$message?.error(safeMsg, options);
+    window.$message.error(safeMsg, options);
   }
+  return true;
 }

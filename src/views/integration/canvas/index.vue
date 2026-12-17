@@ -35,6 +35,7 @@ import {
   fetchSaveIntJob
 } from '@/service/api/integration';
 import { fetchSelectableEngineClusters } from '@/service/api/monitor/engine';
+import { extractRequestErrorMessage, isRequestErrorNotified } from '@/service/request/shared';
 import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
 import {
   DIRTY_POLICY_OPTIONS,
@@ -91,6 +92,7 @@ const dryRunResult = ref<Api.Integration.DryRunPreviewResult | null>(null);
 const paletteKeyword = ref('');
 const tplModalShow = ref(false);
 const publishModalShow = ref(false);
+const publishErrorMsg = ref('');
 const publishing = ref(false);
 const publishOpts = reactive({ syncToDolphin: true, onlineSchedule: false });
 
@@ -1263,12 +1265,25 @@ function openPublishModal() {
   }
   publishOpts.syncToDolphin = form.submitChannel.startsWith('DOLPHIN');
   publishOpts.onlineSchedule = Boolean(form.cronExpr && form.submitChannel.startsWith('DOLPHIN'));
+  publishErrorMsg.value = '';
   publishModalShow.value = true;
 }
 
+function handlePublishModalToggle(show: boolean) {
+  publishModalShow.value = show;
+  if (!show) {
+    publishErrorMsg.value = '';
+  }
+}
+
 async function confirmPublish() {
+  if (publishing.value) return;
+  publishErrorMsg.value = '';
   const id = (await handleSaveDraft()) || form.jobId;
-  if (!id) return;
+  if (!id) {
+    publishErrorMsg.value = '保存草稿未完成，请先补齐必填配置后重试发布';
+    return;
+  }
   publishing.value = true;
   try {
     const { data, error } = await fetchPublishIntJob(id, publishOpts.syncToDolphin, publishOpts.onlineSchedule);
@@ -1281,6 +1296,17 @@ async function confirmPublish() {
         window.$message?.success(data.publishMessage || '任务已发布上线');
       }
       publishModalShow.value = false;
+      publishErrorMsg.value = '';
+    } else {
+      const errMsg = extractRequestErrorMessage(error, '任务发布失败，请检查 DAG 配置或定时调度引擎状态');
+      publishErrorMsg.value = errMsg;
+      if (!isRequestErrorNotified(error)) {
+        window.$message?.error(errMsg, {
+          duration: 6000,
+          closable: true,
+          keepAliveOnHover: true
+        });
+      }
     }
   } finally {
     publishing.value = false;
@@ -3178,7 +3204,24 @@ onActivated(() => {
     </NModal>
 
     <!-- 发布确认弹窗 -->
-    <NModal v-model:show="publishModalShow" preset="card" title="发布当前同步任务上线" style="width: 460px">
+    <NModal
+      :show="publishModalShow"
+      preset="card"
+      title="发布当前同步任务上线"
+      style="width: 460px"
+      @update:show="handlePublishModalToggle"
+    >
+      <NAlert
+        v-if="publishErrorMsg"
+        type="error"
+        title="发布失败"
+        closable
+        class="mb-12px"
+        data-testid="canvas-publish-error-alert"
+        @close="publishErrorMsg = ''"
+      >
+        <span class="break-words text-12.5px leading-19px">{{ publishErrorMsg }}</span>
+      </NAlert>
       <NForm label-placement="left" :label-width="150" size="small">
         <NFormItem label="同步到定时调度引擎">
           <NSwitch v-model:value="publishOpts.syncToDolphin" :disabled="!form.submitChannel.startsWith('DOLPHIN')" />
@@ -3195,8 +3238,10 @@ onActivated(() => {
       </NForm>
       <template #footer>
         <NSpace justify="end">
-          <NButton @click="publishModalShow = false">取消</NButton>
-          <NButton type="primary" :loading="publishing" @click="confirmPublish">保存并发布上线</NButton>
+          <NButton :disabled="publishing" @click="handlePublishModalToggle(false)">取消</NButton>
+          <NButton type="primary" :loading="publishing" :disabled="publishing" @click="confirmPublish">
+            保存并发布上线
+          </NButton>
         </NSpace>
       </template>
     </NModal>

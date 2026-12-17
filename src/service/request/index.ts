@@ -6,7 +6,13 @@ import { localStg, sessionStg } from '@/utils/storage';
 import { getServiceBaseURL } from '@/utils/service';
 import { decryptBase64, decryptWithAes, encryptBase64, encryptWithAes, generateAesKey } from '@/utils/crypto';
 import { decrypt, encrypt } from '@/utils/jsencrypt';
-import { getAuthorization, handleExpiredRequest, showErrorMsg } from './shared';
+import {
+  extractRequestErrorMessage,
+  getAuthorization,
+  handleExpiredRequest,
+  markRequestErrorNotified,
+  showErrorMsg
+} from './shared';
 import type { RequestInstanceState } from './type';
 
 const encryptHeader = import.meta.env.VITE_HEADER_FLAG || 'encrypt-key';
@@ -111,10 +117,18 @@ export const request = createFlatRequest(
         const decryptData = decryptWithAes(data, aesKey);
         response.data = JSON.parse(decryptData);
       }
-      return String(response.data.code) === import.meta.env.VITE_SERVICE_SUCCESS_CODE;
+      const rawData: unknown = response.data;
+      if (typeof rawData === 'string' && rawData.trim().startsWith('{')) {
+        try {
+          response.data = JSON.parse(rawData);
+        } catch {
+          return false;
+        }
+      }
+      return String(response.data?.code) === import.meta.env.VITE_SERVICE_SUCCESS_CODE;
     },
     async onBackendFail(response, instance) {
-      const responseCode = String(response.data.code);
+      const responseCode = String(response.data?.code ?? '');
       const wasLoggedIn = Boolean(localStg.get('token'));
 
       const logoutCodes = import.meta.env.VITE_SERVICE_LOGOUT_CODES?.split(',') || [];
@@ -180,21 +194,26 @@ export const request = createFlatRequest(
 
       // 兼容网关或服务端直接返回真实 HTTP 403 的场景
       if (error.response?.status === 403) {
-        showErrorMsg(request.state, backendMessage || '没有访问权限，请联系管理员授权', {
-          duration: 6000,
-          closable: true,
-          keepAliveOnHover: true
-        });
+        if (
+          showErrorMsg(request.state, backendMessage || '没有访问权限，请联系管理员授权', {
+            duration: 6000,
+            closable: true,
+            keepAliveOnHover: true
+          })
+        ) {
+          markRequestErrorNotified(error);
+        }
         return;
       }
 
       // 业务码 403 已在 onBackendFail 显式提示，避免重复弹窗
       if (error.code === BACKEND_ERROR_CODE && backendErrorCode === '403') {
+        markRequestErrorNotified(error);
         return;
       }
 
       if (error.code === BACKEND_ERROR_CODE) {
-        message = backendMessage || message;
+        message = backendMessage || extractRequestErrorMessage(error, message);
       }
 
       const logoutCodes = import.meta.env.VITE_SERVICE_LOGOUT_CODES?.split(',') || [];
@@ -209,11 +228,15 @@ export const request = createFlatRequest(
         return;
       }
 
-      showErrorMsg(request.state, message, {
-        duration: 5000,
-        closable: true,
-        keepAliveOnHover: true
-      });
+      if (
+        showErrorMsg(request.state, message, {
+          duration: 5000,
+          closable: true,
+          keepAliveOnHover: true
+        })
+      ) {
+        markRequestErrorNotified(error);
+      }
     }
   }
 );
