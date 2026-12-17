@@ -821,8 +821,21 @@ function handleSceneLaunch(payload: CreateScenePayload) {
   });
 }
 
+function getRunDisabledReason(publishStatus?: string | null): string | undefined {
+  if (publishStatus === 'PUBLISHED') return undefined;
+  if (publishStatus === 'OFFLINE') {
+    return '任务已下线停用，请先重新发布上线（可关闭定时调度仅作人工补数）';
+  }
+  return '草稿任务尚未发布，请先发布上线后再运行（开发验证请进工作台使用「试运行」）';
+}
+
 async function handleRunNow(job: Api.Integration.JobDefinition) {
   if (runningJobId.value !== null) return;
+  const blockedReason = getRunDisabledReason(job.publishStatus);
+  if (blockedReason) {
+    window.$message?.warning(blockedReason);
+    return;
+  }
   runningJobId.value = job.jobId;
   try {
     const { data, error } = await fetchRunIntJob(job.jobId);
@@ -1226,7 +1239,7 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
       render: row =>
         h('div', { class: 'inline-flex items-center justify-end gap-1px whitespace-nowrap' }, [
           canRunJob.value
-            ? row.publishStatus === 'OFFLINE'
+            ? row.publishStatus !== 'PUBLISHED'
               ? h(
                   NTooltip,
                   { placement: 'top', delay: 150 },
@@ -1243,7 +1256,7 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
                         },
                         () => '运行'
                       ),
-                    default: () => '任务已下线停用，请先重新发布上线（可关闭定时调度仅作人工补数）'
+                    default: () => getRunDisabledReason(row.publishStatus)
                   }
                 )
               : h(
@@ -2263,12 +2276,8 @@ onBeforeUnmount(() => {
                 v-if="canRunJob"
                 size="small"
                 secondary
-                :disabled="inspectedJob.publishStatus === 'OFFLINE'"
-                :title="
-                  inspectedJob.publishStatus === 'OFFLINE'
-                    ? '任务已下线停用，请先重新发布上线（可不开启定时调度）'
-                    : undefined
-                "
+                :disabled="inspectedJob.publishStatus !== 'PUBLISHED'"
+                :title="getRunDisabledReason(inspectedJob.publishStatus)"
                 :loading="String(runningJobId) === String(inspectedJob.jobId)"
                 @click="handleRunNow(inspectedJob)"
               >

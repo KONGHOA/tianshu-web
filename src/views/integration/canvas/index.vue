@@ -1322,13 +1322,25 @@ async function handleOffline() {
   }
 }
 
+function getCanvasRunDisabledReason(): string | undefined {
+  if (form.publishStatus === 'PUBLISHED') return undefined;
+  if (form.publishStatus === 'OFFLINE') {
+    return '任务已下线停用，请先重新发布上线（可关闭定时调度仅作人工补数）';
+  }
+  return '草稿任务尚未发布，开发调试请使用「试运行样本对比」，正式执行请先发布上线';
+}
+
 async function handleRunNow() {
   if (runningNow.value) return;
+  const blockedReason = getCanvasRunDisabledReason();
+  if (blockedReason) {
+    window.$message?.warning(blockedReason);
+    return;
+  }
+  if (!form.jobId) return;
   runningNow.value = true;
   try {
-    const id = form.jobId || (await handleSaveDraft());
-    if (!id) return;
-    const { data, error } = await fetchRunIntJob(id);
+    const { data, error } = await fetchRunIntJob(form.jobId);
     if (!error && data) {
       window.$message?.success(`已触发执行，批次号 ${data.batchNo}，正在切至运行与日志视图`);
       activeTab.value = 'runs';
@@ -1570,12 +1582,8 @@ onActivated(() => {
           size="small"
           type="primary"
           :loading="runningNow"
-          :disabled="runningNow || form.publishStatus === 'OFFLINE'"
-          :title="
-            form.publishStatus === 'OFFLINE'
-              ? '任务已下线停用，请先重新发布上线（可关闭定时调度仅作人工补数）'
-              : undefined
-          "
+          :disabled="runningNow || form.publishStatus !== 'PUBLISHED'"
+          :title="getCanvasRunDisabledReason()"
           @click="handleRunNow"
         >
           ▶ 立即运行
