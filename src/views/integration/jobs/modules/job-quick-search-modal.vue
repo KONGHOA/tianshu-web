@@ -91,10 +91,10 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 const SHAPE_BADGE: Record<string, { label: string; cls: string }> = {
-  ONCE: { label: '一次性', cls: 'bg-[#B45309]/12 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300' },
-  FULL: { label: '全量周期', cls: 'bg-primary/10 text-primary dark:bg-primary/22 dark:text-sky-300' },
-  INCREMENT: { label: '增量水位', cls: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/22 dark:text-violet-300' },
-  REALTIME: { label: '实时·CDC', cls: 'bg-[#0F8A43]/12 text-[#0F8A43] dark:bg-emerald-500/20 dark:text-emerald-300' }
+  ONCE: { label: '一次性任务', cls: 'bg-[#B45309]/12 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300' },
+  FULL: { label: '全量任务', cls: 'bg-primary/10 text-primary dark:bg-primary/22 dark:text-sky-300' },
+  INCREMENT: { label: '增量任务', cls: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/22 dark:text-violet-300' },
+  REALTIME: { label: '实时任务', cls: 'bg-[#0F8A43]/12 text-[#0F8A43] dark:bg-emerald-500/20 dark:text-emerald-300' }
 };
 
 function resolveShapeBadge(shape?: string) {

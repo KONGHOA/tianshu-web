@@ -133,18 +133,18 @@ const shapeCounts = ref<Api.Integration.JobShapeCounts>({
 });
 
 const RUN_SHAPE_TABS: Array<{ key: Api.Integration.RunShapeKey; label: string }> = [
-  { key: 'ALL', label: '全部形态' },
-  { key: 'ONCE', label: '一次性' },
-  { key: 'FULL', label: '全量周期' },
-  { key: 'INCREMENT', label: '增量水位' },
-  { key: 'REALTIME', label: '实时·CDC' }
+  { key: 'ALL', label: '全部' },
+  { key: 'ONCE', label: '一次性任务' },
+  { key: 'FULL', label: '全量任务' },
+  { key: 'INCREMENT', label: '增量任务' },
+  { key: 'REALTIME', label: '实时任务' }
 ];
 
 const SHAPE_BADGE_META: Record<string, { label: string; cls: string }> = {
-  ONCE: { label: '一次性', cls: 'bg-[#B45309]/10 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300' },
-  FULL: { label: '全量周期', cls: 'bg-primary/10 text-primary dark:bg-primary/22 dark:text-sky-300' },
-  INCREMENT: { label: '增量水位', cls: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/22 dark:text-violet-300' },
-  REALTIME: { label: '实时·CDC', cls: 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/20 dark:text-emerald-300' }
+  ONCE: { label: '一次性任务', cls: 'bg-[#B45309]/10 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300' },
+  FULL: { label: '全量任务', cls: 'bg-primary/10 text-primary dark:bg-primary/22 dark:text-sky-300' },
+  INCREMENT: { label: '增量任务', cls: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/22 dark:text-violet-300' },
+  REALTIME: { label: '实时任务', cls: 'bg-[#0F8A43]/10 text-[#0F8A43] dark:bg-emerald-500/20 dark:text-emerald-300' }
 };
 
 function resolveShapeBadge(shape?: string) {
@@ -241,19 +241,21 @@ const TAG_TONE_CLS: Record<string, string> = {
 };
 
 const effectiveScope = computed<'MINE' | 'DEPT' | 'ALL'>(() => {
+  const max = (scopeMeta.value.maxAllowedScope || 'ALL').toUpperCase();
   const val = (query.viewScope || scopeMeta.value.effectiveScope || 'ALL').toUpperCase();
-  if (val === 'MINE' || val === 'DEPT' || val === 'ALL') return val;
-  return 'ALL';
+  if (val === 'MINE') return 'MINE';
+  if (val === 'DEPT') return max === 'ALL' ? 'ALL' : 'DEPT';
+  if (val === 'ALL') return max === 'DEPT' ? 'DEPT' : 'ALL';
+  return max === 'DEPT' ? 'DEPT' : max === 'MINE' ? 'MINE' : 'ALL';
 });
 
 const scopeOptions = computed(() => {
   const max = (scopeMeta.value.maxAllowedScope || 'MINE').toUpperCase();
   const list: Array<{ value: 'MINE' | 'DEPT' | 'ALL'; label: string }> = [{ value: 'MINE', label: '我负责的' }];
-  if (max === 'DEPT' || max === 'ALL') {
-    list.push({ value: 'DEPT', label: '本部门' });
-  }
   if (max === 'ALL') {
-    list.push({ value: 'ALL', label: '全省全量' });
+    list.push({ value: 'ALL', label: '全部任务' });
+  } else if (max === 'DEPT') {
+    list.push({ value: 'DEPT', label: '全部任务' });
   }
   return list;
 });
@@ -329,9 +331,10 @@ function inferTargetType(job: Api.Integration.JobDefinition): string {
 
 function syncModeShort(job: Api.Integration.JobDefinition): string {
   if (job.jobMode === 'MULTI_TABLE') return '整库多表';
-  if (job.jobMode === 'STREAMING' || job.syncType === 'CDC') return '实时流（CDC）';
-  if (job.syncType === 'FULL') return '全量同步';
-  return '增量水位';
+  if (job.jobMode === 'STREAMING' || job.syncType === 'CDC') return '实时任务';
+  if (job.executionMode === 'ONCE') return '一次性任务';
+  if (job.syncType === 'FULL') return '全量任务';
+  return '增量任务';
 }
 
 const totalFailedJobs = computed(() => {
@@ -383,20 +386,28 @@ const isStale = computed(() => initialized.value && loading.value);
 const tableThemeOverrides = computed<DataTableProps['themeOverrides']>(() =>
   themeStore.darkMode
     ? {
-        thColor: '#232327',
+        thColor: '#202125',
         thTextColor: '#98a2b3',
         thFontWeight: '500',
+        thPaddingSmall: '7px 14px',
+        thPaddingMedium: '9px 14px',
         tdColor: '#1c1c1e',
         tdColorHover: '#24252a',
-        borderColor: 'rgba(255, 255, 255, 0.08)'
+        tdPaddingSmall: '8px 14px',
+        tdPaddingMedium: '10px 14px',
+        borderColor: 'rgba(255, 255, 255, 0.07)'
       }
     : {
-        thColor: '#f8fafc',
+        thColor: '#fafbfc',
         thTextColor: '#526074',
         thFontWeight: '500',
+        thPaddingSmall: '7px 14px',
+        thPaddingMedium: '9px 14px',
         tdColor: '#ffffff',
         tdColorHover: '#f8fafc',
-        borderColor: 'rgba(15, 23, 42, 0.07)'
+        tdPaddingSmall: '8px 14px',
+        tdPaddingMedium: '10px 14px',
+        borderColor: 'rgba(15, 23, 42, 0.06)'
       }
 );
 
@@ -477,7 +488,9 @@ async function loadTreeAndMeta() {
       if (treeRes.data.scope) {
         scopeMeta.value = treeRes.data.scope;
         if (!query.viewScope) {
-          query.viewScope = (treeRes.data.scope.effectiveScope as 'MINE' | 'DEPT' | 'ALL') || 'ALL';
+          const eff = (treeRes.data.scope.effectiveScope || 'ALL').toUpperCase();
+          const max = (treeRes.data.scope.maxAllowedScope || 'ALL').toUpperCase();
+          query.viewScope = eff === 'MINE' ? 'MINE' : max === 'ALL' ? 'ALL' : (eff as 'MINE' | 'DEPT' | 'ALL');
         }
       }
     }
@@ -1077,38 +1090,39 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '任务名称',
       key: 'jobName',
-      minWidth: 186,
+      minWidth: 218,
+      width: 256,
       sorter: (a, b) => a.jobName.localeCompare(b.jobName, 'zh-CN'),
       render: row => {
         const shapeBadge = resolveShapeBadge(row.runShape);
         const jobTags = (row.tags || []).slice(0, 2);
-        return h('div', { class: 'flex min-w-0 flex-col gap-4px py-3px' }, [
+        return h('div', { class: 'flex min-w-0 flex-col gap-3px' }, [
           h(
             'button',
             {
               type: 'button',
               title: row.jobName,
               class:
-                'min-w-0 w-fit max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-13px font-600 text-[#0F172A] transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-primary dark:text-slate-100',
+                'min-w-0 w-fit max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-13px font-600 leading-18px text-[#0F172A] transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-primary dark:text-slate-100',
               onClick: () => openStudio(row.jobId)
             },
             row.jobName
           ),
           h(
             'div',
-            { class: 'flex min-w-0 flex-wrap items-center gap-4px text-11px text-[#64748B] dark:text-[#98A2B3]' },
+            { class: 'flex min-w-0 flex-wrap items-center gap-5px text-11.5px text-[#526074] dark:text-[#98A2B3]' },
             [
               h('span', { class: 'truncate font-mono tabular-nums' }, row.jobCode),
               h(
                 'span',
-                { class: `shrink-0 rd-4px px-5px py-0.5px text-10.5px font-500 ${shapeBadge.cls}` },
+                { class: `shrink-0 rd-4px px-5px py-0.5px text-10.5px font-500 leading-15px ${shapeBadge.cls}` },
                 shapeBadge.label
               ),
               ...jobTags.map(t =>
                 h(
                   'span',
                   {
-                    class: `shrink-0 rd-4px px-5px py-0.5px text-10.5px font-500 ${TAG_TONE_CLS[t.colorToken] || TAG_TONE_CLS.blue}`
+                    class: `shrink-0 rd-4px px-5px py-0.5px text-10.5px font-500 leading-15px ${TAG_TONE_CLS[t.colorToken] || TAG_TONE_CLS.blue}`
                   },
                   t.tagName
                 )
@@ -1121,7 +1135,7 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '数据链路（源端 → 目标端）',
       key: 'pipeline',
-      minWidth: 250,
+      minWidth: 280,
       render: row =>
         h(IntPipelineBadge, {
           sourceType: inferSourceType(row),
@@ -1137,43 +1151,46 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '运行与今日入库',
       key: 'status',
-      width: 158,
+      width: 188,
       sorter: (a, b) => runStatusRank(a.lastRunStatus) - runStatusRank(b.lastRunStatus),
       render: row => {
         const runTime = formatShortRunTime(row.lastRunTime);
         const rowsVal = Number(row.todayRows || 0);
         const dirtyVal = Number(row.todayDirtyRows || 0);
         const ranToday = isTodayTime(row.lastRunTime) || rowsVal > 0 || dirtyVal > 0;
-        return h('div', { class: 'flex min-w-0 flex-col gap-4px py-2px tabular-nums' }, [
+        const hasHistoryRun = Boolean(row.lastRunTime);
+        return h('div', { class: 'flex min-w-0 flex-col gap-3px tabular-nums' }, [
           h('div', { class: 'flex items-center gap-6px whitespace-nowrap' }, [
             renderRunLine(row),
             ranToday
               ? h(
                   'span',
-                  { class: 'font-mono text-11.5px font-600 text-[#0F172A] dark:text-slate-100' },
-                  `${formatCompactRows(rowsVal)}行`
+                  { class: 'font-mono text-12px font-600 text-[#0F172A] dark:text-slate-100' },
+                  `${formatCompactRows(rowsVal)} 行`
                 )
               : null
           ]),
           h(
             'div',
             {
-              class: 'flex items-center gap-5px truncate text-11px text-[#64748B] dark:text-[#98A2B3]',
-              title: row.lastRunTime ? `最近运行：${formatFullTime(row.lastRunTime)}` : '尚未执行'
+              class: 'flex items-center gap-5px whitespace-nowrap text-11.5px text-[#526074] dark:text-[#98A2B3]',
+              title: row.lastRunTime ? `最近运行：${formatFullTime(row.lastRunTime)}` : '等待首次触发'
             },
-            [
-              h('span', { class: 'font-mono' }, runTime || '尚未执行'),
-              dirtyVal > 0
-                ? h(
-                    'span',
-                    {
-                      class:
-                        'rd-4px bg-[#B45309]/10 px-4px py-0.5px text-10.5px font-500 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300'
-                    },
-                    `脏 ${formatCompactRows(dirtyVal)}`
-                  )
-                : h('span', { class: 'opacity-75' }, ranToday ? '· 今日已入库' : '· 今日未运行')
-            ]
+            hasHistoryRun || ranToday
+              ? [
+                  h('span', { class: 'font-mono' }, runTime || '今日'),
+                  dirtyVal > 0
+                    ? h(
+                        'span',
+                        {
+                          class:
+                            'rd-4px bg-[#B45309]/10 px-4px py-0.5px text-10.5px font-500 text-[#B45309] dark:bg-amber-500/20 dark:text-amber-300'
+                        },
+                        `脏 ${formatCompactRows(dirtyVal)}`
+                      )
+                    : h('span', { class: 'opacity-85' }, ranToday ? '· 今日入库' : '· 今日未运行')
+                ]
+              : [h('span', { class: 'opacity-80' }, '等待首次触发')]
           )
         ]);
       }
@@ -1181,7 +1198,7 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '发布与责任',
       key: 'createTime',
-      width: 132,
+      width: 144,
       sorter: (a, b) => String(a.createTime || '').localeCompare(String(b.createTime || '')),
       render: row => {
         const owner = resolveOwnerName(row);
@@ -1199,14 +1216,14 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
           { placement: 'top', delay: 160 },
           {
             trigger: () =>
-              h('div', { class: 'flex flex-col gap-4px whitespace-nowrap py-2px' }, [
+              h('div', { class: 'flex flex-col gap-3px whitespace-nowrap' }, [
                 h('div', { class: 'flex items-center gap-5px' }, [
                   h(
                     'span',
-                    { class: `w-fit rd-4px px-5.5px py-0.5px text-11px font-500 ${pubBadgeCls}` },
+                    { class: `w-fit rd-4px px-5.5px py-0.5px text-11px font-500 leading-15px ${pubBadgeCls}` },
                     publishText(row.publishStatus)
                   ),
-                  h('span', { class: 'text-11px text-[#64748B] dark:text-[#98A2B3]' }, scheduleShort)
+                  h('span', { class: 'text-11.5px text-[#526074] dark:text-[#98A2B3]' }, scheduleShort)
                 ]),
                 h('span', { class: 'truncate text-11.5px text-[#526074] tabular-nums dark:text-[#98A2B3]' }, [
                   owner,
@@ -1233,11 +1250,11 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '操作',
       key: 'actions',
-      width: 138,
+      width: 152,
       align: 'right',
       fixed: 'right',
       render: row =>
-        h('div', { class: 'inline-flex items-center justify-end gap-1px whitespace-nowrap' }, [
+        h('div', { class: 'inline-flex items-center justify-end gap-4px whitespace-nowrap' }, [
           canRunJob.value
             ? row.publishStatus !== 'PUBLISHED'
               ? h(
@@ -1248,10 +1265,9 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
                       h(
                         NButton,
                         {
-                          size: 'small',
+                          size: 'tiny',
                           quaternary: true,
-                          type: 'primary',
-                          class: '!px-6px',
+                          class: 'int-row-run-btn is-disabled !h-26px !rd-6px !px-9px !text-12px',
                           disabled: true
                         },
                         () => '运行'
@@ -1262,10 +1278,10 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
               : h(
                   NButton,
                   {
-                    size: 'small',
-                    quaternary: true,
+                    size: 'tiny',
+                    secondary: true,
                     type: 'primary',
-                    class: '!px-6px',
+                    class: 'int-row-run-btn !h-26px !rd-6px !px-9px !text-12px !font-500',
                     loading: String(runningJobId.value) === String(row.jobId),
                     onClick: () => handleRunNow(row)
                   },
@@ -1275,9 +1291,9 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
           h(
             NButton,
             {
-              size: 'small',
+              size: 'tiny',
               quaternary: true,
-              class: '!px-6px',
+              class: 'int-row-detail-btn !h-26px !rd-6px !px-7px !text-12px',
               onClick: () => openInspect(row)
             },
             () => '详情'
@@ -1295,9 +1311,9 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
                 h(
                   NButton,
                   {
-                    size: 'small',
+                    size: 'tiny',
                     quaternary: true,
-                    class: '!w-26px !px-0',
+                    class: 'int-row-more-btn !h-26px !w-26px !rd-6px !px-0',
                     'aria-label': `更多操作：${row.jobName}`
                   },
                   () => renderMoreDotsSvg()
@@ -1374,11 +1390,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="int-jobs-page min-h-full w-full flex flex-col gap-12px" :class="{ 'is-dark': themeStore.darkMode }">
+  <div
+    class="int-jobs-page min-h-520px w-full flex-col-stretch gap-10px overflow-hidden lt-sm:overflow-auto"
+    :class="{ 'is-dark': themeStore.darkMode }"
+  >
     <!-- 1. 顶部一体化全景壳体：命令顶栏 + 角色视角切换 + Ctrl+K 直达 + 4 列紧凑态势带 -->
     <section class="int-shell shrink-0 overflow-hidden">
       <header
-        class="flex flex-wrap items-center justify-between gap-10px border-b border-[#0F172A]/[0.07] px-18px py-11px dark:border-white/8"
+        class="flex flex-wrap items-center justify-between gap-10px border-b border-[#0F172A]/[0.06] px-16px py-8px dark:border-white/8"
       >
         <div class="flex flex-wrap items-center gap-10px">
           <h1 class="m-0 text-16px text-[#0F172A] font-600 leading-22px tracking-[-0.01em] dark:text-slate-100">
@@ -1386,7 +1405,7 @@ onBeforeUnmount(() => {
           </h1>
           <span class="int-count-pill tabular-nums">共 {{ summary.totalJobs.toLocaleString('zh-CN') }} 条</span>
 
-          <!-- 三段角色权限视角收口器（MINE / DEPT / ALL） -->
+          <!-- 双段责任视角切换器（我负责的 / 全部任务） -->
           <div class="int-segmented" role="tablist" aria-label="责任视角切换">
             <button
               v-for="opt in scopeOptions"
@@ -1482,8 +1501,8 @@ onBeforeUnmount(() => {
             <icon-carbon-flow-data class="text-13px opacity-75" />
             <span>{{ selectedGroupBreadcrumb ? '当前目录任务' : '当前视角任务' }}</span>
           </div>
-          <div class="mt-6px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
-            <span class="text-22px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
+          <div class="mt-3px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
+            <span class="text-19px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
               {{ summary.totalJobs.toLocaleString('zh-CN') }}
             </span>
             <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
@@ -1508,8 +1527,8 @@ onBeforeUnmount(() => {
               筛选中
             </span>
           </div>
-          <div class="mt-6px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
-            <span class="text-22px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
+          <div class="mt-3px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
+            <span class="text-19px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
               {{ summary.publishedJobs.toLocaleString('zh-CN') }}
             </span>
             <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
@@ -1540,9 +1559,9 @@ onBeforeUnmount(() => {
               筛选中
             </span>
           </div>
-          <div class="mt-6px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
+          <div class="mt-3px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
             <span
-              class="text-22px font-600 leading-none tracking-[-0.02em]"
+              class="text-19px font-600 leading-none tracking-[-0.02em]"
               :class="totalFailedJobs > 0 ? 'text-[#C81E2B] dark:text-rose-400' : 'text-[#0F172A] dark:text-slate-100'"
             >
               {{ totalFailedJobs }}
@@ -1569,8 +1588,8 @@ onBeforeUnmount(() => {
             <icon-carbon-chart-line class="text-13px opacity-75" />
             <span>今日入库行数</span>
           </div>
-          <div class="mt-6px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
-            <span class="text-22px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
+          <div class="mt-3px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
+            <span class="text-19px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
               {{ formatCompactRows(summary.todayRows) }}
             </span>
             <span
@@ -1604,10 +1623,13 @@ onBeforeUnmount(() => {
       <NButton size="tiny" type="error" secondary @click="loadData">重试</NButton>
     </div>
 
-    <!-- 2. 左树右表一体化工作区（严格 min-w-0 约束，确保零横向溢切、操作列永不被遮挡） -->
-    <section class="int-panel min-h-520px min-w-0 w-full flex flex-1 overflow-hidden">
-      <!-- 左侧受控 3 层资产目录树（桌面 216px 精炼侧栏，可折叠，窄屏抽屉化） -->
-      <div v-show="!treeCollapsed" class="hidden w-216px shrink-0 overflow-hidden rd-l-12px lg:block">
+    <!-- 2. 左树右表一体化工作区（min-h-0 弹性视口锁定：表头吸顶内部滚动、分页栏常驻吸底、杜绝末行被淹没裁切） -->
+    <section class="int-panel min-h-0 min-w-0 w-full flex flex-1 overflow-hidden">
+      <!-- 左侧受控 3 层资产目录树（桌面 224px 舒展侧栏，独立滚动，可折叠，窄屏抽屉化） -->
+      <div
+        v-show="!treeCollapsed"
+        class="hidden min-h-0 w-224px shrink-0 overflow-hidden rd-l-12px lg:flex lg:flex-col"
+      >
         <JobGroupTreePanel
           :tree="groupTree"
           :selected-group-id="query.groupId"
@@ -1624,10 +1646,10 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 右侧任务表格与批量治理主工作区 -->
-      <div class="min-w-0 flex flex-1 flex-col overflow-hidden">
+      <div class="min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden">
         <!-- 第 1 排：5 态运行形态快速视图 + 仅看失败 + 搜索/高级筛选 -->
         <div
-          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-[#0F172A]/[0.07] px-14px py-9px dark:border-white/8"
+          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-[#0F172A]/[0.06] px-14px py-7px dark:border-white/8"
         >
           <div class="flex min-w-0 flex-wrap items-center gap-8px">
             <!-- 桌面折叠目录树 -->
@@ -1785,7 +1807,7 @@ onBeforeUnmount(() => {
 
         <!-- 第 2 排：目录面包屑 + 受控运营标签快捷条 + 分级标签治理入口 -->
         <div
-          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-[#0F172A]/[0.07] bg-[#FAFBFD] px-14px py-7px dark:border-white/8 dark:bg-white/[0.02]"
+          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-[#0F172A]/[0.06] bg-[#FAFBFD] px-14px py-5px dark:border-white/8 dark:bg-white/[0.02]"
         >
           <div class="flex min-w-0 flex-wrap items-center gap-6px">
             <!-- 当前选中目录面包屑 -->
@@ -1921,15 +1943,15 @@ onBeforeUnmount(() => {
           <NButton size="tiny" text type="primary" @click="clearAdvancedFilters">清空条件</NButton>
         </div>
 
-        <!-- 表格主体（受控标准分页，20/50/100 行） -->
-        <div class="min-h-0 flex flex-1 flex-col">
-          <div v-if="!initialized && loading" class="flex flex-col gap-10px p-16px">
+        <!-- 表格主体（flex-height 表头吸顶内部滚动，确保 20/50/100 行全部完整可达、零底部裁切死区） -->
+        <div class="min-h-0 flex flex-1 flex-col overflow-hidden">
+          <div v-if="!initialized && loading" class="flex flex-1 flex-col gap-10px overflow-y-auto p-16px">
             <NSkeleton v-for="n in 6" :key="n" height="52px" :sharp="false" />
           </div>
 
           <div
             v-else-if="!rows.length"
-            class="flex flex-1 flex-col items-center justify-center gap-10px px-16px py-56px text-center"
+            class="flex flex-1 flex-col items-center justify-center gap-10px overflow-y-auto px-16px py-40px text-center"
           >
             <span
               class="inline-flex h-44px w-44px items-center justify-center rd-12px bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.06] dark:text-[#98A2B3]"
@@ -1961,27 +1983,29 @@ onBeforeUnmount(() => {
 
           <div
             v-else
-            class="min-w-0 w-full overflow-hidden transition-opacity duration-160"
+            class="int-table-box min-h-0 min-w-0 w-full flex flex-1 flex-col overflow-hidden transition-opacity duration-160"
             :class="{ 'pointer-events-none opacity-45': isStale }"
           >
             <NDataTable
               v-model:checked-row-keys="checkedRowKeys"
-              size="medium"
+              size="small"
               :bordered="false"
               :single-line="true"
+              :flex-height="true"
               :theme-overrides="tableThemeOverrides"
               :columns="tableColumns"
               :data="rows"
               :row-key="r => r.jobId"
               :row-class-name="rowClassName"
-              :scroll-x="896"
+              :scroll-x="1008"
+              class="int-data-table h-full"
             />
           </div>
         </div>
 
-        <!-- 受控标准分页栏（封顶 10,000 OFFSET 安全护栏） -->
+        <!-- 受控标准分页栏（常驻吸底，封顶 10,000 OFFSET 安全护栏） -->
         <div
-          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-t border-[#0F172A]/[0.07] bg-[#FAFBFD] px-16px py-10px rd-br-12px dark:border-white/8 dark:bg-white/[0.02]"
+          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-t border-[#0F172A]/[0.06] bg-[#FAFBFD] px-16px py-8px rd-br-12px dark:border-white/8 dark:bg-white/[0.02]"
         >
           <div class="flex flex-wrap items-center gap-8px text-12px text-[#526074] tabular-nums dark:text-[#98A2B3]">
             <span>共 {{ total.toLocaleString('zh-CN') }} 条同步任务</span>
@@ -2544,8 +2568,8 @@ onBeforeUnmount(() => {
   height: 23px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid transparent;
-  background-color: rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background-color: #ffffff;
   color: #475569;
   font-size: 11.5px;
   font-weight: 500;
@@ -2554,7 +2578,8 @@ onBeforeUnmount(() => {
 }
 
 .int-tag-chip:hover {
-  background-color: rgba(var(--primary-color), 0.08);
+  border-color: rgba(var(--primary-color), 0.32);
+  background-color: rgba(var(--primary-color), 0.05);
   color: rgb(var(--primary-color));
 }
 
@@ -2573,8 +2598,8 @@ onBeforeUnmount(() => {
 }
 
 .int-jobs-page.is-dark .int-tag-chip {
-  border-color: transparent;
-  background-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.04);
   color: #cbd5e1;
 }
 
@@ -2661,7 +2686,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 9px 16px;
+  padding: 6px 16px 7px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -2753,7 +2778,9 @@ onBeforeUnmount(() => {
   background-color: #ffffff;
   color: #0f172a;
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.09),
+    0 0 0 0.5px rgba(15, 23, 42, 0.05);
 }
 
 .int-jobs-page.is-dark .int-seg-btn.is-selected {
@@ -2795,6 +2822,66 @@ onBeforeUnmount(() => {
 
 .int-jobs-page.is-dark :deep(.int-row-selected td) {
   background-color: rgba(var(--primary-color), 0.14) !important;
+}
+
+/* flex-height 表格防御性 min-height:0 约束 + Apple HIG 表头字级与滚动分离质感 */
+.int-table-box :deep(.n-data-table-wrapper),
+.int-table-box :deep(.n-data-table-base-table) {
+  min-height: 0;
+}
+
+.int-data-table :deep(.n-data-table-th) {
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+.int-data-table :deep(.n-data-table-thead) {
+  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+}
+
+.int-jobs-page.is-dark .int-data-table :deep(.n-data-table-thead) {
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* 行内操作三级层次：主动作轻强调、已下线中性灰禁用、详情中性克制、更多静息微隐 */
+:deep(.int-row-run-btn.is-disabled) {
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  background-color: #f1f5f9 !important;
+  color: #94a3b8 !important;
+  opacity: 0.78 !important;
+  cursor: not-allowed !important;
+}
+
+.int-jobs-page.is-dark :deep(.int-row-run-btn.is-disabled) {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  color: #64748b !important;
+}
+
+:deep(.int-row-detail-btn) {
+  color: #475569;
+}
+
+:deep(.int-row-detail-btn:hover) {
+  color: #0f172a;
+}
+
+:deep(.int-row-more-btn) {
+  color: #64748b;
+}
+
+:deep(.int-row-more-btn:hover) {
+  color: #0f172a;
+}
+
+.int-jobs-page.is-dark :deep(.int-row-detail-btn),
+.int-jobs-page.is-dark :deep(.int-row-more-btn) {
+  color: #98a2b3;
+}
+
+.int-jobs-page.is-dark :deep(.int-row-detail-btn:hover),
+.int-jobs-page.is-dark :deep(.int-row-more-btn:hover) {
+  color: #f8fafc;
 }
 
 .int-live-dot {

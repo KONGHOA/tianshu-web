@@ -63,18 +63,20 @@ const targetShortDs = computed(() => {
 <template>
   <NTooltip placement="top" :delay="160">
     <template #trigger>
-      <!-- Apple 轻量双轨链路：去除重型双层套框与重复形态徽标，聚焦源表 → 目标表瞬时扫读 -->
-      <div class="inline-flex max-w-full items-center gap-6px py-2px">
+      <!-- Apple 轻量双轨链路：微边框图标托底 + 更充裕的表名展示宽度，聚焦源表 → 目标表瞬时扫读 -->
+      <div class="inline-flex max-w-full items-center gap-7px">
         <!-- 源端节点 -->
-        <div class="min-w-0 max-w-122px flex items-center gap-6px">
-          <span class="int-pipe-icon shrink-0 bg-[#0F172A]/[0.04] dark:bg-white/[0.08]">
+        <div class="min-w-0 max-w-156px flex items-center gap-6px">
+          <span
+            class="int-pipe-icon shrink-0 border border-[#0F172A]/[0.06] bg-[#F8FAFC] dark:border-white/10 dark:bg-white/[0.06]"
+          >
             <DatasourceTypeIcon :type="sourceType" :size="14" :framed="false" />
           </span>
           <div class="min-w-0 flex flex-col leading-tight">
             <span class="truncate font-mono text-12px text-[#0F172A] font-600 dark:text-slate-100">
               {{ sourceParts.table }}
             </span>
-            <span class="mt-2px truncate text-11px text-[#64748B] dark:text-[#98A2B3]">
+            <span class="mt-2px truncate text-11.5px text-[#526074] dark:text-[#98A2B3]">
               {{ sourceShortDs }}
             </span>
           </div>
@@ -99,15 +101,17 @@ const targetShortDs = computed(() => {
         </div>
 
         <!-- 目标端节点 -->
-        <div class="min-w-0 max-w-132px flex items-center gap-6px">
-          <span class="int-pipe-icon shrink-0 bg-[#0F172A]/[0.04] dark:bg-white/[0.08]">
+        <div class="min-w-0 max-w-164px flex items-center gap-6px">
+          <span
+            class="int-pipe-icon shrink-0 border border-[#0F172A]/[0.06] bg-[#F8FAFC] dark:border-white/10 dark:bg-white/[0.06]"
+          >
             <DatasourceTypeIcon :type="targetType" :size="14" :framed="false" />
           </span>
           <div class="min-w-0 flex flex-col leading-tight">
-            <span class="truncate font-mono text-12px text-[#1E293B] font-500 dark:text-slate-100">
+            <span class="truncate font-mono text-12px text-[#0F172A] font-500 dark:text-slate-100">
               {{ targetParts.table }}
             </span>
-            <span class="mt-2px truncate text-11px text-[#64748B] dark:text-[#98A2B3]">
+            <span class="mt-2px truncate text-11.5px text-[#526074] dark:text-[#98A2B3]">
               {{ targetShortDs }}
             </span>
           </div>

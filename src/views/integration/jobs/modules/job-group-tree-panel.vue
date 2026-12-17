@@ -508,7 +508,7 @@ function nodeTypeTip(node: Api.Integration.JobGroupNode): string {
 
 <style scoped>
 .job-tree-panel {
-  background-color: #fafbfd;
+  background-color: #f8fafc;
 }
 
 .job-tree-panel.is-dark {
@@ -563,7 +563,7 @@ function nodeTypeTip(node: Api.Integration.JobGroupNode): string {
 }
 
 .tree-node-row.is-empty-node {
-  opacity: 0.62;
+  opacity: 0.64;
 }
 
 .tree-node-row.is-empty-node:hover {
@@ -624,15 +624,23 @@ function nodeTypeTip(node: Api.Integration.JobGroupNode): string {
 
 .tree-scroll-area {
   scrollbar-width: thin;
-  scrollbar-color: rgba(100, 116, 139, 0.25) transparent;
+  scrollbar-color: transparent transparent;
+}
+
+.tree-scroll-area:hover {
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
 }
 
 .tree-scroll-area::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .tree-scroll-area::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background-color: rgba(100, 116, 139, 0.25);
+  background-color: transparent;
+}
+
+.tree-scroll-area:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.28);
 }
 </style>
