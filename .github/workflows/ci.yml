@@ -28,6 +28,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: TypeCheck, Lint, Format, Deterministic Guard and Production Build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           pnpm typecheck
           pnpm lint:check
