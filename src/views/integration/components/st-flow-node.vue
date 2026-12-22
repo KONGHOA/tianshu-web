@@ -28,44 +28,38 @@ const accentStyle = computed(() => {
   switch (props.data.role) {
     case 'source':
       return {
-        topBar: 'bg-[#0e42d2]',
-        border: 'border-slate-200/90 dark:border-white/15',
-        badgeBg: 'bg-[#0e42d2]/10 text-[#0e42d2] dark:bg-blue-500/20 dark:text-blue-300',
+        rail: 'bg-[#2563EB] dark:bg-blue-400',
+        badge: 'bg-[#EFF6FF] text-[#1D4ED8] dark:bg-blue-500/18 dark:text-blue-300',
         roleLabel: '输入源'
       };
     case 'police':
       return {
-        topBar: 'bg-amber-500',
-        border: 'border-amber-300/80 dark:border-amber-500/35',
-        badgeBg: 'bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
+        rail: 'bg-[#7C3AED] dark:bg-violet-400',
+        badge: 'bg-[#F5F3FF] text-[#6D28D9] dark:bg-violet-500/18 dark:text-violet-300',
         roleLabel: '标准落标'
       };
     case 'validator':
       return {
-        topBar: 'bg-orange-500',
-        border: 'border-orange-300/80 dark:border-orange-500/35',
-        badgeBg: 'bg-orange-500/12 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300',
+        rail: 'bg-[#D97706] dark:bg-amber-400',
+        badge: 'bg-[#FFFBEB] text-[#B45309] dark:bg-amber-500/18 dark:text-amber-300',
         roleLabel: '质量门禁'
       };
     case 'sink':
       return props.data.type === 'ProblemSink'
         ? {
-            topBar: 'bg-rose-500',
-            border: 'border-rose-300/80 dark:border-rose-500/35',
-            badgeBg: 'bg-rose-500/12 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
+            rail: 'bg-[#C81E2B] dark:bg-rose-400',
+            badge: 'bg-[#FEF2F2] text-[#C81E2B] dark:bg-rose-500/18 dark:text-rose-300',
             roleLabel: '问题隔离库'
           }
         : {
-            topBar: 'bg-emerald-500',
-            border: 'border-emerald-300/80 dark:border-emerald-500/35',
-            badgeBg: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+            rail: 'bg-[#047857] dark:bg-emerald-400',
+            badge: 'bg-[#ECFDF5] text-[#047857] dark:bg-emerald-500/18 dark:text-emerald-300',
             roleLabel: '输出目标'
           };
     default:
       return {
-        topBar: 'bg-indigo-500',
-        border: 'border-indigo-200/90 dark:border-indigo-500/30',
-        badgeBg: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300',
+        rail: 'bg-[#0284C7] dark:bg-sky-400',
+        badge: 'bg-[#F0F9FF] text-[#0369A1] dark:bg-sky-500/18 dark:text-sky-300',
         roleLabel: '清洗转换'
       };
   }
@@ -74,76 +68,116 @@ const accentStyle = computed(() => {
 
 <template>
   <div
-    class="relative min-w-220px max-w-260px overflow-hidden rd-12px border bg-white shadow-sm transition-all dark:bg-[#181b22]"
-    :class="[
-      accentStyle.border,
-      data.selected ? 'border-[#0e42d2] ring-2 ring-[#0e42d2]/25 shadow-md dark:border-blue-400' : 'hover:shadow'
-    ]"
+    class="group relative min-w-236px max-w-276px rd-11px border border-[#0F172A]/[0.09] bg-white pl-3.5px transition-all dark:border-white/12 dark:bg-[#161922]"
+    :class="
+      data.selected
+        ? 'border-[#2563EB] ring-2 ring-[#2563EB]/22 shadow-[0_6px_18px_rgba(37,99,235,0.14)] dark:border-blue-400 dark:ring-blue-400/25'
+        : 'shadow-[0_1px_3px_rgba(15,23,42,0.06)] hover:border-[#0F172A]/20 hover:shadow-[0_4px_12px_rgba(15,23,42,0.09)] dark:hover:border-white/24'
+    "
   >
-    <!-- 顶部品牌色条 -->
-    <div class="h-3.5px w-full" :class="accentStyle.topBar" />
+    <!-- 左侧语义竖条 -->
+    <div class="absolute bottom-0 left-0 top-0 w-3.5px rd-l-10px" :class="accentStyle.rail" />
 
-    <div class="px-12px py-9px">
-      <!-- 左侧输入桩 -->
-      <Handle
-        v-if="!isSource"
-        id="in"
-        type="target"
-        :position="Position.Left"
-        class="!h-10px !w-10px !border-2 !border-white !bg-slate-400"
-      />
+    <!-- 左侧输入桩 -->
+    <Handle
+      v-if="!isSource"
+      id="in"
+      type="target"
+      :position="Position.Left"
+      class="!h-10px !w-10px !border-2 !border-white !bg-[#64748B] dark:!border-[#161922]"
+    />
 
-      <div class="flex items-center justify-between gap-6px">
-        <span class="rd-5px px-6px py-1px text-10px font-700" :class="accentStyle.badgeBg">
-          {{ accentStyle.roleLabel }}
+    <div class="px-12px py-10px">
+      <!-- 顶部角色徽章 + 算子业务名 -->
+      <div class="flex items-center justify-between gap-8px">
+        <span
+          class="inline-flex items-center gap-4px rd-full px-7px py-1.5px text-11.5px font-600 leading-none"
+          :class="accentStyle.badge"
+        >
+          <icon-carbon-data-base v-if="data.role === 'source'" class="text-11.5px" />
+          <icon-carbon-security v-else-if="data.role === 'police'" class="text-11.5px" />
+          <icon-carbon-warning-alt v-else-if="data.role === 'validator'" class="text-11.5px" />
+          <icon-carbon-data-table v-else-if="data.role === 'sink'" class="text-11.5px" />
+          <icon-carbon-flow-data v-else class="text-11.5px" />
+          <span>{{ accentStyle.roleLabel }}</span>
         </span>
-        <span class="truncate text-10px text-slate-400">{{ getOperatorLabel(data.type) }}</span>
+        <span class="truncate text-11.5px text-[#526074] dark:text-[#98A2B3]">
+          {{ getOperatorLabel(data.type) }}
+        </span>
       </div>
 
-      <div class="mt-6px truncate text-13px text-slate-800 font-700 dark:text-slate-100">
+      <!-- 节点标题 -->
+      <div class="mt-7px truncate text-13.5px text-[#0F172A] font-600 leading-snug dark:text-[#F1F5F9]">
         {{ data.label }}
       </div>
 
-      <div v-if="data.summary" class="mt-3px truncate font-mono text-11px text-slate-500 dark:text-slate-400">
+      <!-- 节点配置摘要 -->
+      <div v-if="data.summary" class="mt-3px truncate font-mono text-11.5px text-[#526074] dark:text-[#98A2B3]">
         {{ data.summary }}
       </div>
 
+      <!-- DataValidator 双出口指示行（清晰对齐左右 Handle，杜绝文字压盖） -->
       <div
-        class="mt-7px flex items-center justify-between border-t border-slate-100 pt-5px text-10px text-slate-400 dark:border-white/8"
+        v-if="isValidator"
+        class="mt-8px flex flex-col gap-5px border-t border-[#0F172A]/[0.06] pt-7px dark:border-white/8"
       >
-        <span class="font-mono">输出 {{ data.outColCount ?? 0 }} 列</span>
-        <span v-if="isValidator" class="font-600 text-rose-600 dark:text-rose-300">合规 / 脏旁路</span>
-        <span v-else class="font-mono">{{ id }}</span>
+        <div class="flex items-center justify-between text-11.5px">
+          <span class="font-mono text-[#526074] tabular-nums dark:text-[#98A2B3]">
+            输出 {{ data.outColCount ?? 0 }} 列
+          </span>
+          <span
+            class="inline-flex items-center gap-4px rd-full bg-[#ECFDF5] px-7px py-1px text-11.5px text-[#047857] font-600 dark:bg-emerald-500/18 dark:text-emerald-300"
+          >
+            合规主流
+          </span>
+        </div>
+        <div class="flex items-center justify-between text-11.5px">
+          <span class="font-mono text-[#526074] tabular-nums dark:text-[#98A2B3]">
+            {{ data.errColCount ? `诊断 ${data.errColCount} 列` : '异常隔离' }}
+          </span>
+          <span
+            class="inline-flex items-center gap-4px rd-full bg-[#FEF2F2] px-7px py-1px text-11.5px text-[#C81E2B] font-600 dark:bg-rose-500/18 dark:text-rose-300"
+          >
+            脏数据旁路
+          </span>
+        </div>
       </div>
 
-      <!-- 常规右侧出口 -->
+      <!-- 常规节点底栏 -->
+      <div
+        v-else
+        class="mt-8px flex items-center justify-between border-t border-[#0F172A]/[0.06] pt-6px text-11.5px text-[#526074] dark:border-white/8 dark:text-[#98A2B3]"
+      >
+        <span class="font-mono tabular-nums">输出 {{ data.outColCount ?? 0 }} 列</span>
+        <span class="font-mono opacity-0 transition-opacity group-hover:opacity-100">{{ id }}</span>
+      </div>
+    </div>
+
+    <!-- 常规右侧出口 -->
+    <Handle
+      v-if="!isSink && !isValidator"
+      id="main"
+      type="source"
+      :position="Position.Right"
+      class="!h-10px !w-10px !border-2 !border-white !bg-[#2563EB] dark:!border-[#161922] dark:!bg-blue-400"
+    />
+
+    <!-- DataValidator 双出口：与底部两行微胶囊垂直居中精确对齐 -->
+    <template v-if="isValidator">
       <Handle
-        v-if="!isSink && !isValidator"
         id="main"
         type="source"
         :position="Position.Right"
-        class="!h-10px !w-10px !border-2 !border-white !bg-[#0e42d2]"
+        :style="{ bottom: '38px', top: 'auto' }"
+        class="!h-11px !w-11px !border-2 !border-white !bg-[#047857] dark:!border-[#161922] dark:!bg-emerald-400"
       />
-
-      <!-- DataValidator 双出口：合规主流(绿) + 脏数据旁路(红) -->
-      <template v-if="isValidator">
-        <Handle
-          id="main"
-          type="source"
-          :position="Position.Right"
-          :style="{ top: '36%' }"
-          class="!h-11px !w-11px !border-2 !border-white !bg-emerald-500"
-        />
-        <Handle
-          id="error"
-          type="source"
-          :position="Position.Right"
-          :style="{ top: '76%' }"
-          class="!h-11px !w-11px !border-2 !border-white !bg-rose-500"
-        />
-        <span class="pointer-events-none absolute right-14px top-30% text-9.5px text-emerald-600 font-700">合规</span>
-        <span class="pointer-events-none absolute right-14px top-70% text-9.5px text-rose-600 font-700">脏旁路</span>
-      </template>
-    </div>
+      <Handle
+        id="error"
+        type="source"
+        :position="Position.Right"
+        :style="{ bottom: '13px', top: 'auto' }"
+        class="!h-11px !w-11px !border-2 !border-white !bg-[#C81E2B] dark:!border-[#161922] dark:!bg-rose-400"
+      />
+    </template>
   </div>
 </template>
