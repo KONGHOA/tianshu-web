@@ -45,6 +45,18 @@ export default defineConfig(configEnv => {
       sourcemap: viteEnv.VITE_SOURCE_MAP === 'Y',
       commonjsOptions: {
         ignoreTryCatch: false
+      },
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'offline-icons',
+                test: /virtual:offline-iconify/
+              }
+            ]
+          }
+        }
       }
     }
   };

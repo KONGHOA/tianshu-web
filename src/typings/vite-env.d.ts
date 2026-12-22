@@ -126,3 +126,9 @@ declare namespace Env {
 interface ImportMeta {
   readonly env: Env.ImportMeta;
 }
+
+declare module 'virtual:offline-iconify' {
+  export const offlineIconCollections: import('@iconify/types').IconifyJSON[];
+  export const offlineIconNames: string[];
+  export const offlineAliasNames: string[];
+}

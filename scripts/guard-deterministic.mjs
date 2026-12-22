@@ -9,7 +9,9 @@ import process from 'node:process';
  * 2. 禁止面向用户的 UI 文案暴露 GA/DSJ / GADSJ 标准编号（标准文档示例白名单除外）；
  * 3. 禁止新增 v-html（存量白名单只减不增）；
  * 4. 禁止在 src/typings/api/*.api.d.ts 中新增 *Id: number 雪花精度风险字段；
- * 5. 双仓同目录存在时，自动校验全部 hasAuth('a:b:c') 权限码存在于后端 PostgreSQL 菜单 SQL。
+ * 5. 双仓同目录存在时，自动校验全部 hasAuth('a:b:c') 权限码存在于后端 PostgreSQL 菜单 SQL；
+ * 6. 禁止在线引入 @iconify/vue（仅允许 @iconify/vue/offline）及公网 Iconify 域名；
+ * 7. 校验离线图标清单（offline-icons.manifest.json）合法性，并在双仓同目录时核对后端菜单 SQL 图标全覆盖。
  */
 
 const rootDir = process.cwd();
@@ -128,14 +130,22 @@ for (const file of vueAndTsFiles) {
       }
     });
   }
+
+  // 6. 禁止在线引入 @iconify/vue 或外网 Iconify 域名（确保纯内网零外网请求）
+  if (/\bfrom\s+['"]@iconify\/vue['"]/.test(content)) {
+    errors.push(`[no-online-iconify] ${rel} 禁止导入在线版 "@iconify/vue"，请改用离线版 "@iconify/vue/offline"`);
+  }
+  if (/api\.iconify\.design|api\.simplesvg\.com|api\.unisvg\.com|icones\.js\.org/i.test(content)) {
+    errors.push(`[no-online-iconify] ${rel} 禁止包含公网 Iconify/icones 外链域名`);
+  }
 }
 
 // 5. 跨仓死权限码校验（当同级存在 ../tianshu-server/script/sql 时自动触发）
 const serverSqlRoot = path.resolve(rootDir, '../tianshu-server/script/sql');
+const serverSqlDirs = [path.join(serverSqlRoot, 'postgres'), path.join(serverSqlRoot, 'update/postgres')];
 if (fs.existsSync(serverSqlRoot)) {
-  const sqlDirs = [path.join(serverSqlRoot, 'postgres'), path.join(serverSqlRoot, 'update/postgres')];
   const sqlPerms = new Set();
-  for (const dir of sqlDirs) {
+  for (const dir of serverSqlDirs) {
     for (const sqlFile of walkFiles(dir, ['.sql'])) {
       const sql = fs.readFileSync(sqlFile, 'utf8');
       for (const m of sql.matchAll(/'([a-z][a-z0-9_-]*(?::[a-z][a-z0-9_-]*){2,})'/g)) {
@@ -153,6 +163,70 @@ if (fs.existsSync(serverSqlRoot)) {
         if (!sqlPerms.has(perm)) {
           errors.push(`[dead-perm] ${rel} 使用了菜单 SQL 中不存在的权限码: "${perm}"`);
         }
+      }
+    }
+  }
+}
+
+// 7. 离线图标清单合法性与跨仓菜单 SQL 图标同步校验
+const manifestPath = path.join(rootDir, 'src/plugins/offline-icons.manifest.json');
+const iconifyJsonDir = path.join(rootDir, 'node_modules/@iconify/json/json');
+if (!fs.existsSync(manifestPath)) {
+  errors.push('[offline-icon-sync] 缺少 src/plugins/offline-icons.manifest.json');
+} else if (fs.existsSync(iconifyJsonDir)) {
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const knownPrefixes = new Set(
+    fs
+      .readdirSync(iconifyJsonDir)
+      .filter(file => file.endsWith('.json'))
+      .map(file => file.slice(0, -5))
+  );
+  const prefixCache = new Map();
+  const isRealIconifyIcon = iconName => {
+    const idx = iconName.indexOf(':');
+    if (idx <= 0 || idx === iconName.length - 1) return false;
+    const prefix = iconName.slice(0, idx);
+    const name = iconName.slice(idx + 1);
+    if (!knownPrefixes.has(prefix)) return false;
+    let data = prefixCache.get(prefix);
+    if (!data) {
+      data = JSON.parse(fs.readFileSync(path.join(iconifyJsonDir, `${prefix}.json`), 'utf8'));
+      prefixCache.set(prefix, data);
+    }
+    return Boolean(data.icons?.[name] || data.aliases?.[name]);
+  };
+
+  const manifestCovered = new Set([
+    ...(manifest.menuIcons ?? []),
+    ...(manifest.extraCuratedIcons ?? []),
+    ...Object.keys(manifest.aliases ?? {})
+  ]);
+
+  for (const icon of [
+    ...(manifest.menuIcons ?? []),
+    ...(manifest.extraCuratedIcons ?? []),
+    ...Object.values(manifest.aliases ?? {})
+  ]) {
+    if (!isRealIconifyIcon(icon)) {
+      errors.push(`[offline-icon-sync] offline-icons.manifest.json 包含无效图标（@iconify/json 中不存在）: "${icon}"`);
+    }
+  }
+
+  if (fs.existsSync(serverSqlRoot)) {
+    const sqlIcons = new Set();
+    for (const dir of serverSqlDirs) {
+      for (const sqlFile of walkFiles(dir, ['.sql'])) {
+        const sql = fs.readFileSync(sqlFile, 'utf8');
+        for (const m of sql.matchAll(/'([a-z][a-z0-9-]*:[a-z0-9][a-z0-9-]*)'/g)) {
+          if (isRealIconifyIcon(m[1])) {
+            sqlIcons.add(m[1]);
+          }
+        }
+      }
+    }
+    for (const icon of sqlIcons) {
+      if (!manifestCovered.has(icon)) {
+        errors.push(`[offline-icon-sync] 后端菜单 SQL 使用了未纳入 offline-icons.manifest.json 的图标: "${icon}"`);
       }
     }
   }
