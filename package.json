@@ -35,6 +35,7 @@
     "prepare": "simple-git-hooks",
     "preview": "vite preview",
     "release": "sa release",
+    "test:unit": "node scripts/test-d35-error-feedback.mjs && node scripts/test-core-invariants.mjs",
     "typecheck": "vue-tsc --noEmit --skipLibCheck",
     "update-pkg": "sa update-pkg"
   },

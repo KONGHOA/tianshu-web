@@ -320,7 +320,7 @@ function openPublishModal() {
     return;
   }
   if (isUnboundSqlService.value && !form.value.declaredSensitivityLevel) {
-    message.warning('未绑定目录资源或物理表的 SQL 直写服务，发布前必须声明 231 资源敏感级别（01~06）');
+    message.warning('未绑定目录资源或物理表的 SQL 直写服务，发布前必须声明资源敏感级别（01~06）');
     return;
   }
   publishNote.value = `发布版本 v${(form.value.publishedVersion || 0) + 1}`;
@@ -667,7 +667,7 @@ onMounted(async () => {
                   </NGi>
                   <NGi :span="12">
                     <NFormItem
-                      label="231 声明敏感级别（未绑定目录/物理表的 SQL 直写服务发布必填）"
+                      label="声明敏感级别（未绑定目录/物理表的 SQL 直写服务发布必填）"
                       :required="isUnboundSqlService"
                     >
                       <NSelect
@@ -679,7 +679,7 @@ onMounted(async () => {
                     </NFormItem>
                   </NGi>
                   <NGi :span="6">
-                    <NFormItem label="251.4 写操作事务原子性">
+                    <NFormItem label="写操作事务原子性">
                       <NSwitch :value="form.txEnabled === '1'" @update:value="v => (form.txEnabled = v ? '1' : '0')">
                         <template #checked>开启事务</template>
                         <template #unchecked>单句提交</template>

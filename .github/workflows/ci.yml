@@ -35,4 +35,5 @@ jobs:
           pnpm lint:check
           pnpm fmt:check
           pnpm guard
+          pnpm test:unit
           pnpm build

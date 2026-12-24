@@ -336,7 +336,7 @@ async function handleSaveSub() {
     return;
   }
   if (!subForm.appId) {
-    message.warning('请选择订阅消费应用（用于 231 许可级校验与隐形水印归属）');
+    message.warning('请选择订阅消费应用（用于安全许可级校验与隐形水印归属）');
     return;
   }
   subSaving.value = true;
@@ -1133,7 +1133,7 @@ onMounted(async () => {
         <NFormItem label="选择数据服务（强制经由全链路安全脱敏管线打包）" required>
           <NSelect v-model:value="quickExportServiceId" filterable :options="serviceOptions" />
         </NFormItem>
-        <NFormItem label="消费方应用（透传 231 许可级；留空将自动匹配该服务最高许可级已授权应用）">
+        <NFormItem label="消费方应用（透传安全许可级；留空将自动匹配该服务最高许可级已授权应用）">
           <NSelect
             v-model:value="quickExportAppId"
             clearable
