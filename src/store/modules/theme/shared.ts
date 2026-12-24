@@ -32,6 +32,21 @@ export function initThemeSettings() {
   return settings;
 }
 
+const DARK_READABLE_PRIMARY = '#6B9EFF';
+const DARK_SOLID_PRIMARY = '#2563EB';
+const DARK_SOLID_PRIMARY_HOVER = '#3B82F6';
+const DARK_SOLID_PRIMARY_PRESSED = '#1D4ED8';
+
+/** 深色模式下将默认深品牌蓝 #0E42D2 提亮至 WCAG AA 达标明度（#1C1C1C 对比度 6.46:1），浅色不变 */
+export function resolveDarkThemeColors(colors: App.Theme.ThemeColor): App.Theme.ThemeColor {
+  const liftDefaultBlue = (hex: string) => (hex.trim().toUpperCase() === '#0E42D2' ? DARK_READABLE_PRIMARY : hex);
+  return {
+    ...colors,
+    primary: liftDefaultBlue(colors.primary),
+    info: liftDefaultBlue(colors.info)
+  };
+}
+
 /**
  * create theme token css vars value by theme settings
  *
@@ -45,6 +60,7 @@ export function createThemeToken(
   recommended = false
 ) {
   const paletteColors = createThemePaletteColors(colors, recommended);
+  const darkPaletteColors = createThemePaletteColors(resolveDarkThemeColors(colors), recommended);
 
   const { light, dark } = tokens || themeSettings.tokens;
 
@@ -62,6 +78,8 @@ export function createThemeToken(
   const darkThemeTokens: App.Theme.ThemeTokenCSSVars = {
     colors: {
       ...themeTokens.colors,
+      ...darkPaletteColors,
+      nprogress: darkPaletteColors.primary,
       ...dark?.colors
     },
     boxShadow: {
@@ -243,13 +261,16 @@ function getNaiveThemeColors(colors: App.Theme.ThemeColor, recommended = false) 
 export function getNaiveTheme(
   colors: App.Theme.ThemeColor,
   settings: App.Theme.ThemeSetting,
-  overrides?: GlobalThemeOverrides
+  overrides?: GlobalThemeOverrides,
+  darkMode = false
 ) {
-  const { primary: colorLoading } = colors;
+  const effectiveColors = darkMode ? resolveDarkThemeColors(colors) : colors;
+  const { primary: colorLoading } = effectiveColors;
+  const useDarkSolidBlue = darkMode && colors.primary.trim().toUpperCase() === '#0E42D2';
 
   const theme: GlobalThemeOverrides = {
     common: {
-      ...getNaiveThemeColors(colors, settings.recommendColor),
+      ...getNaiveThemeColors(effectiveColors, settings.recommendColor),
       borderRadius: `${settings.themeRadius}px`
     },
     LoadingBar: {
@@ -259,7 +280,22 @@ export function getNaiveTheme(
       borderRadius: `${settings.themeRadius}px`
     },
     Button: {
-      textColorPrimary: '#ffffff'
+      textColorPrimary: '#ffffff',
+      ...(useDarkSolidBlue
+        ? {
+            colorPrimary: DARK_SOLID_PRIMARY,
+            colorHoverPrimary: DARK_SOLID_PRIMARY_HOVER,
+            colorPressedPrimary: DARK_SOLID_PRIMARY_PRESSED,
+            colorFocusPrimary: DARK_SOLID_PRIMARY_HOVER,
+            borderPrimary: `1px solid ${DARK_SOLID_PRIMARY}`,
+            borderHoverPrimary: `1px solid ${DARK_SOLID_PRIMARY_HOVER}`,
+            borderPressedPrimary: `1px solid ${DARK_SOLID_PRIMARY_PRESSED}`,
+            borderFocusPrimary: `1px solid ${DARK_SOLID_PRIMARY_HOVER}`,
+            textColorHoverPrimary: '#ffffff',
+            textColorPressedPrimary: '#ffffff',
+            textColorFocusPrimary: '#ffffff'
+          }
+        : {})
     }
   };
 

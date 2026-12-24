@@ -228,6 +228,66 @@ function transpileAndRun(source, extraGlobals = {}) {
   assert.deepEqual(leaked, [], `数据服务中心 UI 文案禁止暴露裸标准条款号:\n${leaked.join('\n')}`);
 }
 
+// ---------- 5. 深色模式默认品牌主色 WCAG AA 对比度回归（防深蓝字配深底） ----------
+{
+  const themeSharedSrc = fs.readFileSync(path.join(rootDir, 'src/store/modules/theme/shared.ts'), 'utf8');
+  const themeStoreSrc = fs.readFileSync(path.join(rootDir, 'src/store/modules/theme/index.ts'), 'utf8');
+  const fnMatch = themeSharedSrc.match(
+    /const DARK_READABLE_PRIMARY[\s\S]*?export function resolveDarkThemeColors[\s\S]*?\n\}/
+  );
+  assert.ok(fnMatch, 'theme/shared.ts 必须导出 resolveDarkThemeColors');
+  const { resolveDarkThemeColors } = transpileAndRun(fnMatch[0]);
+
+  const darkColors = resolveDarkThemeColors({
+    primary: '#0E42D2',
+    info: '#0E42D2',
+    success: '#009A29',
+    warning: '#D25F00',
+    error: '#CB2634'
+  });
+  const relLum = hex => {
+    const [r, g, b] = [1, 3, 5]
+      .map(i => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const l1 = relLum(a);
+    const l2 = relLum(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  assert.ok(
+    contrast(darkColors.primary, '#1C1C1C') >= 4.5,
+    `深色主色 ${darkColors.primary} 在 #1C1C1C 上对比度必须达到 WCAG AA (>=4.5)`
+  );
+  assert.ok(
+    contrast(darkColors.info, '#1C1C1C') >= 4.5,
+    `深色信息色 ${darkColors.info} 在 #1C1C1C 上对比度必须达到 WCAG AA (>=4.5)`
+  );
+  assert.equal(
+    resolveDarkThemeColors({
+      primary: '#123456',
+      info: '#123456',
+      success: '#009A29',
+      warning: '#D25F00',
+      error: '#CB2634'
+    }).primary,
+    '#123456',
+    '用户自定义主题色不应被强行改写'
+  );
+  assert.ok(
+    themeStoreSrc.includes(
+      'getNaiveTheme(themeColors.value, settings.value, naiveThemeOverrides.value, darkMode.value)'
+    ),
+    'theme/index.ts 必须向 getNaiveTheme 透传 darkMode.value'
+  );
+  const globalTabSrc = fs.readFileSync(path.join(rootDir, 'src/layouts/modules/global-tab/index.vue'), 'utf8');
+  assert.ok(
+    globalTabSrc.includes(':active-color="themeStore.effectivePrimaryColor"'),
+    'global-tab/index.vue 必须使用 themeStore.effectivePrimaryColor 以保障深色激活标签对比度'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度）\n'
 );

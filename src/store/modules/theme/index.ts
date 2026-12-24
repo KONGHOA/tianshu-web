@@ -11,6 +11,7 @@ import {
   createThemeToken,
   getNaiveTheme,
   initThemeSettings,
+  resolveDarkThemeColors,
   toggleAuxiliaryColorModes,
   toggleCssDarkMode
 } from './shared';
@@ -55,8 +56,15 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
     return colors;
   });
 
+  /** Active primary color adapted for dark-mode WCAG AA contrast */
+  const effectivePrimaryColor = computed(() =>
+    darkMode.value ? resolveDarkThemeColors(themeColors.value).primary : themeColors.value.primary
+  );
+
   /** Naive theme */
-  const naiveTheme = computed(() => getNaiveTheme(themeColors.value, settings.value, naiveThemeOverrides.value));
+  const naiveTheme = computed(() =>
+    getNaiveTheme(themeColors.value, settings.value, naiveThemeOverrides.value, darkMode.value)
+  );
 
   /**
    * Settings json
@@ -286,6 +294,7 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
     ...toRefs(settings.value),
     darkMode,
     themeColors,
+    effectivePrimaryColor,
     naiveTheme,
     settingsJson,
     watermarkContent,
