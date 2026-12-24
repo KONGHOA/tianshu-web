@@ -32,7 +32,6 @@ defineOptions({
 interface Props {
   operateType: NaiveUI.TableOperateType;
   rowData?: Api.System.Role | null;
-  /** 可选：从已有角色克隆新建时的源角色 */
   cloneSource?: Api.System.Role | null;
 }
 
@@ -65,6 +64,8 @@ const title = computed(() => {
   return props.operateType === 'add' ? '新增角色' : '配置角色权限与安全范围';
 });
 
+const submitLabel = computed(() => (props.operateType === 'add' ? '创建角色' : '保存角色配置'));
+
 type Model = Api.System.RoleOperateParams;
 
 const model = ref<Model>(createDefaultModel());
@@ -77,6 +78,13 @@ const matrixData = ref<Api.System.RolePermissionMatrix | null>(null);
 const checkedMenuSet = ref<Set<string>>(new Set());
 const deptOptions = ref<Api.System.Dept[]>([]);
 const impactPreview = ref<Api.System.RoleImpactPreview | null>(null);
+
+const TIER_OPTIONS: Array<{ value: 'NONE' | 'VIEW' | 'OPERATE' | 'MANAGE'; label: string }> = [
+  { value: 'NONE', label: '无权限' },
+  { value: 'VIEW', label: '仅查看' },
+  { value: 'OPERATE', label: '业务操作' },
+  { value: 'MANAGE', label: '全量管理' }
+];
 
 function createDefaultModel(): Model {
   return {
@@ -396,8 +404,8 @@ async function handleSubmit() {
         <div v-if="operateType === 'add' && templateOptions.length > 0" class="template-banner mb-16px">
           <div class="flex flex-wrap items-center justify-between gap-12px">
             <div>
-              <div class="text-13px font-600">从公安实战角色模板快速起草</div>
-              <div class="mt-2px text-12px opacity-75">
+              <div class="ts-label-primary text-13px font-600">从公安实战角色模板快速起草</div>
+              <div class="ts-label-secondary mt-2px text-12px">
                 一键预填职责分类、数据范围、安全许可上限与 11 域功能权限，再按需微调
               </div>
             </div>
@@ -479,8 +487,8 @@ async function handleSubmit() {
             </NGrid>
 
             <!-- 内联自定义机构范围树（仅当选择自定数据权限时呈现） -->
-            <div v-if="model.dataScope === '2'" class="mt-8px pt-12px custom-dept-box">
-              <div class="mb-8px text-12px font-600">自定义可见机构范围</div>
+            <div v-if="model.dataScope === '2'" class="custom-dept-box mt-8px pt-12px">
+              <div class="ts-label-primary mb-8px text-12px font-600">自定义可见机构范围</div>
               <DeptTree
                 v-if="visible"
                 v-model:value="model.deptIds"
@@ -536,56 +544,44 @@ async function handleSubmit() {
               <div v-else class="flex flex-col gap-8px">
                 <div v-for="domain in filteredDomains" :key="domain.domainMenuId" class="domain-row">
                   <div class="domain-row-header">
-                    <div
-                      class="flex flex-1 cursor-pointer items-center gap-8px select-none"
+                    <button
+                      type="button"
+                      class="domain-toggle-btn"
+                      :aria-expanded="expandedDomains.includes(String(domain.domainMenuId))"
                       @click="toggleDomainExpand(domain.domainMenuId)"
                     >
                       <SvgIcon
                         :icon="
                           expandedDomains.includes(String(domain.domainMenuId))
-                            ? 'ic:round-keyboard-arrow-down'
-                            : 'ic:round-keyboard-arrow-right'
+                            ? 'carbon:chevron-down'
+                            : 'carbon:chevron-right'
                         "
-                        class="text-16px opacity-70"
+                        class="ts-label-secondary text-15px shrink-0"
                       />
-                      <span class="text-13px font-600">{{ domain.domainName }}</span>
-                      <span class="text-12px opacity-65 tabular-nums">
+                      <span class="ts-label-primary text-13px font-600">{{ domain.domainName }}</span>
+                      <span class="ts-label-tertiary text-12px tabular-nums">
                         {{ getDomainCheckedCount(domain) }} / {{ domain.manageMenuIds.length }}
                       </span>
                       <NTag v-if="getDomainTier(domain) === 'CUSTOM'" size="tiny" type="info" :bordered="false">
                         细粒度自定义
                       </NTag>
+                    </button>
+
+                    <!-- Apple macOS 分段控制器（无权限 / 仅查看 / 业务操作 / 全量管理） -->
+                    <div class="hig-segmented" role="radiogroup" :aria-label="`${domain.domainName}权限档位`">
+                      <button
+                        v-for="tierOpt in TIER_OPTIONS"
+                        :key="tierOpt.value"
+                        type="button"
+                        role="radio"
+                        :aria-checked="getDomainTier(domain) === tierOpt.value"
+                        class="hig-seg-btn"
+                        :class="{ 'is-active': getDomainTier(domain) === tierOpt.value }"
+                        @click="applyDomainTier(domain, tierOpt.value)"
+                      >
+                        {{ tierOpt.label }}
+                      </button>
                     </div>
-                    <NButtonGroup size="tiny">
-                      <NButton
-                        :type="getDomainTier(domain) === 'NONE' ? 'primary' : 'default'"
-                        :ghost="getDomainTier(domain) !== 'NONE'"
-                        @click="applyDomainTier(domain, 'NONE')"
-                      >
-                        无权限
-                      </NButton>
-                      <NButton
-                        :type="getDomainTier(domain) === 'VIEW' ? 'primary' : 'default'"
-                        :ghost="getDomainTier(domain) !== 'VIEW'"
-                        @click="applyDomainTier(domain, 'VIEW')"
-                      >
-                        仅查看
-                      </NButton>
-                      <NButton
-                        :type="getDomainTier(domain) === 'OPERATE' ? 'primary' : 'default'"
-                        :ghost="getDomainTier(domain) !== 'OPERATE'"
-                        @click="applyDomainTier(domain, 'OPERATE')"
-                      >
-                        业务操作
-                      </NButton>
-                      <NButton
-                        :type="getDomainTier(domain) === 'MANAGE' ? 'primary' : 'default'"
-                        :ghost="getDomainTier(domain) !== 'MANAGE'"
-                        @click="applyDomainTier(domain, 'MANAGE')"
-                      >
-                        全量管理
-                      </NButton>
-                    </NButtonGroup>
                   </div>
 
                   <!-- 展开后的页面与细粒度操作微调 -->
@@ -599,7 +595,7 @@ async function handleSubmit() {
                           :checked="isPageChecked(page)"
                           @update:checked="(val: boolean) => togglePage(page, val)"
                         >
-                          <span class="text-12px font-500">{{ formatMenuTitle(page.menuName) }}</span>
+                          <span class="ts-label-primary text-12px font-500">{{ formatMenuTitle(page.menuName) }}</span>
                         </NCheckbox>
                       </div>
                       <div class="page-item-actions">
@@ -610,9 +606,9 @@ async function handleSubmit() {
                           :checked="isActionChecked(act.menuId)"
                           @update:checked="(val: boolean) => toggleAction(page, act.menuId, val)"
                         >
-                          <span class="text-12px">{{ act.actionName }}</span>
+                          <span class="ts-label-secondary text-12px">{{ act.actionName }}</span>
                         </NCheckbox>
-                        <span v-if="page.actions.length === 0" class="text-12px opacity-50">仅页面访问</span>
+                        <span v-if="page.actions.length === 0" class="ts-label-tertiary text-12px">仅页面访问</span>
                       </div>
                     </div>
                   </div>
@@ -634,10 +630,10 @@ async function handleSubmit() {
                 <NAlert type="info" :bordered="false">
                   {{ impactPreview.hotReloadSummary }}
                 </NAlert>
-                <div class="flex flex-wrap gap-16px tabular-nums">
+                <div class="ts-label-secondary flex flex-wrap gap-16px tabular-nums">
                   <span>
                     在岗受影响人员：
-                    <strong>{{ impactPreview.affectedUserCount }}</strong>
+                    <strong class="ts-label-primary">{{ impactPreview.affectedUserCount }}</strong>
                     人
                   </span>
                   <span>
@@ -650,7 +646,7 @@ async function handleSubmit() {
                   </span>
                 </div>
                 <div v-if="impactPreview.sampleUsers.length > 0" class="flex flex-wrap items-center gap-6px">
-                  <span class="opacity-70">受影响人员示例：</span>
+                  <span class="ts-label-tertiary">受影响人员示例：</span>
                   <NTag v-for="u in impactPreview.sampleUsers" :key="u.userId" size="small" :bordered="false">
                     {{ u.nickName }}（{{ u.deptName || u.userName }}）
                   </NTag>
@@ -666,10 +662,12 @@ async function handleSubmit() {
 
       <template #footer>
         <div class="w-full flex items-center justify-between gap-12px">
-          <span class="text-12px opacity-70">变更采用集群纪元广播热生效，无需踢出在线干警</span>
+          <span class="footer-hint text-12px" :class="{ 'is-dark': themeStore.darkMode }">
+            变更采用集群纪元广播热生效，无需踢出在线干警
+          </span>
           <NSpace :size="12">
             <NButton @click="closeDrawer">{{ $t('common.cancel') }}</NButton>
-            <NButton type="primary" :loading="submitLoading" @click="handleSubmit">保存角色配置</NButton>
+            <NButton type="primary" :loading="submitLoading" @click="handleSubmit">{{ submitLabel }}</NButton>
           </NSpace>
         </div>
       </template>
@@ -678,68 +676,158 @@ async function handleSubmit() {
 </template>
 
 <style scoped>
+.role-drawer-root {
+  --ts-label-primary: #1d1d1f;
+  --ts-label-secondary: #515154;
+  --ts-label-tertiary: #6e6e73;
+  --ts-surface: #f8f9fb;
+  --ts-surface-header: rgba(15, 23, 42, 0.03);
+  --ts-hairline: rgba(15, 23, 42, 0.09);
+  --ts-seg-track: rgba(15, 23, 42, 0.06);
+  --ts-seg-thumb: #ffffff;
+  --ts-seg-active-text: #0e42d2;
+}
+
+.role-drawer-root.is-dark {
+  --ts-label-primary: #f5f5f7;
+  --ts-label-secondary: #b4b4bc;
+  --ts-label-tertiary: #9898a0;
+  --ts-surface: rgba(255, 255, 255, 0.035);
+  --ts-surface-header: rgba(255, 255, 255, 0.04);
+  --ts-hairline: rgba(255, 255, 255, 0.11);
+  --ts-seg-track: rgba(255, 255, 255, 0.07);
+  --ts-seg-thumb: rgba(107, 158, 255, 0.22);
+  --ts-seg-active-text: #8ab4ff;
+}
+
+.ts-label-primary {
+  color: var(--ts-label-primary);
+}
+
+.ts-label-secondary {
+  color: var(--ts-label-secondary);
+}
+
+.ts-label-tertiary {
+  color: var(--ts-label-tertiary);
+}
+
+.footer-hint {
+  color: #6e6e73;
+}
+
+.footer-hint.is-dark {
+  color: #9898a0;
+}
+
 .template-banner {
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid rgba(14, 66, 210, 0.18);
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(14, 66, 210, 0.16);
   background: rgba(14, 66, 210, 0.04);
 }
 
 .role-drawer-root.is-dark .template-banner {
-  border-color: rgba(107, 158, 255, 0.28);
+  border-color: rgba(107, 158, 255, 0.24);
   background: rgba(107, 158, 255, 0.08);
 }
 
 .section-card {
-  padding: 14px 16px;
-  border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  background: rgba(15, 23, 42, 0.015);
-}
-
-.role-drawer-root.is-dark .section-card {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--ts-hairline);
+  background: var(--ts-surface);
 }
 
 .section-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding-bottom: 10px;
   margin-bottom: 12px;
+  border-bottom: 1px solid var(--ts-hairline);
 }
 
 .section-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ts-label-primary);
 }
 
 .custom-dept-box {
-  border-top: 1px dashed var(--n-border-color, rgba(128, 128, 128, 0.2));
+  border-top: 1px dashed var(--ts-hairline);
 }
 
 .domain-row {
-  border-radius: 6px;
-  border: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.16));
+  border-radius: 8px;
+  border: 1px solid var(--ts-hairline);
   overflow: hidden;
+  background: transparent;
 }
 
 .domain-row-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  background: rgba(128, 128, 128, 0.04);
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--ts-surface-header);
 }
 
-.role-drawer-root.is-dark .domain-row-header {
-  background: rgba(255, 255, 255, 0.03);
+.domain-toggle-btn {
+  display: inline-flex;
+  flex: 1;
+  min-width: 180px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.hig-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--ts-seg-track);
+}
+
+.hig-seg-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ts-label-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.hig-seg-btn:hover {
+  color: var(--ts-label-primary);
+}
+
+.hig-seg-btn.is-active {
+  background: var(--ts-seg-thumb);
+  color: var(--ts-seg-active-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 .domain-row-body {
-  padding: 8px 12px 10px 28px;
-  border-top: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.12));
+  padding: 10px 12px 10px 28px;
+  border-top: 1px solid var(--ts-hairline);
   display: flex;
   flex-direction: column;
   gap: 8px;

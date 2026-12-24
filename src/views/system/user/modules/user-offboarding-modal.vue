@@ -65,6 +65,16 @@ const canSubmit = computed(() => {
   return true;
 });
 
+const submitLabel = computed(() => {
+  if (action.value === 'DELETE') {
+    return needTargetOwner.value ? '交接并删除账号' : '确认删除账号';
+  }
+  if (action.value === 'HANDOVER_ONLY') {
+    return '确认移交资产';
+  }
+  return needTargetOwner.value ? '交接并停用账号' : '确认停用账号';
+});
+
 async function loadInspectData() {
   if (!props.targetUser?.userId) return;
   action.value = props.defaultAction;
@@ -161,7 +171,9 @@ watch(visible, val => {
               <NTag v-for="item in domain.samples.slice(0, 5)" :key="item.id" size="tiny" :bordered="false">
                 {{ item.name || item.code }}
               </NTag>
-              <span v-if="domain.count > 5" class="text-12px opacity-65">等共 {{ domain.count }} 项...</span>
+              <span v-if="domain.count > 5" class="ts-meta-text text-12px tabular-nums">
+                等共 {{ domain.count }} 项…
+              </span>
             </div>
           </div>
         </div>
@@ -201,7 +213,7 @@ watch(visible, val => {
           :disabled="!canSubmit"
           @click="handleConfirm"
         >
-          确认执行
+          {{ submitLabel }}
         </NButton>
       </NSpace>
     </template>
@@ -209,14 +221,29 @@ watch(visible, val => {
 </template>
 
 <style scoped>
-.asset-domain-card {
-  padding: 10px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.18));
-  background: rgba(128, 128, 128, 0.03);
+.offboarding-root {
+  --ts-label-primary: #1d1d1f;
+  --ts-label-tertiary: #6e6e73;
+  --ts-surface: #f8f9fb;
+  --ts-hairline: rgba(15, 23, 42, 0.08);
 }
 
-.offboarding-root.is-dark .asset-domain-card {
-  background: rgba(255, 255, 255, 0.03);
+.offboarding-root.is-dark {
+  --ts-label-primary: #f5f5f7;
+  --ts-label-tertiary: #9898a0;
+  --ts-surface: rgba(255, 255, 255, 0.035);
+  --ts-hairline: rgba(255, 255, 255, 0.1);
+}
+
+.ts-meta-text {
+  color: var(--ts-label-tertiary);
+}
+
+.asset-domain-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ts-hairline);
+  background: var(--ts-surface);
+  color: var(--ts-label-primary);
 }
 </style>

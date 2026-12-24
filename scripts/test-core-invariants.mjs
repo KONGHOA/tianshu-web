@@ -382,11 +382,34 @@ function transpileAndRun(source, extraGlobals = {}) {
         false,
         `${path.relative(rootDir, file)} 禁止使用 var(--n-color) 作为卡片背景（Naive UI NSpin 会覆写 --n-color 为主蓝色）`
       );
+      assert.equal(
+        /\bopacity-(?:45|50)\b/.test(src),
+        false,
+        `${path.relative(rootDir, file)} 禁止使用 opacity-45/opacity-50 造成 WCAG AA 对比度不足`
+      );
+      assert.equal(
+        /<NDropdown\b[^>]*>\s*<ButtonIcon\b/.test(src),
+        false,
+        `${path.relative(rootDir, file)} 禁止 NDropdown 直接包裹 ButtonIcon（ButtonIcon 根为 NTooltip 碎片会导致下拉菜单定位偏移至 (0,0)，须包裹真实 DOM 节点）`
+      );
     }
   }
   const userIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/user/index.vue'), 'utf8');
   assert.ok(userIndexSrc.includes('maskPhoneNumber(row.phonenumber)'), '用户列表必须默认脱敏展示手机号');
   assert.ok(userIndexSrc.includes('maskPoliceNo(row.policeNo)'), '用户列表必须默认脱敏展示警号');
+  assert.ok(
+    userIndexSrc.includes('carbon:overflow-menu-horizontal'),
+    '用户列表更多操作必须使用统一离线 Carbon 图标 carbon:overflow-menu-horizontal'
+  );
+  assert.ok(
+    userIndexSrc.includes('placement="bottom-end"') && userIndexSrc.includes('#ff7b72'),
+    '用户列表更多操作菜单必须使用 bottom-end 锚点对齐并在深色模式采用高对比破坏性红 #ff7b72'
+  );
+  const offlinePluginSrc = fs.readFileSync(path.join(rootDir, 'build/plugins/iconify-offline.ts'), 'utf8');
+  assert.ok(
+    offlinePluginSrc.includes('resolved.startsWith(srcRoot)'),
+    'iconify-offline.ts 必须监听 src 源码变更自动重载离线图标包，防止 dev 热更新出现破碎爱心兜底图标'
+  );
 }
 
 process.stdout.write(

@@ -47,6 +47,7 @@ const { formRef, validate, restoreValidation } = useNaiveForm();
 const { createRequiredRule, patternRules } = useFormRules();
 
 const title = computed(() => (props.operateType === 'add' ? '新增政法用户账号' : '编辑用户账号与安全许可'));
+const submitLabel = computed(() => (props.operateType === 'add' ? '创建政法账号' : '保存账号变更'));
 
 type Model = Api.System.UserOperateParams;
 
@@ -372,7 +373,7 @@ watch(visible, val => {
         <NSpace :size="12">
           <NButton @click="closeDrawer">{{ $t('common.cancel') }}</NButton>
           <NButton type="primary" :loading="submitLoading" :disabled="hasBlockingPolicyViolation" @click="handleSubmit">
-            {{ $t('common.save') }}
+            {{ submitLabel }}
           </NButton>
         </NSpace>
       </template>
@@ -381,20 +382,30 @@ watch(visible, val => {
 </template>
 
 <style scoped>
-.section-card {
-  padding: 14px 16px;
-  border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  background: rgba(15, 23, 42, 0.015);
+.user-drawer-root {
+  --ts-label-primary: #1d1d1f;
+  --ts-surface: #f8f9fb;
+  --ts-hairline: rgba(15, 23, 42, 0.08);
 }
 
-.user-drawer-root.is-dark .section-card {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
+.user-drawer-root.is-dark {
+  --ts-label-primary: #f5f5f7;
+  --ts-surface: rgba(255, 255, 255, 0.035);
+  --ts-hairline: rgba(255, 255, 255, 0.1);
+}
+
+.section-card {
+  padding: 16px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--ts-hairline);
+  background: var(--ts-surface);
 }
 
 .section-title {
-  font-size: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ts-hairline);
+  font-size: 13px;
   font-weight: 600;
+  color: var(--ts-label-primary);
 }
 </style>

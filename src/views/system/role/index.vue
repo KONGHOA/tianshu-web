@@ -1,11 +1,12 @@
 <script setup lang="tsx">
 import { ref } from 'vue';
-import { NDivider, NTag } from 'naive-ui';
+import { NTag } from 'naive-ui';
 import { jsonClone } from '@sa/utils';
 import { useBoolean } from '@sa/hooks';
 import { dataScopeRecord } from '@/constants/business';
 import { fetchBatchDeleteRole, fetchGetRoleList, fetchUpdateRoleStatus } from '@/service/api/system/role';
 import { useAppStore } from '@/store/modules/app';
+import { useThemeStore } from '@/store/modules/theme';
 import { useAuth } from '@/hooks/business/auth';
 import { useDownload } from '@/hooks/business/download';
 import { defaultTransform, useNaivePaginatedTable, useTableOperate } from '@/hooks/common/table';
@@ -28,6 +29,7 @@ defineOptions({
 });
 
 const appStore = useAppStore();
+const themeStore = useThemeStore();
 const { download } = useDownload();
 const { hasAuth } = useAuth();
 
@@ -65,18 +67,18 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         key: 'roleName',
         title: '角色名称与标识',
         align: 'left',
-        minWidth: 200,
+        minWidth: 205,
         render: row => (
           <div class="flex flex-col gap-2px">
             <div class="flex items-center gap-6px">
-              <span class="font-500">{row.roleName}</span>
+              <span class="ts-label-primary font-500">{row.roleName}</span>
               {row.builtinFlag === '1' && (
                 <NTag size="tiny" type="warning" bordered={false}>
                   内置
                 </NTag>
               )}
             </div>
-            <span class="text-12px opacity-60 font-mono">{row.roleKey}</span>
+            <span class="ts-label-tertiary text-12px font-mono">{row.roleKey}</span>
           </div>
         )
       },
@@ -84,7 +86,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         key: 'roleCategory',
         title: '职责分类',
         align: 'center',
-        width: 110,
+        width: 108,
         render: row => {
           const meta = ROLE_CATEGORY_META[row.roleCategory ?? 'BUSINESS'] ?? ROLE_CATEGORY_META.BUSINESS;
           return (
@@ -98,7 +100,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         key: 'dataScope',
         title: '组织数据范围',
         align: 'center',
-        minWidth: 150,
+        minWidth: 148,
         render: row => (
           <NTag type="info" size="small" bordered={false}>
             {dataScopeRecord[row.dataScope]}
@@ -109,7 +111,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         key: 'maxClearanceLevel',
         title: '数据安全许可上限',
         align: 'center',
-        minWidth: 190,
+        minWidth: 200,
         render: row => {
           const lv = row.maxClearanceLevel ?? 'L1';
           const lvMeta = CLEARANCE_LEVEL_META[lv] ?? CLEARANCE_LEVEL_META.L1;
@@ -121,7 +123,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
               <NTag type={lvMeta.tagType} size="small" bordered={false}>
                 {lvMeta.shortLabel}
               </NTag>
-              <span class="whitespace-nowrap text-12px opacity-70">{modes}</span>
+              <span class="ts-label-secondary whitespace-nowrap text-12px">{modes}</span>
             </div>
           );
         }
@@ -130,7 +132,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         key: 'status',
         title: '状态',
         align: 'center',
-        width: 90,
+        width: 86,
         render(row) {
           return (
             <StatusSwitch
@@ -146,73 +148,59 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         key: 'createTime',
         title: '创建时间',
         align: 'center',
-        width: 165,
-        render: row => <span class="tabular-nums text-12px opacity-80">{row.createTime}</span>
+        width: 162,
+        render: row => <span class="ts-label-secondary tabular-nums text-12px">{row.createTime}</span>
       },
       {
         key: 'operate',
         title: $t('common.operate'),
         align: 'center',
-        width: 145,
+        width: 124,
         fixed: 'right',
         render: row => {
           if (String(row.roleId) === '1') {
-            return <span class="text-12px opacity-50">系统内置不可变</span>;
-          }
-
-          const buttons = [];
-          if (hasAuth('system:role:edit')) {
-            buttons.push(
-              <ButtonIcon
-                text
-                type="primary"
-                icon="material-symbols:drive-file-rename-outline-outline"
-                tooltipContent="配置权限与安全范围"
-                onClick={() => openEditRole(row.roleId)}
-              />
-            );
-            buttons.push(
-              <ButtonIcon
-                text
-                type="primary"
-                icon="material-symbols:assignment-ind-outline"
-                tooltipContent="分配用户"
-                onClick={() => handleAuthUser(row)}
-              />
-            );
-          }
-
-          if (row.builtinFlag === '1' && hasAuth('system:role:add')) {
-            buttons.push(
-              <ButtonIcon
-                text
-                type="primary"
-                icon="carbon:copy"
-                tooltipContent="复制为新角色"
-                onClick={() => openCloneRole(row)}
-              />
-            );
-          } else if (row.builtinFlag !== '1' && hasAuth('system:role:remove')) {
-            buttons.push(
-              <ButtonIcon
-                text
-                type="error"
-                icon="material-symbols:delete-outline"
-                tooltipContent={$t('common.delete')}
-                popconfirmContent={$t('common.confirmDelete')}
-                onPositiveClick={() => handleDelete(row.roleId)}
-              />
-            );
+            return <span class="ts-label-tertiary text-12px">内置保护</span>;
           }
 
           return (
-            <div class="flex-center gap-6px">
-              {buttons.map((btn, index) => (
-                <>
-                  {index !== 0 && <NDivider vertical />}
-                  {btn}
-                </>
-              ))}
+            <div class="flex-center gap-4px">
+              {hasAuth('system:role:edit') && (
+                <ButtonIcon
+                  class="hig-action-btn"
+                  type="primary"
+                  icon="carbon:edit"
+                  tooltipContent="配置权限与安全范围"
+                  onClick={() => openEditRole(row.roleId)}
+                />
+              )}
+              {hasAuth('system:role:edit') && (
+                <ButtonIcon
+                  class="hig-action-btn"
+                  type="primary"
+                  icon="carbon:user-multiple"
+                  tooltipContent="分配用户"
+                  onClick={() => handleAuthUser(row)}
+                />
+              )}
+              {row.builtinFlag === '1' && hasAuth('system:role:add') && (
+                <ButtonIcon
+                  class="hig-action-btn"
+                  type="default"
+                  icon="carbon:copy"
+                  tooltipContent="复制为新角色"
+                  onClick={() => openCloneRole(row)}
+                />
+              )}
+              {row.builtinFlag !== '1' && hasAuth('system:role:remove') && (
+                <ButtonIcon
+                  class="hig-action-btn"
+                  type="error"
+                  icon="carbon:trash-can"
+                  tooltipContent={$t('common.delete')}
+                  popconfirmContent={`确认删除自定义角色「${row.roleName}」？此操作不可撤销。`}
+                  onPositiveClick={() => handleDelete(row.roleId)}
+                />
+              )}
             </div>
           );
         }
@@ -278,7 +266,10 @@ function handleAuthUser(row: Api.System.Role) {
 </script>
 
 <template>
-  <div class="min-h-500px flex-col-stretch gap-16px overflow-hidden lt-sm:overflow-auto">
+  <div
+    class="rbac-page min-h-500px flex-col-stretch gap-16px overflow-hidden lt-sm:overflow-auto"
+    :class="{ 'is-dark': themeStore.darkMode }"
+  >
     <RoleSearch v-model:model="searchParams" @search="getDataByPage" />
     <NCard title="角色与权限治理" :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
       <template #header-extra>
@@ -300,6 +291,7 @@ function handleAuthUser(row: Api.System.Role) {
         :columns="columns"
         :data="data"
         size="small"
+        striped
         :flex-height="!appStore.isMobile"
         :scroll-x="scrollX"
         :loading="loading"
@@ -320,4 +312,35 @@ function handleAuthUser(row: Api.System.Role) {
   </div>
 </template>
 
-<style scoped></style>
+<style scoped>
+.rbac-page {
+  --ts-label-primary: #1d1d1f;
+  --ts-label-secondary: #515154;
+  --ts-label-tertiary: #6e6e73;
+}
+
+.rbac-page.is-dark {
+  --ts-label-primary: #f5f5f7;
+  --ts-label-secondary: #b4b4bc;
+  --ts-label-tertiary: #9898a0;
+}
+
+:deep(.ts-label-primary) {
+  color: var(--ts-label-primary);
+}
+
+:deep(.ts-label-secondary) {
+  color: var(--ts-label-secondary);
+}
+
+:deep(.ts-label-tertiary) {
+  color: var(--ts-label-tertiary);
+}
+
+:deep(.hig-action-btn) {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+}
+</style>

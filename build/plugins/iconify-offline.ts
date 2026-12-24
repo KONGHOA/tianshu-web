@@ -59,7 +59,7 @@ function iconExistsInCollection(raw: IconifyJSON, name: string): boolean {
   return Boolean(raw.icons?.[name] || raw.aliases?.[name]);
 }
 
-function buildOfflineIconModule(rootDir: string): { code: string; warnings: string[] } {
+function buildOfflineIconModule(rootDir: string): { code: string; warnings: string[]; hash: string } {
   const jsonDir = path.join(rootDir, 'node_modules/@iconify/json/json');
   const iconifyPkgPath = path.join(rootDir, 'node_modules/@iconify/json/package.json');
   const manifestPath = path.join(rootDir, MANIFEST_REL_PATH);
@@ -115,7 +115,7 @@ function buildOfflineIconModule(rootDir: string): { code: string; warnings: stri
     try {
       const cached = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as OfflineIconsCache;
       if (cached.hash === hash && typeof cached.code === 'string') {
-        return { code: cached.code, warnings: Array.isArray(cached.warnings) ? cached.warnings : [] };
+        return { code: cached.code, warnings: Array.isArray(cached.warnings) ? cached.warnings : [], hash };
       }
     } catch {
       // 忽略损坏缓存，重新构建
@@ -240,12 +240,14 @@ function buildOfflineIconModule(rootDir: string): { code: string; warnings: stri
     // 缓存写入失败不阻断构建
   }
 
-  return { code, warnings };
+  return { code, warnings, hash };
 }
 
 export function setupIconifyOfflinePlugin(): PluginOption {
   const rootDir = process.cwd();
+  const srcRoot = path.resolve(rootDir, 'src');
   const manifestPath = path.resolve(rootDir, MANIFEST_REL_PATH);
+  let lastBuiltHash = '';
 
   return {
     name: 'tianshu-iconify-offline',
@@ -258,7 +260,8 @@ export function setupIconifyOfflinePlugin(): PluginOption {
     },
     load(id) {
       if (id !== RESOLVED_VIRTUAL_ID) return null;
-      const { code, warnings } = buildOfflineIconModule(rootDir);
+      const { code, warnings, hash } = buildOfflineIconModule(rootDir);
+      lastBuiltHash = hash;
       for (const msg of warnings) {
         this.warn(msg);
       }
@@ -266,13 +269,34 @@ export function setupIconifyOfflinePlugin(): PluginOption {
     },
     configureServer(server) {
       server.watcher.add(manifestPath);
+      let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+      const triggerReloadIfChanged = (force: boolean) => {
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => {
+          if (!force) {
+            const { hash } = buildOfflineIconModule(rootDir);
+            if (hash === lastBuiltHash) return;
+          }
+          const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
+          if (mod) {
+            server.moduleGraph.invalidateModule(mod);
+          }
+          server.ws.send({ type: 'full-reload' });
+        }, 120);
+      };
+
       server.watcher.on('change', changedFile => {
-        if (path.resolve(changedFile) !== manifestPath) return;
-        const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
-        if (mod) {
-          server.moduleGraph.invalidateModule(mod);
+        const resolved = path.resolve(changedFile);
+        if (resolved === manifestPath) {
+          triggerReloadIfChanged(true);
+          return;
         }
-        server.ws.send({ type: 'full-reload' });
+        if (
+          resolved.startsWith(srcRoot) &&
+          (resolved.endsWith('.vue') || resolved.endsWith('.ts') || resolved.endsWith('.tsx'))
+        ) {
+          triggerReloadIfChanged(false);
+        }
       });
     }
   };

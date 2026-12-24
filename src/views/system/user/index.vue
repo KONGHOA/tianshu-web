@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import { computed, ref } from 'vue';
-import { NAvatar, NButton, NDivider, NDropdown, NEllipsis, NTag, NTooltip } from 'naive-ui';
+import { NAvatar, NButton, NDropdown, NEllipsis, NTag, NTooltip } from 'naive-ui';
 import type { DropdownOption } from 'naive-ui';
 import { useBoolean, useLoading } from '@sa/hooks';
 import { jsonClone } from '@sa/utils';
@@ -12,11 +12,13 @@ import {
   fetchUpdateUserStatus
 } from '@/service/api/system';
 import { useAppStore } from '@/store/modules/app';
+import { useThemeStore } from '@/store/modules/theme';
 import { defaultTransform, useNaivePaginatedTable, useTableOperate } from '@/hooks/common/table';
 import { useDict } from '@/hooks/business/dict';
 import { useAuth } from '@/hooks/business/auth';
 import { useDownload } from '@/hooks/business/download';
 import ButtonIcon from '@/components/custom/button-icon.vue';
+import SvgIcon from '@/components/custom/svg-icon.vue';
 import { $t } from '@/locales';
 import StatusSwitch from '@/components/custom/status-switch.vue';
 import DictTag from '@/components/custom/dict-tag.vue';
@@ -44,6 +46,7 @@ useDict('gov_catalog_police_biz');
 
 const { hasAuth } = useAuth();
 const appStore = useAppStore();
+const themeStore = useThemeStore();
 const { download } = useDownload();
 
 const { bool: importVisible, setTrue: openImportModal } = useBoolean();
@@ -69,16 +72,39 @@ const searchParams = ref<Api.System.UserSearchParams>({
   params: {}
 });
 
+function renderMenuIcon(icon: string, danger = false) {
+  const color = danger ? (themeStore.darkMode ? '#ff7b72' : '#cb2634') : undefined;
+  return () => <SvgIcon icon={icon} class="text-15px" style={color ? { color } : undefined} />;
+}
+
+/** 按 Apple HIG Menus 规范：同组统一图标、打开二级弹窗加省略号、危险操作前加分隔线且双主题对比度达 AA */
 function buildMoreMenuOptions(row: Api.System.User): DropdownOption[] {
   const opts: DropdownOption[] = [];
   if (hasAuth('system:user:edit')) {
-    opts.push({ label: '离岗资产交接', key: 'handover' });
+    opts.push({
+      label: '离岗资产交接…',
+      key: 'handover',
+      icon: renderMenuIcon('carbon:arrows-horizontal')
+    });
   }
   if (hasAuth('system:user:resetPwd')) {
-    opts.push({ label: '重置密码', key: 'resetPwd' });
+    opts.push({
+      label: '重置登录密码…',
+      key: 'resetPwd',
+      icon: renderMenuIcon('carbon:password')
+    });
   }
   if (hasAuth('system:user:remove') && String(row.userId) !== '1') {
-    opts.push({ label: '交接并删除账号', key: 'delete' });
+    if (opts.length > 0) {
+      opts.push({ type: 'divider', key: 'd-danger' });
+    }
+    const dangerColor = themeStore.darkMode ? '#ff7b72' : '#cb2634';
+    opts.push({
+      label: '交接并删除账号…',
+      key: 'delete',
+      icon: renderMenuIcon('carbon:trash-can', true),
+      props: { style: { color: dangerColor } }
+    });
   }
   return opts;
 }
@@ -120,14 +146,14 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
             </NAvatar>
             <div class="min-w-0 flex flex-col">
               <div class="flex items-center gap-6px">
-                <NEllipsis class="font-500">{row.nickName}</NEllipsis>
+                <NEllipsis class="ts-label-primary font-500">{row.nickName}</NEllipsis>
                 {row.policeNo && (
                   <NTag size="tiny" bordered={false} class="font-mono">
                     {maskPoliceNo(row.policeNo)}
                   </NTag>
                 )}
               </div>
-              <NEllipsis class="text-12px opacity-65 font-mono">{row.userName}</NEllipsis>
+              <NEllipsis class="ts-label-tertiary text-12px font-mono">{row.userName}</NEllipsis>
             </div>
           </div>
         )
@@ -139,13 +165,13 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         minWidth: 155,
         render: row => (
           <div class="flex flex-col gap-2px">
-            <NEllipsis>{row.deptName || '-'}</NEllipsis>
+            <NEllipsis class="ts-label-primary">{row.deptName || '-'}</NEllipsis>
             {row.policeCategory ? (
               <div>
                 <DictTag value={row.policeCategory} dictCode="gov_catalog_police_biz" />
               </div>
             ) : (
-              <span class="text-12px opacity-45">未设警种</span>
+              <span class="ts-label-tertiary text-12px">未设警种</span>
             )}
           </div>
         )
@@ -158,7 +184,7 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         render: row => {
           const roles = row.roles ?? [];
           if (roles.length === 0) {
-            return <span class="text-12px opacity-45">未分配角色</span>;
+            return <span class="ts-label-tertiary text-12px">未分配角色</span>;
           }
           const visibleRoles = roles.slice(0, 2);
           const extraRoles = roles.slice(2);
@@ -208,7 +234,11 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         title: '手机号（脱敏）',
         align: 'center',
         width: 125,
-        render: row => <span class="tabular-nums font-mono text-12px">{maskPhoneNumber(row.phonenumber)}</span>
+        render: row => (
+          <span class="ts-label-secondary tabular-nums font-mono text-12px">
+            {maskPhoneNumber(row.phonenumber)}
+          </span>
+        )
       },
       {
         key: 'validUntil',
@@ -244,49 +274,48 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
         key: 'operate',
         title: $t('common.operate'),
         align: 'center',
-        width: 135,
+        width: 118,
         fixed: 'right',
         render: row => {
-          const buttons = [];
-          if (hasAuth('system:user:query')) {
-            buttons.push(
-              <ButtonIcon
-                text
-                type="primary"
-                icon="carbon:security"
-                tooltipContent="权限实效透视沙箱"
-                onClick={() => openSimulate(row)}
-              />
-            );
-          }
-          if (String(row.userId) !== '1' && hasAuth('system:user:edit')) {
-            buttons.push(
-              <ButtonIcon
-                text
-                type="primary"
-                icon="material-symbols:drive-file-rename-outline-outline"
-                tooltipContent={$t('common.edit')}
-                onClick={() => edit(row.userId)}
-              />
-            );
-          }
           const moreOptions = String(row.userId) !== '1' ? buildMoreMenuOptions(row) : [];
-          if (moreOptions.length > 0) {
-            buttons.push(
-              <NDropdown trigger="click" options={moreOptions} onSelect={key => handleMoreAction(key, row)}>
-                <ButtonIcon text type="default" icon="ic:round-more-horiz" tooltipContent="更多操作" />
-              </NDropdown>
-            );
-          }
-
           return (
-            <div class="flex-center gap-6px">
-              {buttons.map((btn, index) => (
-                <>
-                  {index !== 0 && <NDivider vertical />}
-                  {btn}
-                </>
-              ))}
+            <div class="flex-center gap-4px">
+              {hasAuth('system:user:query') && (
+                <ButtonIcon
+                  class="hig-action-btn"
+                  type="primary"
+                  icon="carbon:security"
+                  tooltipContent="权限实效透视沙箱"
+                  onClick={() => openSimulate(row)}
+                />
+              )}
+              {String(row.userId) !== '1' && hasAuth('system:user:edit') && (
+                <ButtonIcon
+                  class="hig-action-btn"
+                  type="primary"
+                  icon="carbon:edit"
+                  tooltipContent="编辑账号与安全许可"
+                  onClick={() => edit(row.userId)}
+                />
+              )}
+              {moreOptions.length > 0 && (
+                <NDropdown
+                  trigger="click"
+                  placement="bottom-end"
+                  options={moreOptions}
+                  onSelect={key => handleMoreAction(key, row)}
+                >
+                  <span class="inline-flex">
+                    <ButtonIcon
+                      class="hig-action-btn"
+                      type="default"
+                      icon="carbon:overflow-menu-horizontal"
+                      tooltipContent="更多操作"
+                      tooltipPlacement="top"
+                    />
+                  </span>
+                </NDropdown>
+              )}
             </div>
           );
         }
@@ -433,7 +462,10 @@ function handleResetSearch() {
         </NTree>
       </NSpin>
     </template>
-    <div class="h-full flex-col-stretch gap-12px overflow-hidden lt-sm:overflow-auto">
+    <div
+      class="rbac-page h-full flex-col-stretch gap-12px overflow-hidden lt-sm:overflow-auto"
+      :class="{ 'is-dark': themeStore.darkMode }"
+    >
       <UserSearch v-model:model="searchParams" @reset="handleResetSearch" @search="getDataByPage" />
       <TableRowCheckAlert v-model:checked-row-keys="checkedRowKeys" />
       <NCard title="政法用户与授权台账" :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
@@ -465,6 +497,7 @@ function handleResetSearch() {
           :columns="columns"
           :data="data"
           size="small"
+          striped
           :flex-height="!appStore.isMobile"
           :scroll-x="scrollX"
           :loading="loading"
@@ -496,6 +529,37 @@ function handleResetSearch() {
 </template>
 
 <style scoped lang="scss">
+.rbac-page {
+  --ts-label-primary: #1d1d1f;
+  --ts-label-secondary: #515154;
+  --ts-label-tertiary: #6e6e73;
+}
+
+.rbac-page.is-dark {
+  --ts-label-primary: #f5f5f7;
+  --ts-label-secondary: #b4b4bc;
+  --ts-label-tertiary: #9898a0;
+}
+
+:deep(.ts-label-primary) {
+  color: var(--ts-label-primary);
+}
+
+:deep(.ts-label-secondary) {
+  color: var(--ts-label-secondary);
+}
+
+:deep(.ts-label-tertiary) {
+  color: var(--ts-label-tertiary);
+}
+
+:deep(.hig-action-btn) {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+}
+
 .dept-tree {
   .n-button {
     --n-padding: 8px !important;
