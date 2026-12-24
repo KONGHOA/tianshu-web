@@ -3,6 +3,7 @@ import { ref, toRaw } from 'vue';
 import { jsonClone } from '@sa/utils';
 import { useNaiveForm } from '@/hooks/common/form';
 import { $t } from '@/locales';
+import { ROLE_CATEGORY_OPTIONS } from '../../shared/rbac-helpers';
 
 defineOptions({
   name: 'RoleSearch'
@@ -50,24 +51,32 @@ async function search() {
 <template>
   <NCard :bordered="false" size="small" class="card-wrapper">
     <NCollapse>
-      <NCollapseItem :title="$t('common.search')" name="user-search">
+      <NCollapseItem :title="$t('common.search')" name="role-search">
         <NForm ref="formRef" :model="model" label-placement="left" :label-width="80">
           <NGrid responsive="screen" item-responsive>
             <NFormItemGi span="24 s:12 m:6" label="角色名称" path="roleName" class="pr-24px">
-              <NInput v-model:value="model.roleName" :placeholder="$t('page.system.role.form.roleName.required')" />
+              <NInput v-model:value="model.roleName" placeholder="请输入角色名称" clearable />
             </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:6" label="权限字符" path="roleKey" class="pr-24px">
-              <NInput v-model:value="model.roleKey" :placeholder="$t('page.system.role.form.roleKey.required')" />
+            <NFormItemGi span="24 s:12 m:6" label="角色标识" path="roleKey" class="pr-24px">
+              <NInput v-model:value="model.roleKey" placeholder="请输入角色标识" clearable />
+            </NFormItemGi>
+            <NFormItemGi span="24 s:12 m:6" label="职责分类" path="roleCategory" class="pr-24px">
+              <NSelect
+                v-model:value="model.roleCategory"
+                :options="ROLE_CATEGORY_OPTIONS"
+                placeholder="全部职责分类"
+                clearable
+              />
             </NFormItemGi>
             <NFormItemGi span="24 s:12 m:6" label="角色状态" path="status" class="pr-24px">
               <DictSelect
                 v-model:value="model.status"
-                :placeholder="$t('page.system.role.form.status.required')"
+                placeholder="全部状态"
                 dict-code="sys_normal_disable"
                 clearable
               />
             </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:6" label="创建时间" path="createTime" class="pr-24px">
+            <NFormItemGi span="24 s:12 m:12" label="创建时间" path="createTime" class="pr-24px">
               <NDatePicker
                 v-model:formatted-value="dateRangeCreateTime"
                 type="datetimerange"
@@ -77,7 +86,7 @@ async function search() {
                 @update:formatted-value="onDateRangeCreateTimeUpdate"
               />
             </NFormItemGi>
-            <NFormItemGi span="24" class="pr-24px">
+            <NFormItemGi span="24 s:12 m:12" class="pr-24px">
               <NSpace class="w-full" justify="end">
                 <NButton @click="reset">
                   <template #icon>

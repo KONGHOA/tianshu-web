@@ -1,9 +1,16 @@
 <script setup lang="tsx">
 import { computed, ref } from 'vue';
-import { NAvatar, NButton, NDivider, NEllipsis } from 'naive-ui';
+import { NAvatar, NButton, NDivider, NDropdown, NEllipsis, NTag, NTooltip } from 'naive-ui';
+import type { DropdownOption } from 'naive-ui';
 import { useBoolean, useLoading } from '@sa/hooks';
 import { jsonClone } from '@sa/utils';
-import { fetchBatchDeleteUser, fetchGetDeptTree, fetchGetUserList, fetchUpdateUserStatus } from '@/service/api/system';
+import {
+  fetchBatchDeleteUser,
+  fetchGetDeptTree,
+  fetchGetUserList,
+  fetchInspectUserOffboardingAssets,
+  fetchUpdateUserStatus
+} from '@/service/api/system';
 import { useAppStore } from '@/store/modules/app';
 import { defaultTransform, useNaivePaginatedTable, useTableOperate } from '@/hooks/common/table';
 import { useDict } from '@/hooks/business/dict';
@@ -13,9 +20,18 @@ import ButtonIcon from '@/components/custom/button-icon.vue';
 import { $t } from '@/locales';
 import StatusSwitch from '@/components/custom/status-switch.vue';
 import DictTag from '@/components/custom/dict-tag.vue';
+import {
+  CLEARANCE_LEVEL_META,
+  ROLE_CATEGORY_META,
+  maskPhoneNumber,
+  maskPoliceNo,
+  resolveValidUntilMeta
+} from '../shared/rbac-helpers';
 import UserOperateDrawer from './modules/user-operate-drawer.vue';
 import UserImportModal from './modules/user-import-modal.vue';
 import UserPasswordDrawer from './modules/user-password-drawer.vue';
+import UserOffboardingModal from './modules/user-offboarding-modal.vue';
+import UserSimulateDrawer from './modules/user-simulate-drawer.vue';
 import UserSearch from './modules/user-search.vue';
 
 defineOptions({
@@ -24,6 +40,7 @@ defineOptions({
 
 useDict('sys_user_sex');
 useDict('sys_normal_disable');
+useDict('gov_catalog_police_biz');
 
 const { hasAuth } = useAuth();
 const appStore = useAppStore();
@@ -31,6 +48,12 @@ const { download } = useDownload();
 
 const { bool: importVisible, setTrue: openImportModal } = useBoolean();
 const { bool: passwordVisible, setTrue: openPasswordDrawer } = useBoolean();
+const { bool: offboardingVisible, setTrue: openOffboardingModal } = useBoolean();
+const { bool: simulateVisible, setTrue: openSimulateDrawer } = useBoolean();
+
+const offboardingTarget = ref<Api.System.User | null>(null);
+const offboardingDefaultAction = ref<'HANDOVER_ONLY' | 'DISABLE' | 'DELETE'>('DISABLE');
+const simulateTarget = ref<Api.System.User | null>(null);
 
 const searchParams = ref<Api.System.UserSearchParams>({
   pageNum: 1,
@@ -38,10 +61,37 @@ const searchParams = ref<Api.System.UserSearchParams>({
   deptId: null,
   userName: null,
   nickName: null,
+  policeNo: null,
+  policeCategory: null,
+  clearanceLevel: null,
   phonenumber: null,
   status: null,
   params: {}
 });
+
+function buildMoreMenuOptions(row: Api.System.User): DropdownOption[] {
+  const opts: DropdownOption[] = [];
+  if (hasAuth('system:user:edit')) {
+    opts.push({ label: '离岗资产交接', key: 'handover' });
+  }
+  if (hasAuth('system:user:resetPwd')) {
+    opts.push({ label: '重置密码', key: 'resetPwd' });
+  }
+  if (hasAuth('system:user:remove') && String(row.userId) !== '1') {
+    opts.push({ label: '交接并删除账号', key: 'delete' });
+  }
+  return opts;
+}
+
+function handleMoreAction(key: string | number, row: Api.System.User) {
+  if (key === 'handover') {
+    openOffboarding(row, 'HANDOVER_ONLY');
+  } else if (key === 'resetPwd') {
+    handleResetPwd(row.userId);
+  } else if (key === 'delete') {
+    openOffboarding(row, 'DELETE');
+  }
+}
 
 const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagination, scrollX } =
   useNaivePaginatedTable({
@@ -55,91 +105,162 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
       {
         type: 'selection',
         align: 'center',
-        width: 48
+        width: 44,
+        disabled: row => String(row.userId) === '1'
       },
       {
         key: 'userName',
-        title: $t('page.system.user.userName'),
+        title: '干警与账号',
         align: 'left',
-        width: 220,
-        ellipsis: true,
-        render: row => {
-          return (
-            <div class="flex items-center justify-center gap-2">
-              <NAvatar src={row.avatar} class="bg-primary">
-                {row.avatar ? undefined : row.nickName.charAt(0)}
-              </NAvatar>
-              <div class="max-w-160px flex flex-col">
-                <NEllipsis>{row.userName}</NEllipsis>
-                <NEllipsis>{row.nickName}</NEllipsis>
+        minWidth: 195,
+        render: row => (
+          <div class="flex items-center gap-10px">
+            <NAvatar src={row.avatar} size="small" round class="bg-primary shrink-0">
+              {row.avatar ? undefined : (row.nickName || row.userName || '?').charAt(0)}
+            </NAvatar>
+            <div class="min-w-0 flex flex-col">
+              <div class="flex items-center gap-6px">
+                <NEllipsis class="font-500">{row.nickName}</NEllipsis>
+                {row.policeNo && (
+                  <NTag size="tiny" bordered={false} class="font-mono">
+                    {maskPoliceNo(row.policeNo)}
+                  </NTag>
+                )}
               </div>
+              <NEllipsis class="text-12px opacity-65 font-mono">{row.userName}</NEllipsis>
+            </div>
+          </div>
+        )
+      },
+      {
+        key: 'deptName',
+        title: '机构与警种',
+        align: 'left',
+        minWidth: 155,
+        render: row => (
+          <div class="flex flex-col gap-2px">
+            <NEllipsis>{row.deptName || '-'}</NEllipsis>
+            {row.policeCategory ? (
+              <div>
+                <DictTag value={row.policeCategory} dictCode="gov_catalog_police_biz" />
+              </div>
+            ) : (
+              <span class="text-12px opacity-45">未设警种</span>
+            )}
+          </div>
+        )
+      },
+      {
+        key: 'roles',
+        title: '岗位角色',
+        align: 'left',
+        minWidth: 175,
+        render: row => {
+          const roles = row.roles ?? [];
+          if (roles.length === 0) {
+            return <span class="text-12px opacity-45">未分配角色</span>;
+          }
+          const visibleRoles = roles.slice(0, 2);
+          const extraRoles = roles.slice(2);
+          return (
+            <div class="flex flex-wrap items-center gap-4px">
+              {visibleRoles.map(role => {
+                const catMeta = ROLE_CATEGORY_META[role.roleCategory ?? 'BUSINESS'];
+                return (
+                  <NTag key={role.roleId} size="small" type={catMeta?.tagType ?? 'default'} bordered={false}>
+                    {role.roleName}
+                  </NTag>
+                );
+              })}
+              {extraRoles.length > 0 && (
+                <NTooltip trigger="hover">
+                  {{
+                    trigger: () => (
+                      <NTag size="small" bordered={false} class="tabular-nums">
+                        +{extraRoles.length}
+                      </NTag>
+                    ),
+                    default: () => extraRoles.map(r => r.roleName).join('、')
+                  }}
+                </NTooltip>
+              )}
             </div>
           );
         }
       },
       {
-        key: 'sex',
-        title: $t('page.system.user.sex'),
+        key: 'clearanceLevel',
+        title: '安全许可',
         align: 'center',
-        width: 80,
-        ellipsis: true,
-        render(row) {
-          return <DictTag value={row.sex} dictCode="sys_user_sex" />;
+        width: 112,
+        render: row => {
+          const lv = row.clearanceLevel ?? 'L1';
+          const meta = CLEARANCE_LEVEL_META[lv] ?? CLEARANCE_LEVEL_META.L1;
+          return (
+            <NTag type={meta.tagType} size="small" bordered={false}>
+              {meta.shortLabel}
+            </NTag>
+          );
         }
       },
       {
-        key: 'deptName',
-        title: $t('page.system.user.deptName'),
-        align: 'center',
-        width: 120,
-        ellipsis: true
-      },
-      {
-        key: 'email',
-        title: $t('page.system.user.email'),
-        align: 'center',
-        width: 120,
-        ellipsis: true
-      },
-      {
         key: 'phonenumber',
-        title: $t('page.system.user.phonenumber'),
+        title: '手机号（脱敏）',
         align: 'center',
-        width: 120,
-        ellipsis: true
+        width: 125,
+        render: row => <span class="tabular-nums font-mono text-12px">{maskPhoneNumber(row.phonenumber)}</span>
+      },
+      {
+        key: 'validUntil',
+        title: '账号有效期',
+        align: 'center',
+        width: 105,
+        render: row => {
+          const meta = resolveValidUntilMeta(row.validUntil);
+          return (
+            <NTag type={meta.tagType} size="small" bordered={false} class="tabular-nums">
+              {meta.label}
+            </NTag>
+          );
+        }
       },
       {
         key: 'status',
-        title: $t('page.system.user.status'),
+        title: '状态',
         align: 'center',
-        width: 80,
+        width: 78,
         render(row) {
           return (
             <StatusSwitch
               v-model:value={row.status}
-              disabled={row.userId === 1}
-              info={row.userName}
+              disabled={String(row.userId) === '1'}
+              info={row.nickName || row.userName}
               onSubmitted={(value, callback) => handleStatusChange(row, value, callback)}
             />
           );
         }
       },
       {
-        key: 'createTime',
-        title: $t('page.system.user.createTime'),
-        align: 'center',
-        width: 120
-      },
-      {
         key: 'operate',
         title: $t('common.operate'),
         align: 'center',
-        width: 150,
+        width: 135,
+        fixed: 'right',
         render: row => {
-          if (row.userId === 1) return null;
-
-          const editBtn = () => {
-            return (
+          const buttons = [];
+          if (hasAuth('system:user:query')) {
+            buttons.push(
+              <ButtonIcon
+                text
+                type="primary"
+                icon="carbon:security"
+                tooltipContent="权限实效透视沙箱"
+                onClick={() => openSimulate(row)}
+              />
+            );
+          }
+          if (String(row.userId) !== '1' && hasAuth('system:user:edit')) {
+            buttons.push(
               <ButtonIcon
                 text
                 type="primary"
@@ -148,40 +269,18 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
                 onClick={() => edit(row.userId)}
               />
             );
-          };
-
-          const passwordBtn = () => {
-            return (
-              <ButtonIcon
-                text
-                type="primary"
-                icon="material-symbols:key-vertical-outline"
-                tooltipContent="重置密码"
-                onClick={() => handleResetPwd(row.userId)}
-              />
+          }
+          const moreOptions = String(row.userId) !== '1' ? buildMoreMenuOptions(row) : [];
+          if (moreOptions.length > 0) {
+            buttons.push(
+              <NDropdown trigger="click" options={moreOptions} onSelect={key => handleMoreAction(key, row)}>
+                <ButtonIcon text type="default" icon="ic:round-more-horiz" tooltipContent="更多操作" />
+              </NDropdown>
             );
-          };
-
-          const deleteBtn = () => {
-            return (
-              <ButtonIcon
-                text
-                type="error"
-                icon="material-symbols:delete-outline"
-                tooltipContent={$t('common.delete')}
-                popconfirmContent={$t('common.confirmDelete')}
-                onPositiveClick={() => handleDelete(row.userId)}
-              />
-            );
-          };
-
-          const buttons = [];
-          if (hasAuth('system:user:edit')) buttons.push(editBtn());
-          if (hasAuth('system:user:resetPwd')) buttons.push(passwordBtn());
-          if (hasAuth('system:user:remove')) buttons.push(deleteBtn());
+          }
 
           return (
-            <div class="flex-center gap-8px">
+            <div class="flex-center gap-6px">
               {buttons.map((btn, index) => (
                 <>
                   {index !== 0 && <NDivider vertical />}
@@ -195,21 +294,13 @@ const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagi
     ]
   });
 
-const { drawerVisible, operateType, editingData, handleAdd, handleEdit, checkedRowKeys, onBatchDeleted, onDeleted } =
+const { drawerVisible, operateType, editingData, handleAdd, handleEdit, checkedRowKeys, onBatchDeleted } =
   useTableOperate(data, 'userId', getData);
 
 async function handleBatchDelete() {
-  // request
   const { error } = await fetchBatchDeleteUser(checkedRowKeys.value);
   if (error) return;
   onBatchDeleted();
-}
-
-async function handleDelete(userId: CommonType.IdType) {
-  // request
-  const { error } = await fetchBatchDeleteUser([userId]);
-  if (error) return;
-  onDeleted();
 }
 
 async function edit(userId: CommonType.IdType) {
@@ -220,6 +311,17 @@ async function handleResetPwd(userId: CommonType.IdType) {
   const findItem = data.value.find(item => item.userId === userId) || null;
   editingData.value = jsonClone(findItem);
   openPasswordDrawer();
+}
+
+function openOffboarding(row: Api.System.User, defaultAction: 'HANDOVER_ONLY' | 'DISABLE' | 'DELETE') {
+  offboardingTarget.value = jsonClone(row);
+  offboardingDefaultAction.value = defaultAction;
+  openOffboardingModal();
+}
+
+function openSimulate(row: Api.System.User) {
+  simulateTarget.value = jsonClone(row);
+  openSimulateDrawer();
 }
 
 const { loading: treeLoading, startLoading: startTreeLoading, endLoading: endTreeLoading } = useLoading();
@@ -253,12 +355,22 @@ function handleImport() {
   openImportModal();
 }
 
-/** 处理状态切换 */
+/** 停用前自动检查跨模块在手资产：有阻塞资产则引导进入离岗交接向导，零孤儿任务 */
 async function handleStatusChange(
   row: Api.System.User,
   value: Api.Common.EnableStatus,
   callback: (flag: boolean) => void
 ) {
+  if (value === '1') {
+    const { data: inspect, error: inspectErr } = await fetchInspectUserOffboardingAssets(row.userId);
+    if (!inspectErr && inspect && inspect.blockingAssetCount > 0) {
+      callback(false);
+      window.$message?.warning(`该用户名下有 ${inspect.blockingAssetCount} 项在手责任资产，请先完成离岗交接`);
+      openOffboarding(row, 'DISABLE');
+      return;
+    }
+  }
+
   const { error } = await fetchUpdateUserStatus({
     userId: row.userId,
     status: value
@@ -267,7 +379,9 @@ async function handleStatusChange(
   callback(!error);
 
   if (!error) {
-    window.$message?.success($t('page.system.user.statusChangeSuccess'));
+    window.$message?.success(
+      value === '1' ? '账号已停用，在线会话已即时撤销' : $t('page.system.user.statusChangeSuccess')
+    );
     getData();
   }
 }
@@ -278,9 +392,7 @@ function handleExport() {
 
 const expandedKeys = ref<CommonType.IdType[]>([100]);
 
-const selectable = computed(() => {
-  return !loading.value;
-});
+const selectable = computed(() => !loading.value);
 
 function handleResetSearch() {
   selectedKeys.value = [];
@@ -324,7 +436,7 @@ function handleResetSearch() {
     <div class="h-full flex-col-stretch gap-12px overflow-hidden lt-sm:overflow-auto">
       <UserSearch v-model:model="searchParams" @reset="handleResetSearch" @search="getDataByPage" />
       <TableRowCheckAlert v-model:checked-row-keys="checkedRowKeys" />
-      <NCard :title="$t('page.system.user.title')" :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
+      <NCard title="政法用户与授权台账" :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
         <template #header-extra>
           <TableHeaderOperation
             v-model:columns="columnChecks"
@@ -371,6 +483,13 @@ function handleResetSearch() {
           @submitted="getDataByPage"
         />
         <UserPasswordDrawer v-model:visible="passwordVisible" :row-data="editingData" />
+        <UserOffboardingModal
+          v-model:visible="offboardingVisible"
+          :target-user="offboardingTarget"
+          :default-action="offboardingDefaultAction"
+          @completed="getData"
+        />
+        <UserSimulateDrawer v-model:visible="simulateVisible" :target-user="simulateTarget" />
       </NCard>
     </div>
   </TableSiderLayout>

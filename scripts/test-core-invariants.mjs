@@ -288,6 +288,107 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 6. 角色/用户权限政法安全不变量：脱敏展示、SoD 冲突、外协硬限与禁露框架注解文案 ----------
+{
+  const rbacPath = path.join(rootDir, 'src/views/system/shared/rbac-helpers.ts');
+  const rbacSource = fs.readFileSync(rbacPath, 'utf8');
+  const rbac = transpileAndRun(rbacSource);
+
+  // 6a. 手机号与警号列表默认脱敏
+  assert.equal(rbac.maskPhoneNumber('13812345678'), '138****5678');
+  assert.equal(rbac.maskPhoneNumber('138****5678'), '138****5678');
+  assert.equal(rbac.maskPhoneNumber(''), '-');
+  assert.equal(rbac.maskPoliceNo('430188'), '43**88');
+  assert.equal(rbac.maskPoliceNo('TS998203'), 'TS****03');
+  assert.equal(rbac.maskPoliceNo(null), '-');
+
+  // 6b. 三员互斥与动态 SoD 规则预检测
+  const threeAdminConflict = rbac.detectSodConflicts(
+    [
+      { roleKey: 'sys_admin', roleName: '系统管理员' },
+      { roleKey: 'sec_admin', roleName: '安全保密员' }
+    ],
+    []
+  );
+  assert.equal(threeAdminConflict.length, 1);
+  assert.equal(threeAdminConflict[0].enforceMode, 'HARD_DENY');
+
+  const catalogConflict = rbac.detectSodConflicts(
+    [
+      { roleKey: 'catalog_admin', roleName: '数据目录管理员' },
+      { roleKey: 'catalog_approver', roleName: '目录与共享审批员' }
+    ],
+    [
+      {
+        ruleCode: 'SOD_CATALOG_ADMIN_APPROVE',
+        ruleName: '目录治理互斥',
+        roleKeyA: 'catalog_admin',
+        roleKeyB: 'catalog_approver',
+        enforceMode: 'HARD_DENY'
+      }
+    ]
+  );
+  assert.equal(catalogConflict.length, 1);
+
+  // 6c. 驻场外协硬限校验（必填有效期、许可 <= L2、获取方式仅 04）
+  const vendorRole = [{ roleKey: 'vendor_engineer', roleCategory: 'EXTERNAL' }];
+  assert.equal(rbac.checkVendorConstraintViolations(vendorRole, 'L3', ['01', '04'], null).length, 3);
+  assert.equal(rbac.checkVendorConstraintViolations(vendorRole, 'L2', ['04'], '2027-01-01 00:00:00').length, 0);
+
+  // 6d. 账号有效期倒计时徽章
+  const nowMs = Date.parse('2026-12-24T12:00:00Z');
+  assert.equal(rbac.resolveValidUntilMeta(null, nowMs).label, '长期有效');
+  assert.equal(rbac.resolveValidUntilMeta('2026-12-20 00:00:00', nowMs).expired, true);
+  assert.equal(rbac.resolveValidUntilMeta('2026-12-28 00:00:00', nowMs).expiringSoon, true);
+
+  // 6e. 11 域 4 档矩阵状态推断
+  assert.equal(
+    rbac.inferMatrixDomainTier(new Set(['1', '2']), ['1', '2'], ['1', '2', '3'], ['1', '2', '3', '4']),
+    'VIEW'
+  );
+  assert.equal(
+    rbac.inferMatrixDomainTier(new Set(['1', '2', '3']), ['1', '2'], ['1', '2', '3'], ['1', '2', '3', '4']),
+    'OPERATE'
+  );
+  assert.equal(
+    rbac.inferMatrixDomainTier(new Set(['1', '2', '3', '4']), ['1', '2'], ['1', '2', '3'], ['1', '2', '3', '4']),
+    'MANAGE'
+  );
+  assert.equal(
+    rbac.inferMatrixDomainTier(new Set(['1', '4']), ['1', '2'], ['1', '2', '3'], ['1', '2', '3', '4']),
+    'CUSTOM'
+  );
+
+  // 6f. 源码红线守卫：角色/用户页严禁暴露 @SaCheckRole 裸框架注解，用户列表必须走脱敏渲染
+  const walkSystemVue = dir => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkSystemVue(full));
+      else if (entry.name.endsWith('.vue')) out.push(full);
+    }
+    return out;
+  };
+  for (const dir of ['src/views/system/role', 'src/views/system/user']) {
+    for (const file of walkSystemVue(path.join(rootDir, dir))) {
+      const src = fs.readFileSync(file, 'utf8');
+      assert.equal(
+        /@SaCheck(?:Role|Permission)\b/.test(src),
+        false,
+        `${path.relative(rootDir, file)} 禁止向用户界面暴露框架注解文案 @SaCheckRole / @SaCheckPermission`
+      );
+      assert.equal(
+        /background(?:-color)?\s*:\s*var\(--n-color\b/.test(src),
+        false,
+        `${path.relative(rootDir, file)} 禁止使用 var(--n-color) 作为卡片背景（Naive UI NSpin 会覆写 --n-color 为主蓝色）`
+      );
+    }
+  }
+  const userIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/user/index.vue'), 'utf8');
+  assert.ok(userIndexSrc.includes('maskPhoneNumber(row.phonenumber)'), '用户列表必须默认脱敏展示手机号');
+  assert.ok(userIndexSrc.includes('maskPoliceNo(row.policeNo)'), '用户列表必须默认脱敏展示警号');
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥）\n'
 );

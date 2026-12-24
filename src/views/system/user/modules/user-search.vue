@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, toRaw } from 'vue';
-import { NDatePicker } from 'naive-ui';
+import { toRaw } from 'vue';
 import { jsonClone } from '@sa/utils';
 import { useNaiveForm } from '@/hooks/common/form';
 import { $t } from '@/locales';
+import { CLEARANCE_LEVEL_OPTIONS } from '../../shared/rbac-helpers';
 
 defineOptions({
   name: 'UserSearch'
@@ -22,19 +22,8 @@ const model = defineModel<Api.System.UserSearchParams>('model', { required: true
 
 const defaultModel = jsonClone(toRaw(model.value));
 
-const dateRangeCreateTime = ref<[string, string] | null>(null);
-
-function onDateRangeCreateTimeUpdate(value: [string, string] | null) {
-  model.value.params = {
-    ...model.value.params,
-    beginTime: value?.[0],
-    endTime: value?.[1]
-  };
-}
-
 function resetModel() {
-  dateRangeCreateTime.value = null;
-  Object.assign(model.value, defaultModel);
+  Object.assign(model.value, jsonClone(defaultModel));
 }
 
 async function reset() {
@@ -53,49 +42,42 @@ async function search() {
   <NCard :bordered="false" size="small" class="table-search card-wrapper">
     <NCollapse>
       <NCollapseItem :title="$t('common.search')" name="user-search">
-        <NForm ref="formRef" :model="model" label-placement="left" :label-width="80">
+        <NForm ref="formRef" :model="model" label-placement="left" :label-width="76">
           <NGrid responsive="screen" item-responsive>
-            <NFormItemGi span="24 s:12 m:6" :label="$t('page.system.user.userName')" path="userName" class="pr-24px">
-              <NInput v-model:value="model.userName" :placeholder="$t('page.system.user.form.userName.required')" />
+            <NFormItemGi span="24 s:12 m:6" label="账号/姓名" path="nickName" class="pr-20px">
+              <NInput v-model:value="model.nickName" placeholder="请输入姓名或昵称" clearable />
             </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:6" :label="$t('page.system.user.nickName')" path="nickName" class="pr-24px">
-              <NInput v-model:value="model.nickName" :placeholder="$t('page.system.user.form.nickName.required')" />
+            <NFormItemGi span="24 s:12 m:6" label="警号" path="policeNo" class="pr-20px">
+              <NInput v-model:value="model.policeNo" placeholder="请输入警号" clearable />
             </NFormItemGi>
-            <NFormItemGi
-              span="24 s:12 m:6"
-              :label="$t('page.system.user.phonenumber')"
-              path="phonenumber"
-              class="pr-24px"
-            >
-              <NInput
-                v-model:value="model.phonenumber"
-                :placeholder="$t('page.system.user.form.phonenumber.required')"
+            <NFormItemGi span="24 s:12 m:6" label="所属警种" path="policeCategory" class="pr-20px">
+              <DictSelect
+                v-model:value="model.policeCategory"
+                placeholder="全部警种"
+                dict-code="gov_catalog_police_biz"
+                clearable
               />
             </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:6" :label="$t('page.system.user.status')" path="status" class="pr-24px">
+            <NFormItemGi span="24 s:12 m:6" label="安全许可" path="clearanceLevel" class="pr-20px">
+              <NSelect
+                v-model:value="model.clearanceLevel"
+                :options="CLEARANCE_LEVEL_OPTIONS"
+                placeholder="全部许可级别"
+                clearable
+              />
+            </NFormItemGi>
+            <NFormItemGi span="24 s:12 m:6" label="登录账号" path="userName" class="pr-20px">
+              <NInput v-model:value="model.userName" placeholder="请输入登录账号" clearable />
+            </NFormItemGi>
+            <NFormItemGi span="24 s:12 m:6" label="账号状态" path="status" class="pr-20px">
               <DictSelect
                 v-model:value="model.status"
-                :placeholder="$t('page.system.user.form.status.required')"
+                placeholder="全部状态"
                 dict-code="sys_normal_disable"
                 clearable
               />
             </NFormItemGi>
-            <NFormItemGi
-              span="24 s:12 m:12"
-              :label="$t('page.system.user.createTime')"
-              path="createTime"
-              class="pr-24px"
-            >
-              <NDatePicker
-                v-model:formatted-value="dateRangeCreateTime"
-                type="datetimerange"
-                value-format="yyyy-MM-dd HH:mm:ss"
-                clearable
-                :default-time="['00:00:00', '23:59:59']"
-                @update:formatted-value="onDateRangeCreateTimeUpdate"
-              />
-            </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:12" class="pr-24px">
+            <NFormItemGi span="24 s:24 m:12" class="pr-20px">
               <NSpace class="w-full" justify="end">
                 <NButton @click="reset">
                   <template #icon>
