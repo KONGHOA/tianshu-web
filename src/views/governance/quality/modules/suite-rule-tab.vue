@@ -3,6 +3,7 @@ import { computed, h, onMounted, ref, watch } from 'vue';
 import { NButton, NPopconfirm, NSpace, NSwitch, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
+  fetchBatchCommitDeriveDqcRules,
   fetchCommitDeriveDqcRules,
   fetchDeleteDqcRule,
   fetchDeleteDqcSuite,
@@ -135,6 +136,7 @@ const deriveTableId = ref<CommonType.IdType | null>(null);
 const deriveTables = ref<Array<{ label: string; value: CommonType.IdType }>>([]);
 const derivePreviewLoading = ref(false);
 const deriveCommitting = ref(false);
+const batchDerivingAll = ref(false);
 const deriveCandidates = ref<Api.GovernanceQuality.DerivePreviewItem[]>([]);
 const deriveCheckedKeys = ref<string[]>([]);
 
@@ -575,6 +577,28 @@ async function handlePreviewDerive() {
     }
   } finally {
     derivePreviewLoading.value = false;
+  }
+}
+
+async function handleBatchDeriveCatalogs() {
+  batchDerivingAll.value = true;
+  try {
+    const { data, error } = await fetchBatchCommitDeriveDqcRules({});
+    if (!error && data) {
+      if (data.processedTables === 0) {
+        window.$message?.info(data.message || '全部已上架目录表均已配置基础检查集');
+      } else {
+        window.$message?.success(
+          `目录级批量派生完成：覆盖 ${data.processedTables} 张表，新增 ${data.createdRules} 条质量规则`
+        );
+      }
+      deriveModalVisible.value = false;
+      loadSuites();
+      loadRules();
+      emit('changed');
+    }
+  } finally {
+    batchDerivingAll.value = false;
   }
 }
 
@@ -1449,6 +1473,12 @@ onMounted(() => {
         <NButton size="small" type="primary" secondary :loading="derivePreviewLoading" @click="handlePreviewDerive">
           扫描标准/目录派生预览
         </NButton>
+        <NPopconfirm @positive-click="handleBatchDeriveCatalogs">
+          <template #trigger>
+            <NButton size="small" type="info" secondary :loading="batchDerivingAll">一键补齐全部未设防目录表</NButton>
+          </template>
+          自动扫描所有已上架且尚未建立基础检查集的目录表，一次性生成表级检查集与标准派生规则，是否继续？
+        </NPopconfirm>
       </div>
 
       <NDataTable

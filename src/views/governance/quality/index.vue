@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { fetchGetDqcOverview, fetchGetDqcTemplates } from '@/service/api/governance';
+import {
+  fetchBatchCommitDeriveDqcRules,
+  fetchGetDqcOverview,
+  fetchGetDqcSubjectProfile,
+  fetchGetDqcTemplates
+} from '@/service/api/governance';
 import { fetchTreeDatasources } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
 import QualityOverviewTab from './modules/quality-overview-tab.vue';
@@ -22,6 +27,8 @@ const canRemove = computed(() => hasAuth('governance:quality:remove'));
 const activeTab = ref<'overview' | 'suites' | 'executions' | 'knowledge'>('overview');
 const trendDays = ref(14);
 const overview = ref<Api.GovernanceQuality.Overview | null>(null);
+const subjectProfile = ref<Api.GovernanceQuality.SubjectProfile | null>(null);
+const batchDeriving = ref(false);
 const datasources = ref<Api.Metadata.CatalogTreeNode[]>([]);
 const templates = ref<Api.GovernanceQuality.RuleTemplate[]>([]);
 const inspectTableId = ref<CommonType.IdType | null>(null);
@@ -30,14 +37,35 @@ const suiteTabRef = ref<InstanceType<typeof SuiteRuleTab> | null>(null);
 const execTabRef = ref<InstanceType<typeof ExecutionReportTab> | null>(null);
 
 async function loadSharedContext() {
-  const [ovRes, dsRes, tplRes] = await Promise.all([
+  const [ovRes, dsRes, tplRes, profileRes] = await Promise.all([
     fetchGetDqcOverview(trendDays.value),
     fetchTreeDatasources(),
-    fetchGetDqcTemplates()
+    fetchGetDqcTemplates(),
+    fetchGetDqcSubjectProfile()
   ]);
   if (!ovRes.error && ovRes.data) overview.value = ovRes.data;
   if (!dsRes.error && dsRes.data) datasources.value = dsRes.data;
   if (!tplRes.error && tplRes.data) templates.value = tplRes.data;
+  if (!profileRes.error && profileRes.data) subjectProfile.value = profileRes.data;
+}
+
+async function handleBatchDeriveUnguardedCatalogs() {
+  batchDeriving.value = true;
+  try {
+    const { data, error } = await fetchBatchCommitDeriveDqcRules({});
+    if (!error && data) {
+      if (data.processedTables === 0) {
+        window.$message?.info(data.message || '所有已上架目录表均已建立质量检查集');
+      } else {
+        window.$message?.success(
+          `目录级批量派生完成：覆盖 ${data.processedTables} 张表，新增 ${data.createdRules} 条可执行规则`
+        );
+      }
+      await loadSharedContext();
+    }
+  } finally {
+    batchDeriving.value = false;
+  }
 }
 
 function handleDaysChange(days: number) {
@@ -90,8 +118,29 @@ onMounted(() => {
         </div>
       </div>
 
-      <NSpace :size="8">
+      <NSpace :size="8" align="center" wrap>
+        <span
+          v-if="subjectProfile"
+          class="inline-flex items-center gap-6px rd-full border px-10px py-3px text-12px font-500"
+          :class="
+            subjectProfile.vendorRestricted
+              ? 'border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+              : 'border-emerald-300/80 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+          "
+        >
+          <span
+            class="h-6px w-6px rd-full"
+            :class="subjectProfile.vendorRestricted ? 'bg-amber-500' : 'bg-emerald-500'"
+          />
+          {{ subjectProfile.guardSummary }}
+        </span>
         <NButton size="small" quaternary @click="loadSharedContext">刷新</NButton>
+        <NPopconfirm v-if="canDerive" @positive-click="handleBatchDeriveUnguardedCatalogs">
+          <template #trigger>
+            <NButton size="small" secondary :loading="batchDeriving">批量补齐目录护栏</NButton>
+          </template>
+          将为全部已上架且尚未配置基础检查集的数据资源目录表自动生成检查集与标准派生规则，是否继续？
+        </NPopconfirm>
         <NButton v-if="canDerive" size="small" type="info" secondary @click="openQuickDerive">一键标准派生</NButton>
         <NButton v-if="canEdit" size="small" type="primary" @click="openQuickCreateSuite">新建检查集</NButton>
       </NSpace>
@@ -129,6 +178,9 @@ onMounted(() => {
               :class="Number(overview.scoreDelta) >= 0 ? 'text-emerald-600' : 'text-rose-600'"
             >
               {{ Number(overview.scoreDelta) >= 0 ? '+' : '' }}{{ Number(overview.scoreDelta).toFixed(1) }} 较昨日
+            </span>
+            <span v-else-if="overview?.latestScoreDate" class="text-11.5px text-slate-400 tabular-nums">
+              评估于 {{ overview.latestScoreDate }}
             </span>
           </div>
         </NCard>
