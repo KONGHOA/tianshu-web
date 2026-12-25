@@ -53,6 +53,7 @@ const pagination = reactive({
 const rows = ref<Api.GovernanceCatalog.CatalogResourceListItem[]>([]);
 const total = ref(0);
 const facets = ref<Record<string, Api.GovernanceCatalog.FacetBucket[]>>({});
+const subjectProfile = ref<Api.GovernanceCatalog.SubjectSecurityProfile | null>(null);
 const favLoadingMap = ref<Record<string, boolean>>({});
 
 const detailVisible = ref(false);
@@ -80,9 +81,69 @@ function applyStatusMeta(status?: string) {
 
 function channelLabel(ch?: string) {
   if (ch === 'API') return 'API 服务调用';
+  if (ch === 'PREVIEW') return '在线受控预览';
   if (ch === 'DB_QUERY') return '库表受控查询';
   if (ch === 'MASK_EXPORT') return '脱敏批量导出';
   return ch || '-';
+}
+
+const ACQUIRE_MODE_SHORT: Record<string, string> = {
+  '01': '侦控',
+  '02': '管控',
+  '03': '管理',
+  '04': '公开'
+};
+
+function formatSubjectProfileLabel(profile: Api.GovernanceCatalog.SubjectSecurityProfile) {
+  const modeText =
+    profile.allowedAcquireModes?.length === 4
+      ? '全获取方式'
+      : (profile.allowedAcquireModes || []).map(m => ACQUIRE_MODE_SHORT[m] || m).join('/') || '公开';
+  const prefix = profile.vendorRestricted ? '驻场受限' : '当前许可';
+  const expiry = profile.validUntil ? ` · 至 ${profile.validUntil}` : '';
+  return `${prefix}：${profile.clearanceLevel} · ${modeText}${expiry}`;
+}
+
+function accessHintMeta(hint?: string) {
+  switch (hint) {
+    case 'PREVIEW_OK':
+      return {
+        label: '可脱敏预览',
+        cls: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+      };
+    case 'NEED_APPLY':
+      return {
+        label: '受控预览 · 需申领',
+        cls: 'bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30'
+      };
+    case 'BLOCKED_CLEARANCE':
+      return {
+        label: '超出许可级',
+        cls: 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+      };
+    case 'BLOCKED_ACQUIRE_MODE':
+      return {
+        label: '获取方式受限',
+        cls: 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+      };
+    case 'BLOCKED_CORE':
+      return {
+        label: '核心受控',
+        cls: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+      };
+    case 'BLOCKED_NO_SHARE':
+      return {
+        label: '不予共享',
+        cls: 'bg-slate-100 text-slate-600 border-slate-200/80 dark:bg-white/8 dark:text-slate-300 dark:border-white/12'
+      };
+    case 'BLOCKED_INACTIVE':
+      return {
+        label: '账号已失效',
+        cls: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+      };
+    default:
+      return null;
+  }
 }
 
 async function loadMyApplies() {
@@ -306,6 +367,7 @@ async function loadMarketplace() {
       rows.value = data.rows || [];
       total.value = data.total || 0;
       facets.value = data.facets || {};
+      subjectProfile.value = data.subjectProfile || null;
     }
   } finally {
     loading.value = false;
@@ -528,12 +590,35 @@ onMounted(async () => {
       <div class="flex flex-wrap items-center justify-between gap-12px">
         <div class="flex items-center gap-12px">
           <div>
-            <div class="flex items-center gap-8px">
+            <div class="flex flex-wrap items-center gap-8px">
               <h1 class="text-20px font-700 tracking-tight text-slate-900 dark:text-slate-100">数据资源超市</h1>
               <span
                 class="rounded-full bg-slate-100 px-9px py-2px text-12px font-600 text-slate-600 tabular-nums dark:bg-white/8 dark:text-slate-300"
               >
                 {{ total }} 项可用资源
+              </span>
+              <span
+                v-if="subjectProfile"
+                class="inline-flex items-center gap-5px rounded-full border px-9px py-2px text-11.5px font-500 tabular-nums"
+                :class="
+                  !subjectProfile.effectiveNow
+                    ? 'border-rose-300/80 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
+                    : subjectProfile.vendorRestricted
+                      ? 'border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300'
+                      : 'border-primary/25 bg-primary/8 text-primary dark:border-primary/35 dark:bg-primary/15'
+                "
+              >
+                <span
+                  class="h-6px w-6px rounded-full"
+                  :class="
+                    !subjectProfile.effectiveNow
+                      ? 'bg-rose-500'
+                      : subjectProfile.vendorRestricted
+                        ? 'bg-amber-500'
+                        : 'bg-primary'
+                  "
+                />
+                {{ formatSubjectProfileLabel(subjectProfile) }}
               </span>
             </div>
             <p class="mt-2px text-12px text-slate-500 dark:text-slate-400">
@@ -914,6 +999,15 @@ onMounted(async () => {
                     :value="item.orgL1Code"
                     dict-code="gov_catalog_org_l1"
                   />
+
+                  <span
+                    v-if="accessHintMeta(item.accessHint)"
+                    class="inline-flex items-center rounded-7px border px-8px py-2px text-11.5px font-500"
+                    :class="accessHintMeta(item.accessHint)?.cls"
+                    :title="item.accessHintReason || ''"
+                  >
+                    {{ accessHintMeta(item.accessHint)?.label }}
+                  </span>
                 </div>
               </div>
 

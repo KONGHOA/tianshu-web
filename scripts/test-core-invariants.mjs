@@ -418,8 +418,9 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
   const offlinePluginSrc = fs.readFileSync(path.join(rootDir, 'build/plugins/iconify-offline.ts'), 'utf8');
   assert.ok(
-    offlinePluginSrc.includes('resolved.startsWith(srcRoot)'),
-    'iconify-offline.ts 必须监听 src 源码变更自动重载离线图标包，防止 dev 热更新出现破碎爱心兜底图标'
+    offlinePluginSrc.includes('resolved.startsWith(srcRoot)') &&
+      offlinePluginSrc.includes('server.config.logger.warn('),
+    'iconify-offline.ts 必须监听 src 源码变更自动重载离线图标包，并在热重载回调中捕获瞬态文件异常避免切分支打崩 Vite'
   );
 
   // 6g. Wave 1 系统核心页（部门/菜单/岗位/字典）Shift Left 守卫
@@ -513,6 +514,28 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 7. 数据资源目录 ABAC 许可展示、卡片权限提示与 PREVIEW 渠道中文映射 ----------
+{
+  const marketSrc = fs.readFileSync(path.join(rootDir, 'src/views/catalog/marketplace/index.vue'), 'utf8');
+  const govSrc = fs.readFileSync(path.join(rootDir, 'src/views/catalog/governance/index.vue'), 'utf8');
+  const monSrc = fs.readFileSync(path.join(rootDir, 'src/views/catalog/monitor/index.vue'), 'utf8');
+  assert.ok(
+    marketSrc.includes('subjectProfile') &&
+      marketSrc.includes('formatSubjectProfileLabel') &&
+      marketSrc.includes('accessHintMeta') &&
+      marketSrc.includes("if (ch === 'PREVIEW') return '在线受控预览'"),
+    'catalog/marketplace/index.vue 必须展示主体安全许可胶囊、卡片权限提示并完整映射 PREVIEW 通道'
+  );
+  assert.ok(
+    govSrc.includes("value: 'PREVIEW'") && govSrc.includes("if (ch === 'PREVIEW') return '在线受控预览'"),
+    'catalog/governance/index.vue 共享申请筛选与标签必须完整映射 PREVIEW 通道'
+  );
+  assert.ok(
+    monSrc.includes("if (ch === 'PREVIEW') return '在线预览'"),
+    'catalog/monitor/index.vue 待审队列必须完整映射 PREVIEW 通道'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC）\n'
 );
