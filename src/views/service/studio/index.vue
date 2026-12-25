@@ -33,6 +33,7 @@ import {
   fetchGetApiServiceList,
   fetchGetApiServiceVersions,
   fetchGetServiceSpecs,
+  fetchGetServiceSubjectProfile,
   fetchOfflineApiService,
   fetchPublishApiService,
   fetchRevokeApiService,
@@ -122,6 +123,25 @@ const tryRunForm = reactive({
   paramsText: '{}'
 });
 const tryRunResult = ref<Api.DataService.ExecutionResult | null>(null);
+const subjectProfile = ref<Api.DataService.SubjectGuardProfile | null>(null);
+
+const ACQUIRE_MODE_LABELS: Record<string, string> = {
+  '01': '侦控',
+  '02': '管控',
+  '03': '管理',
+  '04': '公开'
+};
+
+function formatSubjectGuardText(profile: Api.DataService.SubjectGuardProfile) {
+  const modes =
+    profile.allowedAcquireModes?.length === 4
+      ? '全获取方式'
+      : (profile.allowedAcquireModes || []).map(m => ACQUIRE_MODE_LABELS[m] || m).join('/') || '公开';
+  const prefix = profile.vendorRestricted ? '驻场试跑受限' : '试跑安全上限';
+  const exportHint = profile.canBatchExport ? '' : ' · 禁批导出';
+  const expiry = profile.validUntil ? ` · 至 ${profile.validUntil}` : '';
+  return `${prefix}：${profile.clearanceLevel}（最高敏级 ${profile.maxGaSensitivityLevel}）· ${modes}${exportHint}${expiry}`;
+}
 
 // ==================== OpenAPI 3.0 与版本历史 ====================
 const openApiLoading = ref(false);
@@ -161,6 +181,21 @@ const sensitivityOptions = [
   { label: '05 内部一般级', value: '05' },
   { label: '06 公开共享级', value: '06' }
 ];
+
+const tryRunSensitivityOptions = computed(() => {
+  const profile = subjectProfile.value;
+  if (!profile || profile.superAdmin) {
+    return sensitivityOptions;
+  }
+  const ceiling = Number.parseInt(profile.maxGaSensitivityLevel || '06', 10);
+  return sensitivityOptions.map(opt => {
+    const lv = Number.parseInt(opt.value, 10);
+    return {
+      ...opt,
+      disabled: Number.isFinite(ceiling) && Number.isFinite(lv) && lv < ceiling
+    };
+  });
+});
 
 const specOptions = computed(() =>
   specs.value.map(s => ({ label: `${s.specName} (${s.specBsf})`, value: s.specId as CommonType.IdType }))
@@ -454,14 +489,27 @@ function copyText(text: string, label: string) {
   message.success(`${label}已复制到剪贴板`);
 }
 
+async function loadSubjectProfile() {
+  const { data, error } = await fetchGetServiceSubjectProfile();
+  if (!error && data) {
+    subjectProfile.value = data;
+    if (!data.superAdmin) {
+      tryRunForm.maxSensitivityLevel = data.maxGaSensitivityLevel || '05';
+      if (data.deptCode) {
+        tryRunForm.deptCode = data.deptCode;
+      }
+    }
+  }
+}
+
 onMounted(async () => {
-  await loadMetaOptions();
+  await Promise.all([loadMetaOptions(), loadSubjectProfile()]);
   await loadServices();
 });
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-12px p-16px bg-[#f5f5f7] dark:bg-[#141416]">
+  <div class="flex min-h-full flex-col gap-12px bg-[#f5f5f7] p-16px lg:h-full dark:bg-[#141416]">
     <!-- 顶部克制毛玻璃工具栏（Apple HIG） -->
     <div
       class="flex flex-wrap items-center justify-between gap-12px rounded-14px border border-black/[0.06] bg-white/85 px-18px py-12px backdrop-blur-md dark:border-white/[0.08] dark:bg-[#1c1c1e]/85"
@@ -474,17 +522,32 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <div class="flex items-center gap-8px">
+      <div class="flex flex-wrap items-center gap-8px">
+        <span
+          v-if="subjectProfile"
+          class="inline-flex items-center gap-6px rounded-full border px-10px py-3px text-12px font-500"
+          :class="
+            subjectProfile.vendorRestricted
+              ? 'border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+              : 'border-emerald-300/80 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+          "
+        >
+          <span
+            class="h-6px w-6px rounded-full"
+            :class="subjectProfile.vendorRestricted ? 'bg-amber-500' : 'bg-emerald-500'"
+          />
+          {{ formatSubjectGuardText(subjectProfile) }}
+        </span>
         <NButton size="small" secondary @click="openCatalogPicker">从数据资源目录生成</NButton>
         <NButton size="small" type="primary" @click="handleNewBlank">新建数据服务</NButton>
       </div>
     </div>
 
     <!-- 主从双栏工作台（macOS Master-Detail） -->
-    <div class="grid min-h-0 flex-1 grid-cols-1 gap-12px lg:grid-cols-12">
+    <div class="grid grid-cols-1 gap-12px lg:min-h-0 lg:flex-1 lg:grid-cols-12">
       <!-- 左侧服务目录树与筛选列表 -->
       <div
-        class="flex min-h-0 flex-col rounded-14px border border-black/[0.06] bg-white p-14px lg:col-span-4 xl:col-span-3 dark:border-white/[0.08] dark:bg-[#1c1c1e]"
+        class="flex min-h-0 flex-col overflow-hidden rounded-14px border border-black/[0.06] bg-white p-14px lg:col-span-4 xl:col-span-3 dark:border-white/[0.08] dark:bg-[#1c1c1e]"
       >
         <div class="mb-10px flex flex-col gap-8px">
           <NInput
@@ -521,7 +584,10 @@ onMounted(async () => {
         </div>
 
         <NSpin :show="listLoading" class="min-h-0 flex-1">
-          <div v-if="services.length" class="flex max-h-[calc(100vh-270px)] flex-col gap-6px overflow-y-auto pr-2px">
+          <div
+            v-if="services.length"
+            class="flex max-h-280px flex-col gap-6px overflow-y-auto pr-2px lg:max-h-[calc(100vh-270px)]"
+          >
             <div
               v-for="item in services"
               :key="String(item.serviceId)"
@@ -562,7 +628,7 @@ onMounted(async () => {
 
       <!-- 右侧服务编排与在线调试主画布 -->
       <div
-        class="flex min-h-0 flex-col rounded-14px border border-black/[0.06] bg-white p-16px lg:col-span-8 xl:col-span-9 dark:border-white/[0.08] dark:bg-[#1c1c1e]"
+        class="flex min-h-0 flex-col overflow-hidden rounded-14px border border-black/[0.06] bg-white p-16px lg:col-span-8 xl:col-span-9 dark:border-white/[0.08] dark:bg-[#1c1c1e]"
       >
         <!-- 服务标题与主操作区 -->
         <div
@@ -626,7 +692,7 @@ onMounted(async () => {
         <NTabs :value="activeTab" type="segment" size="small" @update:value="handleTabChange">
           <!-- Tab 1: SQL 与契约编排 -->
           <NTabPane name="design" tab="SQL 与契约编排">
-            <div class="mt-12px max-h-[calc(100vh-310px)] overflow-y-auto pr-4px">
+            <div class="mt-12px pr-4px lg:max-h-[calc(100vh-310px)] lg:overflow-y-auto">
               <NForm :model="form" label-placement="top" size="small">
                 <NGrid :cols="24" :x-gap="14">
                   <NGi :span="10">
@@ -776,15 +842,15 @@ onMounted(async () => {
 
           <!-- Tab 2: 在线试跑与安全裁决追踪（标志性交互元素） -->
           <NTabPane name="tryrun" tab="在线试跑与安全追踪">
-            <div class="mt-12px flex max-h-[calc(100vh-310px)] flex-col gap-12px overflow-y-auto pr-4px">
+            <div class="mt-12px flex flex-col gap-12px pr-4px lg:max-h-[calc(100vh-310px)] lg:overflow-y-auto">
               <NAlert v-if="isTryRunBlockedByStatus" type="warning" :bordered="false">
                 当前服务状态为「{{
                   statusMeta(form.publishStatus).label
                 }}」，依据安全治理规范，仅草稿（DRAFT）或已发布（PUBLISHED）服务允许执行在线试跑。
               </NAlert>
               <div class="rounded-12px bg-[#f5f5f7] p-12px dark:bg-white/[0.04]">
-                <NGrid :cols="24" :x-gap="12" :y-gap="8">
-                  <NGi :span="7">
+                <div class="grid grid-cols-1 gap-10px sm:grid-cols-2 xl:grid-cols-12">
+                  <div class="xl:col-span-3">
                     <div class="mb-4px text-12px text-[#6e6e73] dark:text-[#a1a1a6]">模拟消费应用（可选）</div>
                     <NSelect
                       v-model:value="tryRunForm.appId"
@@ -794,24 +860,24 @@ onMounted(async () => {
                       :options="consumerOptions"
                       placeholder="不选则按控制台管理员基线"
                     />
-                  </NGi>
-                  <NGi :span="5">
+                  </div>
+                  <div class="xl:col-span-3">
                     <div class="mb-4px text-12px text-[#6e6e73] dark:text-[#a1a1a6]">模拟许可敏感级上限</div>
                     <NSelect
                       v-model:value="tryRunForm.maxSensitivityLevel"
                       size="small"
-                      :options="sensitivityOptions"
+                      :options="tryRunSensitivityOptions"
                     />
-                  </NGi>
-                  <NGi :span="5">
+                  </div>
+                  <div class="xl:col-span-2">
                     <div class="mb-4px text-12px text-[#6e6e73] dark:text-[#a1a1a6]">模拟警员单位代码</div>
                     <NInput v-model:value="tryRunForm.deptCode" size="small" class="font-mono" />
-                  </NGi>
-                  <NGi :span="3">
+                  </div>
+                  <div class="xl:col-span-2">
                     <div class="mb-4px text-12px text-[#6e6e73] dark:text-[#a1a1a6]">每页条数</div>
                     <NInputNumber v-model:value="tryRunForm.pageSize" size="small" :min="1" :max="100" class="w-full" />
-                  </NGi>
-                  <NGi :span="4" class="flex items-end">
+                  </div>
+                  <div class="flex items-end sm:col-span-2 xl:col-span-2">
                     <NButton
                       size="small"
                       type="primary"
@@ -822,8 +888,8 @@ onMounted(async () => {
                     >
                       执行安全试跑
                     </NButton>
-                  </NGi>
-                  <NGi :span="24">
+                  </div>
+                  <div class="sm:col-span-2 xl:col-span-12">
                     <div class="mb-4px text-12px text-[#6e6e73] dark:text-[#a1a1a6]">请求入参 JSON</div>
                     <NInput
                       v-model:value="tryRunForm.paramsText"
@@ -833,8 +899,8 @@ onMounted(async () => {
                       class="font-mono text-12px"
                       placeholder='{"userName":"admin"}'
                     />
-                  </NGi>
-                </NGrid>
+                  </div>
+                </div>
               </div>
 
               <!-- 签名级交互组件：10 阶段安全裁决追踪胶囊条 -->

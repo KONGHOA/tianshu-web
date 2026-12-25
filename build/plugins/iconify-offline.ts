@@ -273,15 +273,21 @@ export function setupIconifyOfflinePlugin(): PluginOption {
       const triggerReloadIfChanged = (force: boolean) => {
         if (refreshTimer) clearTimeout(refreshTimer);
         refreshTimer = setTimeout(() => {
-          if (!force) {
-            const { hash } = buildOfflineIconModule(rootDir);
-            if (hash === lastBuiltHash) return;
+          try {
+            if (!force) {
+              const { hash } = buildOfflineIconModule(rootDir);
+              if (hash === lastBuiltHash) return;
+            }
+            const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
+            if (mod) {
+              server.moduleGraph.invalidateModule(mod);
+            }
+            server.ws.send({ type: 'full-reload' });
+          } catch (err) {
+            // 防止 git checkout / 批量保存瞬态缺文件在异步定时器内未捕获异常直接打崩 Vite 开发进程
+            const msg = err instanceof Error ? err.message : String(err);
+            server.config.logger.warn(`[iconify-offline] 跳过瞬态热重载异常: ${msg}`);
           }
-          const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
-          if (mod) {
-            server.moduleGraph.invalidateModule(mod);
-          }
-          server.ws.send({ type: 'full-reload' });
         }, 120);
       };
 

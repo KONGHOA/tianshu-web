@@ -418,8 +418,9 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
   const offlinePluginSrc = fs.readFileSync(path.join(rootDir, 'build/plugins/iconify-offline.ts'), 'utf8');
   assert.ok(
-    offlinePluginSrc.includes('resolved.startsWith(srcRoot)'),
-    'iconify-offline.ts 必须监听 src 源码变更自动重载离线图标包，防止 dev 热更新出现破碎爱心兜底图标'
+    offlinePluginSrc.includes('resolved.startsWith(srcRoot)') &&
+      offlinePluginSrc.includes('server.config.logger.warn('),
+    'iconify-offline.ts 必须监听 src 源码变更自动重载离线图标包，并在热重载回调中捕获瞬态文件异常避免切分支打崩 Vite'
   );
 
   // 6g. Wave 1 系统核心页（部门/菜单/岗位/字典）Shift Left 守卫
@@ -513,6 +514,56 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 7. 数据资源目录 ABAC 许可展示、卡片权限提示与 PREVIEW 渠道中文映射 ----------
+{
+  const marketSrc = fs.readFileSync(path.join(rootDir, 'src/views/catalog/marketplace/index.vue'), 'utf8');
+  const govSrc = fs.readFileSync(path.join(rootDir, 'src/views/catalog/governance/index.vue'), 'utf8');
+  const monSrc = fs.readFileSync(path.join(rootDir, 'src/views/catalog/monitor/index.vue'), 'utf8');
+  assert.ok(
+    marketSrc.includes('subjectProfile') &&
+      marketSrc.includes('formatSubjectProfileLabel') &&
+      marketSrc.includes('accessHintMeta') &&
+      marketSrc.includes("if (ch === 'PREVIEW') return '在线受控预览'"),
+    'catalog/marketplace/index.vue 必须展示主体安全许可胶囊、卡片权限提示并完整映射 PREVIEW 通道'
+  );
+  assert.ok(
+    govSrc.includes("value: 'PREVIEW'") && govSrc.includes("if (ch === 'PREVIEW') return '在线受控预览'"),
+    'catalog/governance/index.vue 共享申请筛选与标签必须完整映射 PREVIEW 通道'
+  );
+  assert.ok(
+    monSrc.includes("if (ch === 'PREVIEW') return '在线预览'"),
+    'catalog/monitor/index.vue 待审队列必须完整映射 PREVIEW 通道'
+  );
+}
+
+// ---------- 8. 数据服务中心 ABAC 试跑边界展示与零 :global(.dark) 守卫 ----------
+{
+  const studioSrc = fs.readFileSync(path.join(rootDir, 'src/views/service/studio/index.vue'), 'utf8');
+  const exchangeSrc = fs.readFileSync(path.join(rootDir, 'src/views/service/exchange/index.vue'), 'utf8');
+  const monitorSrc = fs.readFileSync(path.join(rootDir, 'src/views/service/monitor/index.vue'), 'utf8');
+  assert.ok(
+    studioSrc.includes('fetchGetServiceSubjectProfile') &&
+      studioSrc.includes('formatSubjectGuardText') &&
+      studioSrc.includes('tryRunSensitivityOptions'),
+    'service/studio/index.vue 必须拉取并展示主体 ABAC 试跑上限胶囊并禁用越级敏感度选项'
+  );
+  assert.equal(
+    exchangeSrc.includes(':global(.dark)') || monitorSrc.includes(':global(.dark)'),
+    false,
+    'service/exchange 与 service/monitor 已彻底清零 :global(.dark)，禁止回归'
+  );
+  const resetCssSrc = fs.readFileSync(path.join(rootDir, 'src/styles/css/reset.css'), 'utf8');
+  assert.ok(
+    resetCssSrc.includes(":where(button, [type='button'], [type='reset'], [type='submit'])") &&
+      resetCssSrc.includes('background-color: transparent;'),
+    'reset.css 必须保留零权重 :where(button, ...) 透明背景重置，防止深色模式原生按钮渗出灰底且不覆盖 Naive UI .n-button'
+  );
+  assert.ok(
+    studioSrc.includes('min-h-full') && studioSrc.includes('lg:h-full'),
+    'service/studio/index.vue 外层必须使用 min-h-full lg:h-full，防止窄视口单列堆叠时左右面板纵向重叠'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC）\n'
 );

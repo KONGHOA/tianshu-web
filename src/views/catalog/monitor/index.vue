@@ -196,6 +196,7 @@ function healthActionLabel(key: string) {
 
 function channelShort(ch?: string) {
   if (ch === 'API') return 'API';
+  if (ch === 'PREVIEW') return '在线预览';
   if (ch === 'DB_QUERY') return '库表';
   if (ch === 'MASK_EXPORT') return '脱敏导出';
   return ch || '-';

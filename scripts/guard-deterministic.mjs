@@ -26,9 +26,7 @@ const LEGACY_SCOPED_GLOBAL_DARK_LIMITS = {
   'src/views/metadata/components/step-test-panel.vue': 1,
   'src/views/metadata/datasource/index.vue': 9,
   'src/views/metadata/datasource/modules/category-tree-panel.vue': 1,
-  'src/views/monitor/engine/index.vue': 12,
-  'src/views/service/exchange/index.vue': 1,
-  'src/views/service/monitor/index.vue': 1
+  'src/views/monitor/engine/index.vue': 12
 };
 
 /** 存量 v-html 白名单上限（只减不增） */

@@ -493,5 +493,16 @@ declare namespace Api {
       sm3Short?: string;
       warningMsg?: string;
     }
+
+    interface SubjectGuardProfile {
+      clearanceLevel: string;
+      maxGaSensitivityLevel: string;
+      allowedAcquireModes: string[];
+      vendorRestricted: boolean;
+      canBatchExport: boolean;
+      superAdmin: boolean;
+      deptCode?: string;
+      validUntil?: string;
+    }
   }
 }

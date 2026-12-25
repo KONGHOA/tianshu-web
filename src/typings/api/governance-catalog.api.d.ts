@@ -202,6 +202,10 @@ declare namespace Api {
 
       categoryNames?: string[];
       tags?: Api.Metadata.MetaTagItem[];
+      /** 当前登录主体对该目录的访问状态提示 */
+      accessHint?: string;
+      /** 访问状态中文说明 */
+      accessHintReason?: string;
       registerTime?: string;
       updateTime?: string;
     }
@@ -346,10 +350,20 @@ declare namespace Api {
       sortBy?: 'trust' | 'hot' | 'latest' | 'views';
     }
 
+    interface SubjectSecurityProfile {
+      effectiveNow: boolean;
+      superAdmin: boolean;
+      vendorRestricted: boolean;
+      clearanceLevel: string;
+      allowedAcquireModes: string[];
+      validUntil?: string | null;
+    }
+
     interface MarketplaceSearchResult {
       rows: CatalogResourceListItem[];
       total: number;
       facets: Record<string, FacetBucket[]>;
+      subjectProfile?: SubjectSecurityProfile | null;
     }
 
     interface CatalogOrderSubmitParams {

@@ -24,6 +24,7 @@ import {
 } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import { useAuth } from '@/hooks/business/auth';
+import { useThemeStore } from '@/store/modules/theme';
 import {
   downloadExchangePackageZip,
   fetchCreatePushJob,
@@ -47,6 +48,8 @@ import {
 } from '@/service/api/data-service';
 
 defineOptions({ name: 'ServiceExchange' });
+
+const themeStore = useThemeStore();
 
 const message = useMessage();
 const { hasAuth } = useAuth();
@@ -816,7 +819,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="service-exchange-page flex flex-col gap-16px p-16px">
+  <div class="service-exchange-page flex flex-col gap-16px p-16px" :class="{ 'is-dark': themeStore.darkMode }">
     <!-- 顶部栏：Apple 风格四段式工作台切换器 + 水印溯源核验入口 -->
     <div class="flex flex-wrap items-center justify-between gap-12px">
       <div class="flex flex-wrap items-center gap-12px">
@@ -1432,7 +1435,7 @@ onMounted(async () => {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
-:global(.dark) .exchange-card {
+.service-exchange-page.is-dark .exchange-card {
   border-color: rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.03);
   box-shadow: none;

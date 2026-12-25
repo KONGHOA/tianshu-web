@@ -136,6 +136,13 @@ export function fetchTryRunApiService(
   });
 }
 
+export function fetchGetServiceSubjectProfile() {
+  return request<Api.DataService.SubjectGuardProfile>({
+    url: '/service/api/subject-profile',
+    method: 'get'
+  });
+}
+
 // ==================== 2. 消费应用凭证、功能树与服务授权 ====================
 
 export function fetchGetConsumerList(params: {

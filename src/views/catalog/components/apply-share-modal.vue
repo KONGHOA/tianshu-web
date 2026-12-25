@@ -222,7 +222,7 @@ watch(visible, show => {
             :class="
               form.accessChannel === ch.value
                 ? 'border-primary bg-primary/6 ring-1 ring-primary/30'
-                : 'border-slate-200/80 hover:border-slate-300 dark:border-white/10 dark:hover:border-white/20'
+                : 'border-slate-200/80 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-white/20'
             "
             @click="form.accessChannel = ch.value"
           >

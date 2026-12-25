@@ -104,6 +104,7 @@ const actionTypeOptions = [
 
 const channelOptions = [
   { label: 'API 服务调用', value: 'API' },
+  { label: '在线受控预览', value: 'PREVIEW' },
   { label: '库表受控查询', value: 'DB_QUERY' },
   { label: '脱敏批量导出', value: 'MASK_EXPORT' }
 ];
@@ -199,6 +200,7 @@ function applyStatusMeta(status?: string) {
 
 function channelLabel(ch?: string) {
   if (ch === 'API') return 'API 服务调用';
+  if (ch === 'PREVIEW') return '在线受控预览';
   if (ch === 'DB_QUERY') return '库表受控查询';
   if (ch === 'MASK_EXPORT') return '脱敏批量导出';
   return ch || '-';
