@@ -121,7 +121,7 @@ onMounted(() => {
             {{ audit?.stats?.avgCostMs ?? 0 }}
             <span class="text-13px text-slate-400 font-400">ms</span>
           </div>
-          <div class="mt-8px text-11px text-slate-400">基于 sys_oper_log 真实执行耗时</div>
+          <div class="mt-8px text-11px text-slate-400">基于平台操作日志真实执行耗时</div>
         </div>
       </NGi>
     </NGrid>

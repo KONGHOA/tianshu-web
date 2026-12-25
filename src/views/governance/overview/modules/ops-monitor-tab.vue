@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, h, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { useMessage } from 'naive-ui';
+import { NTag, useMessage } from 'naive-ui';
+import { useAuth } from '@/hooks/business/auth';
 import { useThemeStore } from '@/store/modules/theme';
 import { useEcharts } from '@/hooks/common/echarts';
 import type { ECOption } from '@/hooks/common/echarts';
@@ -14,6 +15,34 @@ defineOptions({
 const router = useRouter();
 const message = useMessage();
 const themeStore = useThemeStore();
+const { hasAuth } = useAuth();
+const canCollectHeartbeat = computed(() => hasAuth('governance:overview:heartbeat'));
+
+const probeColumns = [
+  { title: '通道目标', key: 'targetName', ellipsis: { tooltip: true } },
+  {
+    title: '状态',
+    key: 'status',
+    width: 76,
+    render: (row: any) =>
+      h(NTag, { size: 'tiny', bordered: false, type: row.status === 'UP' ? 'success' : 'error' }, () =>
+        row.status === 'UP' ? '正常' : '断连'
+      )
+  },
+  { title: '延迟ms', key: 'latencyMs', width: 72, align: 'right' as const },
+  { title: '积压行', key: 'backlogRows', width: 76, align: 'right' as const },
+  {
+    title: '负载',
+    key: 'loadLevel',
+    width: 72,
+    render: (row: any) => {
+      const lv = String(row.loadLevel || 'GREEN').toUpperCase();
+      const type = lv === 'RED' ? 'error' : lv === 'ORANGE' ? 'warning' : 'success';
+      const label = lv === 'RED' ? '高积压' : lv === 'ORANGE' ? '预警' : '正常';
+      return h(NTag, { size: 'tiny', bordered: false, type }, () => label);
+    }
+  }
+];
 
 const loading = ref(false);
 const collecting = ref(false);
@@ -198,7 +227,14 @@ onMounted(() => {
           <span class="text-14px text-slate-800 font-600 dark:text-slate-100">全链路九环节运行态势</span>
           <div class="flex items-center gap-8px">
             <NButton size="tiny" secondary @click="router.push('/ops/instances')">任务运维中心 →</NButton>
-            <NButton size="tiny" type="primary" secondary :loading="collecting" @click="handleCollectHeartbeat">
+            <NButton
+              v-if="canCollectHeartbeat"
+              size="tiny"
+              type="primary"
+              secondary
+              :loading="collecting"
+              @click="handleCollectHeartbeat"
+            >
               立即采集心跳
             </NButton>
           </div>
@@ -260,13 +296,7 @@ onMounted(() => {
               :bordered="false"
               :max-height="220"
               :data="monitor?.channelProbes || []"
-              :columns="[
-                { title: '通道目标', key: 'targetName', ellipsis: { tooltip: true } },
-                { title: '状态', key: 'status', width: 72 },
-                { title: '延迟ms', key: 'latencyMs', width: 72, align: 'right' },
-                { title: '积压行', key: 'backlogRows', width: 76, align: 'right' },
-                { title: '负载', key: 'loadLevel', width: 68 }
-              ]"
+              :columns="probeColumns"
             />
           </NCard>
         </NGi>

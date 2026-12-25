@@ -349,10 +349,41 @@ function openTranscodeReport(row: Api.TaskOps.UnifiedInstance) {
   transcodeDrawerShow.value = true;
 }
 
+const SUBMIT_CHANNEL_LABELS: Record<string, string> = {
+  DOLPHIN_ZETA_REST: '定时调度 · 同步引擎',
+  DOLPHIN_NATIVE_SEATUNNEL: '定时调度 · 原生算子',
+  ZETA_REST: '同步计算集群直连',
+  ZETA_DIRECT: '同步计算集群直连',
+  LOCAL_FALLBACK: '本地安全直连执行'
+};
+
+const LOG_SOURCE_LABELS: Record<string, string> = {
+  DOLPHINSCHEDULER: '定时调度引擎',
+  SEATUNNEL_ZETA: '同步计算集群',
+  ZETA_REST: '同步计算集群',
+  TIANSHU_LOCAL: '平台运行日志'
+};
+
+function formatSubmitChannel(raw?: unknown): string {
+  const key = String(raw || '').trim().toUpperCase();
+  return SUBMIT_CHANNEL_LABELS[key] || (key ? '内置执行通道' : '内置执行');
+}
+
+function formatLogSource(raw?: string | null): string {
+  const key = String(raw || '').trim().toUpperCase();
+  return LOG_SOURCE_LABELS[key] || (key ? '平台日志' : '-');
+}
+
 function goReconcileBill(row: Api.TaskOps.UnifiedInstance) {
+  drawerShow.value = false;
   router.push({
     path: '/governance/reconcile',
-    query: { domain: row.bizDomain, keyword: row.taskCode || row.taskName }
+    query: {
+      domain: row.bizDomain,
+      ownerId: row.taskId ? String(row.taskId) : undefined,
+      keyword: row.taskId ? undefined : row.taskCode || row.taskName,
+      billId: row.reconcileBillId ? String(row.reconcileBillId) : undefined
+    }
   });
 }
 
@@ -940,7 +971,7 @@ onBeforeUnmount(() => {
                   <div class="rd-8px border border-slate-200/80 p-10px dark:border-white/10">
                     <div class="text-11.5px text-slate-400">执行通道</div>
                     <div class="mt-2px truncate text-13px font-medium">
-                      {{ activeRow.domainMetrics?.submitChannel || '内置执行' }}
+                      {{ formatSubmitChannel(activeRow.domainMetrics?.submitChannel) }}
                     </div>
                   </div>
                 </div>
@@ -1092,7 +1123,7 @@ onBeforeUnmount(() => {
             <NTabPane name="logs" tab="运行日志">
               <div class="mb-8px flex items-center justify-between text-12px">
                 <span class="text-slate-500">
-                  日志来源：{{ activeLogs?.source || '-' }} · 共 {{ activeLogs?.lineNum ?? 0 }} 行
+                  日志来源：{{ formatLogSource(activeLogs?.source) }} · 共 {{ activeLogs?.lineNum ?? 0 }} 行
                 </span>
                 <NSpace align="center" :size="10">
                   <span v-if="activeRow.bizDomain === 'INTEGRATION'" class="inline-flex items-center gap-6px">

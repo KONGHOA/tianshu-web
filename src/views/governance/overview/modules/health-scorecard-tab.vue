@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useMessage } from 'naive-ui';
+import { useAuth } from '@/hooks/business/auth';
 import { useThemeStore } from '@/store/modules/theme';
 import { useEcharts } from '@/hooks/common/echarts';
 import type { ECOption } from '@/hooks/common/echarts';
@@ -20,6 +21,9 @@ defineOptions({
 const router = useRouter();
 const message = useMessage();
 const themeStore = useThemeStore();
+const { hasAuth } = useAuth();
+const canEditWeight = computed(() => hasAuth('governance:overview:weight'));
+const canRecalcHealth = computed(() => hasAuth('governance:overview:recalc'));
 
 const loading = ref(false);
 const recalcing = ref(false);
@@ -237,7 +241,7 @@ onMounted(() => {
               <NTag
                 size="small"
                 :bordered="false"
-                :type="globalSnap && globalSnap.totalScore >= 80 ? 'info' : 'warning'"
+                :type="globalSnap && Number(globalSnap.totalScore) >= 80 ? 'info' : 'warning'"
               >
                 {{ panorama?.dcmmLabel || '—' }}
               </NTag>
@@ -252,7 +256,7 @@ onMounted(() => {
                   :class="
                     panorama?.scoreDelta == null
                       ? 'text-slate-400'
-                      : panorama.scoreDelta >= 0
+                      : Number(panorama.scoreDelta) >= 0
                         ? 'text-emerald-600'
                         : 'text-rose-600'
                   "
@@ -260,15 +264,15 @@ onMounted(() => {
                   {{
                     panorama?.scoreDelta == null
                       ? '—'
-                      : `${panorama.scoreDelta >= 0 ? '+' : ''}${panorama.scoreDelta.toFixed(1)}`
+                      : `${Number(panorama.scoreDelta) >= 0 ? '+' : ''}${Number(panorama.scoreDelta).toFixed(1)}`
                   }}
                 </strong>
               </span>
               <span>纳管表 {{ globalSnap?.assetCount ?? '—' }}</span>
-              <span :class="(globalSnap?.openIncidentCount || 0) > 0 ? 'text-amber-600 font-600' : ''">
+              <span :class="Number(globalSnap?.openIncidentCount || 0) > 0 ? 'text-amber-600 font-600' : ''">
                 未结工单 {{ globalSnap?.openIncidentCount ?? 0 }}
               </span>
-              <span v-if="(globalSnap?.redlineDeduction || 0) > 0" class="text-rose-600 font-600">
+              <span v-if="Number(globalSnap?.redlineDeduction || 0) > 0" class="text-rose-600 font-600">
                 安全红线扣 {{ globalSnap?.redlineDeduction }}分
               </span>
             </div>
@@ -278,8 +282,15 @@ onMounted(() => {
             >
               <span class="text-11px text-slate-400 tabular-nums">快照 {{ globalSnap?.statDate || '—' }}</span>
               <div class="flex items-center gap-6px">
-                <NButton size="tiny" quaternary @click="openWeightModal">权重配置</NButton>
-                <NButton size="tiny" type="primary" secondary :loading="recalcing" @click="handleRecalculate">
+                <NButton v-if="canEditWeight" size="tiny" quaternary @click="openWeightModal">权重配置</NButton>
+                <NButton
+                  v-if="canRecalcHealth"
+                  size="tiny"
+                  type="primary"
+                  secondary
+                  :loading="recalcing"
+                  @click="handleRecalculate"
+                >
                   立即重算
                 </NButton>
               </div>
@@ -518,7 +529,7 @@ onMounted(() => {
             render: r => Number(r.healthScore).toFixed(1)
           },
           {
-            title: 'DQC分',
+            title: '质量分',
             key: 'dqcScore',
             width: 80,
             align: 'right',

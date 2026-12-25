@@ -132,13 +132,24 @@ function handleConfirm() {
           type="button"
           role="radio"
           :aria-checked="selectedScene === sc.key"
-          class="scene-card group relative flex flex-col gap-8px rd-12px border p-14px text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          :class="selectedScene === sc.key ? 'is-selected' : ''"
+          class="group relative flex cursor-pointer flex-col gap-8px rd-12px border p-14px text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          :class="
+            selectedScene === sc.key
+              ? 'border-primary bg-primary/[0.035] shadow-[0_0_0_1px_rgba(var(--primary-color),0.18)] dark:bg-primary/12'
+              : 'border-[#0F172A]/10 bg-white hover:border-primary/45 hover:bg-[#FAFBFD] dark:border-white/10 dark:bg-[#1c1c1e] dark:hover:border-primary/50 dark:hover:bg-white/[0.04]'
+          "
           @click="selectedScene = sc.key"
         >
           <div class="flex items-start justify-between gap-8px">
             <div class="min-w-0 flex items-center gap-8px">
-              <span class="scene-icon-tile shrink-0" :class="selectedScene === sc.key ? 'is-selected' : ''">
+              <span
+                class="h-28px w-28px inline-flex shrink-0 items-center justify-center rd-8px transition-colors"
+                :class="
+                  selectedScene === sc.key
+                    ? 'bg-primary text-white'
+                    : 'bg-[#F1F5F9] text-[#475569] dark:bg-white/[0.08] dark:text-slate-300'
+                "
+              >
                 <icon-carbon-data-base v-if="sc.key === 'BATCH_SINGLE'" class="text-15px" />
                 <icon-carbon-flash v-else-if="sc.key === 'STREAM_CDC'" class="text-15px" />
                 <icon-carbon-layers v-else-if="sc.key === 'MULTI_TABLE'" class="text-15px" />
@@ -178,7 +189,14 @@ function handleConfirm() {
       </div>
 
       <!-- 全宽第 5 场景：从标准场景模板库创建（均衡收口，零空白洞） -->
-      <div class="scene-card rd-12px border transition-all" :class="selectedScene === 'TEMPLATE' ? 'is-selected' : ''">
+      <div
+        class="cursor-pointer rd-12px border transition-all"
+        :class="
+          selectedScene === 'TEMPLATE'
+            ? 'border-primary bg-primary/[0.035] shadow-[0_0_0_1px_rgba(var(--primary-color),0.18)] dark:bg-primary/12'
+            : 'border-[#0F172A]/10 bg-white hover:border-primary/45 hover:bg-[#FAFBFD] dark:border-white/10 dark:bg-[#1c1c1e] dark:hover:border-primary/50 dark:hover:bg-white/[0.04]'
+        "
+      >
         <button
           type="button"
           role="radio"
@@ -187,7 +205,14 @@ function handleConfirm() {
           @click="selectedScene = 'TEMPLATE'"
         >
           <div class="min-w-0 flex items-start gap-10px">
-            <span class="scene-icon-tile mt-1px shrink-0" :class="selectedScene === 'TEMPLATE' ? 'is-selected' : ''">
+            <span
+              class="mt-1px h-28px w-28px inline-flex shrink-0 items-center justify-center rd-8px transition-colors"
+              :class="
+                selectedScene === 'TEMPLATE'
+                  ? 'bg-primary text-white'
+                  : 'bg-[#F1F5F9] text-[#475569] dark:bg-white/[0.08] dark:text-slate-300'
+              "
+            >
               <icon-carbon-document-add class="text-15px" />
             </span>
             <div class="min-w-0 flex flex-col gap-3px">
@@ -271,66 +296,3 @@ function handleConfirm() {
     </template>
   </NModal>
 </template>
-
-<style scoped>
-.scene-card {
-  cursor: pointer;
-  background-color: #ffffff;
-  border-color: rgba(15, 23, 42, 0.1);
-}
-
-.scene-card:hover:not(.is-selected) {
-  border-color: rgba(var(--primary-color), 0.42);
-  background-color: #fafbfd;
-}
-
-.scene-card.is-selected {
-  border-color: rgb(var(--primary-color));
-  background-color: rgba(var(--primary-color), 0.035);
-  box-shadow: 0 0 0 1px rgba(var(--primary-color), 0.18);
-}
-
-:global(.dark) .scene-card {
-  background-color: #1c1c1e;
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
-:global(.dark) .scene-card:hover:not(.is-selected) {
-  border-color: rgba(var(--primary-color), 0.5);
-  background-color: rgba(255, 255, 255, 0.04);
-}
-
-:global(.dark) .scene-card.is-selected {
-  border-color: rgb(var(--primary-color));
-  background-color: rgba(var(--primary-color), 0.12);
-}
-
-.scene-icon-tile {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background-color: #f1f5f9;
-  color: #475569;
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
-}
-
-.scene-icon-tile.is-selected {
-  background-color: rgb(var(--primary-color));
-  color: #ffffff;
-}
-
-:global(.dark) .scene-icon-tile {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
-}
-
-:global(.dark) .scene-icon-tile.is-selected {
-  background-color: rgb(var(--primary-color));
-  color: #ffffff;
-}
-</style>

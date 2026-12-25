@@ -51,6 +51,7 @@ import {
   fetchGa213StandardStats,
   fetchGa213StandardWriteOff
 } from '@/service/api/integration';
+import { useAuth } from '@/hooks/business/auth';
 import { useThemeStore } from '@/store/modules/theme';
 
 defineOptions({ name: 'GovernanceReconcile' });
@@ -60,6 +61,28 @@ type ViewMode = 'ALL' | 'INTEGRATION' | 'PROCESSING' | 'RULES';
 const route = useRoute();
 const router = useRouter();
 const themeStore = useThemeStore();
+const { hasAuth } = useAuth();
+
+const canReconcileConfig = computed(
+  () => hasAuth('governance:reconcile:config') || hasAuth('integration:reconcile:config')
+);
+const canReconcileRun = computed(
+  () =>
+    hasAuth('governance:reconcile:run') || hasAuth('integration:reconcile:run') || hasAuth('processing:reconcile:run')
+);
+const canReconcileWriteOff = computed(
+  () =>
+    hasAuth('governance:reconcile:writeoff') ||
+    hasAuth('integration:reconcile:writeoff') ||
+    hasAuth('processing:reconcile:run')
+);
+const canReconcileExport = computed(
+  () =>
+    hasAuth('governance:reconcile:export') ||
+    hasAuth('governance:reconcile:list') ||
+    hasAuth('integration:reconcile:list')
+);
+const pendingOpenBillId = ref<string | null>(null);
 
 const viewMode = ref<ViewMode>('ALL');
 const loading = ref(false);
@@ -394,8 +417,10 @@ function applyRouteQuery() {
   }
   const ownerId = route.query.ownerId || route.query.jobId || route.query.taskId;
   query.ownerId = ownerId ? String(ownerId) : null;
+  query.keyword = route.query.keyword ? String(route.query.keyword) : '';
   query.billStatus = route.query.billStatus ? String(route.query.billStatus).toUpperCase() : null;
   query.upstreamBillNo = route.query.upstreamBillNo ? String(route.query.upstreamBillNo) : '';
+  pendingOpenBillId.value = route.query.billId ? String(route.query.billId) : null;
   query.pageNum = 1;
 }
 
@@ -441,6 +466,14 @@ async function loadAll() {
         bills.value = billRes.data.rows || [];
         billTotal.value = billRes.data.total || 0;
         initialized.value = true;
+        if (pendingOpenBillId.value) {
+          const targetId = pendingOpenBillId.value;
+          pendingOpenBillId.value = null;
+          const hitBill = bills.value.find(b => String(b.billId) === targetId);
+          if (hitBill) {
+            openBillDiagnostic(hitBill);
+          }
+        }
       } else {
         fetchError.value = '对账台账加载失败，请重试';
       }
@@ -554,8 +587,9 @@ watch(detailTab, val => {
 
 // 手工核账
 function openExecuteModal() {
-  execForm.bizDomain = viewMode.value === 'PROCESSING' ? 'PROCESSING' : 'INTEGRATION';
-  execForm.ownerId = null;
+  const selectedOwner = query.ownerId ? owners.value.find(o => String(o.ownerId) === String(query.ownerId)) : undefined;
+  execForm.bizDomain = selectedOwner?.bizDomain || (viewMode.value === 'PROCESSING' ? 'PROCESSING' : 'INTEGRATION');
+  execForm.ownerId = selectedOwner ? String(selectedOwner.ownerId) : null;
   execForm.stage = execForm.bizDomain === 'PROCESSING' ? 'STANDARD' : 'INGEST';
   execForm.method = 'IMMEDIATE';
   execForm.condition = '';
@@ -1171,8 +1205,9 @@ const billColumns: DataTableColumns<Api.GovernanceReconcile.ReconcileBill> = [
     align: 'right',
     fixed: 'right',
     render: row => {
-      const canResend = row.billStatus === 'FAILED' || row.billStatus === 'UNRECONCILED';
-      const canWriteOff = row.billStatus === 'MATCHED' || row.billStatus === 'FAILED';
+      const canResend =
+        canReconcileWriteOff.value && (row.billStatus === 'FAILED' || row.billStatus === 'UNRECONCILED');
+      const canWriteOff = canReconcileWriteOff.value && (row.billStatus === 'MATCHED' || row.billStatus === 'FAILED');
       return h('div', { class: 'inline-flex items-center justify-end gap-2px whitespace-nowrap' }, [
         h(
           NButton,
@@ -1297,21 +1332,23 @@ const ruleColumns: DataTableColumns<Api.GovernanceReconcile.ReconcileRule> = [
     align: 'right',
     fixed: 'right',
     render: row =>
-      h('div', { class: 'inline-flex items-center justify-end gap-4px whitespace-nowrap' }, [
-        h(
-          NButton,
-          { size: 'small', quaternary: true, type: 'primary', onClick: () => openEditRule(row) },
-          () => '编辑'
-        ),
-        h(
-          NPopconfirm,
-          { onPositiveClick: () => handleDeleteRule(row.ruleId) },
-          {
-            trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error' }, () => '删除'),
-            default: () => `确认删除策略「${row.ruleName}」？`
-          }
-        )
-      ])
+      canReconcileConfig.value
+        ? h('div', { class: 'inline-flex items-center justify-end gap-4px whitespace-nowrap' }, [
+            h(
+              NButton,
+              { size: 'small', quaternary: true, type: 'primary', onClick: () => openEditRule(row) },
+              () => '编辑'
+            ),
+            h(
+              NPopconfirm,
+              { onPositiveClick: () => handleDeleteRule(row.ruleId) },
+              {
+                trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error' }, () => '删除'),
+                default: () => `确认删除策略「${row.ruleName}」？`
+              }
+            )
+          ])
+        : h('span', { class: 'text-12px text-[#526074] dark:text-[#98A2B3]' }, '只读')
   }
 ];
 
@@ -1364,7 +1401,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="gov-reconcile-page w-full flex flex-col gap-12px">
+  <div class="gov-reconcile-page w-full flex flex-col gap-12px" :class="{ 'is-dark': themeStore.darkMode }">
     <!-- 1. 顶部一体化全景壳体：命令顶栏 + 4 格发丝线态势带 -->
     <section class="rec-shell shrink-0 overflow-hidden">
       <header
@@ -1384,14 +1421,14 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex flex-wrap items-center gap-8px">
-          <NButton size="small" secondary @click="openStdDrawer()">
+          <NButton v-if="canReconcileConfig || canReconcileRun" size="small" secondary @click="openStdDrawer()">
             <template #icon>
               <icon-carbon-code />
             </template>
-            标准报文接口
+            报文联调
           </NButton>
 
-          <NDropdown trigger="click" :options="exportDropdownOptions" @select="handleExport">
+          <NDropdown v-if="canReconcileExport" trigger="click" :options="exportDropdownOptions" @select="handleExport">
             <NButton size="small" secondary :loading="exporting">
               <template #icon>
                 <icon-carbon-download />
@@ -1415,13 +1452,23 @@ onBeforeUnmount(() => {
             刷新台账与统计
           </NTooltip>
 
-          <NButton v-if="viewMode === 'RULES'" size="small" type="primary" @click="openCreateRule">
+          <NButton
+            v-if="viewMode === 'RULES' && canReconcileConfig"
+            size="small"
+            type="primary"
+            @click="openCreateRule"
+          >
             <template #icon>
               <icon-carbon-add />
             </template>
             新建策略规则
           </NButton>
-          <NButton v-else size="small" type="primary" @click="openExecuteModal">
+          <NButton
+            v-else-if="viewMode !== 'RULES' && canReconcileRun"
+            size="small"
+            type="primary"
+            @click="openExecuteModal"
+          >
             <template #icon>
               <icon-carbon-compare />
             </template>
@@ -1845,7 +1892,10 @@ onBeforeUnmount(() => {
             </NTag>
             <span
               class="rd-5px px-7px py-1px text-11.5px font-500"
-              :class="STATUS_META[currentBill.billStatus]?.cls || 'bg-[#F1F5F9] text-[#526074]'"
+              :class="
+                STATUS_META[currentBill.billStatus]?.cls ||
+                'bg-[#F1F5F9] text-[#526074] dark:bg-white/[0.08] dark:text-[#98A2B3]'
+              "
             >
               {{ STATUS_META[currentBill.billStatus]?.label || currentBill.billStatus }}
             </span>
@@ -1854,7 +1904,9 @@ onBeforeUnmount(() => {
 
         <div class="flex flex-col gap-14px">
           <!-- 顶部快捷处置条 -->
-          <div class="rec-drawer-card flex flex-wrap items-center justify-between gap-10px px-14px py-10px">
+          <div
+            class="flex flex-wrap items-center justify-between gap-10px rd-10px border border-[#0F172A]/[0.08] bg-[#F8FAFC] px-14px py-10px dark:border-white/10 dark:bg-white/[0.04]"
+          >
             <div class="min-w-0 flex flex-col gap-2px">
               <span class="font-mono text-12.5px text-[#0F172A] font-600 dark:text-slate-100">
                 {{ currentBill.providerBillNo }}
@@ -1868,9 +1920,19 @@ onBeforeUnmount(() => {
               <NButton v-if="currentBill.routePath" size="tiny" secondary @click="navigateToOwner(currentBill)">
                 进入工作台 →
               </NButton>
-              <NButton size="tiny" secondary @click="openStdDrawer(currentBill.providerBillNo)">标准报文</NButton>
               <NButton
-                v-if="currentBill.billStatus === 'FAILED' || currentBill.billStatus === 'UNRECONCILED'"
+                v-if="canReconcileConfig || canReconcileRun"
+                size="tiny"
+                secondary
+                @click="openStdDrawer(currentBill.providerBillNo)"
+              >
+                标准报文
+              </NButton>
+              <NButton
+                v-if="
+                  canReconcileWriteOff &&
+                  (currentBill.billStatus === 'FAILED' || currentBill.billStatus === 'UNRECONCILED')
+                "
                 size="tiny"
                 type="warning"
                 @click="openResendModal(currentBill)"
@@ -1878,7 +1940,9 @@ onBeforeUnmount(() => {
                 {{ currentBill.bizDomain === 'PROCESSING' ? '重跑补数' : '触发补采' }}
               </NButton>
               <NButton
-                v-if="currentBill.billStatus === 'MATCHED' || currentBill.billStatus === 'FAILED'"
+                v-if="
+                  canReconcileWriteOff && (currentBill.billStatus === 'MATCHED' || currentBill.billStatus === 'FAILED')
+                "
                 size="tiny"
                 type="primary"
                 @click="openWriteOffModal(currentBill)"
@@ -1893,7 +1957,9 @@ onBeforeUnmount(() => {
             <NTabPane name="overview" tab="核验明细与链路总账">
               <div class="mt-8px flex flex-col gap-14px">
                 <!-- 核心数字守恒卡 -->
-                <div class="rec-drawer-card grid grid-cols-3 gap-10px p-12px sm:grid-cols-6 tabular-nums">
+                <div
+                  class="grid grid-cols-3 gap-10px rd-10px border border-[#0F172A]/[0.08] bg-[#F8FAFC] p-12px sm:grid-cols-6 tabular-nums dark:border-white/10 dark:bg-white/[0.04]"
+                >
                   <div>
                     <div class="text-11px text-[#526074] dark:text-[#98A2B3]">源端条数</div>
                     <div class="mt-2px font-mono text-15px font-600">
@@ -1932,7 +1998,9 @@ onBeforeUnmount(() => {
                 </div>
 
                 <!-- 结论说明 -->
-                <div class="rec-drawer-card p-12px text-12.5px leading-relaxed">
+                <div
+                  class="rd-10px border border-[#0F172A]/[0.08] bg-[#F8FAFC] p-12px text-12.5px leading-relaxed dark:border-white/10 dark:bg-white/[0.04]"
+                >
                   <div class="mb-6px text-12px text-[#526074] font-600 dark:text-[#98A2B3]">核验结论</div>
                   <div class="text-[#0F172A] dark:text-slate-100">{{ currentBill.resultDesc || '—' }}</div>
                   <div
@@ -1972,7 +2040,10 @@ onBeforeUnmount(() => {
                 </div>
 
                 <!-- 端到端链路总账关联（上游接入账 <-> 下游加工账 <-> 重发链） -->
-                <div v-if="hasChainRelations && currentChain" class="rec-drawer-card flex flex-col gap-10px p-12px">
+                <div
+                  v-if="hasChainRelations && currentChain"
+                  class="flex flex-col gap-10px rd-10px border border-[#0F172A]/[0.08] bg-[#F8FAFC] p-12px dark:border-white/10 dark:bg-white/[0.04]"
+                >
                   <div class="text-12px text-[#526074] font-600 dark:text-[#98A2B3]">端到端链路总账串联</div>
 
                   <div
@@ -2034,7 +2105,9 @@ onBeforeUnmount(() => {
                 </div>
 
                 <!-- 审计日志与差异主键抽样 -->
-                <div class="rec-drawer-card p-12px">
+                <div
+                  class="rd-10px border border-[#0F172A]/[0.08] bg-[#F8FAFC] p-12px dark:border-white/10 dark:bg-white/[0.04]"
+                >
                   <div class="mb-10px text-12px text-[#526074] font-600 dark:text-[#98A2B3]">
                     核验与处置流水（{{ currentLogs.length }}）
                   </div>
@@ -2063,16 +2136,16 @@ onBeforeUnmount(() => {
               </div>
             </NTabPane>
 
-            <!-- Tab B: 物理问题隔离表 dqc_problem_records 明细下钻（仅加工账单） -->
+            <!-- Tab B: 问题数据隔离明细下钻（仅加工账单） -->
             <NTabPane v-if="currentBill.bizDomain === 'PROCESSING'" name="problems" tab="物理问题数据明细">
               <div class="mt-8px flex flex-col gap-12px">
                 <div
-                  class="rec-drawer-card flex flex-wrap items-center justify-between gap-8px px-12px py-9px text-12px"
+                  class="flex flex-wrap items-center justify-between gap-8px rd-10px border border-[#0F172A]/[0.08] bg-[#F8FAFC] px-12px py-9px text-12px dark:border-white/10 dark:bg-white/[0.04]"
                 >
                   <div class="text-[#526074] dark:text-[#98A2B3]">
                     隔离表：
                     <span class="font-mono text-[#0F172A] dark:text-slate-100">
-                      {{ problemData.problemTable || 'dqc_problem_records' }}
+                      {{ problemData.problemTable || '问题数据隔离表' }}
                     </span>
                     · 共 {{ problemData.total }} 条留底明细
                   </div>
@@ -2407,7 +2480,10 @@ onBeforeUnmount(() => {
             </NSpace>
           </div>
 
-          <pre class="rec-code-pre">{{ stdPayloadText || '点击上方按钮获取实时标准对账报文' }}</pre>
+          <pre
+            class="m-0 max-h-460px overflow-auto rd-8px border border-[#0F172A]/[0.08] bg-[#F8FAFC] p-12px font-mono text-11.5px text-[#0F172A] leading-relaxed dark:border-white/10 dark:bg-black/30 dark:text-slate-200"
+            >{{ stdPayloadText || '点击上方按钮获取实时标准对账报文' }}</pre
+          >
         </div>
       </NDrawerContent>
     </NDrawer>
@@ -2422,8 +2498,8 @@ onBeforeUnmount(() => {
   background-color: #ffffff;
 }
 
-:global(.dark) .rec-shell,
-:global(.dark) .rec-panel {
+.gov-reconcile-page.is-dark .rec-shell,
+.gov-reconcile-page.is-dark .rec-panel {
   border-color: rgba(255, 255, 255, 0.09);
   background-color: #1c1c1e;
 }
@@ -2440,7 +2516,7 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-:global(.dark) .rec-count-pill {
+.gov-reconcile-page.is-dark .rec-count-pill {
   background-color: rgba(255, 255, 255, 0.08);
   color: #cbd5e1;
 }
@@ -2466,12 +2542,12 @@ onBeforeUnmount(() => {
   color: #0f172a;
 }
 
-:global(.dark) .rec-icon-btn {
+.gov-reconcile-page.is-dark .rec-icon-btn {
   border-color: rgba(255, 255, 255, 0.12);
   color: #cbd5e1;
 }
 
-:global(.dark) .rec-icon-btn:hover {
+.gov-reconcile-page.is-dark .rec-icon-btn:hover {
   background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
 }
@@ -2493,7 +2569,7 @@ button.rec-kpi-cell:hover {
   background-color: #f8fafc;
 }
 
-:global(.dark) button.rec-kpi-cell:hover {
+.gov-reconcile-page.is-dark button.rec-kpi-cell:hover {
   background-color: rgba(255, 255, 255, 0.03);
 }
 
@@ -2530,7 +2606,7 @@ button.rec-kpi-cell:hover {
   background-color: #eef2f6;
 }
 
-:global(.dark) .rec-segmented {
+.gov-reconcile-page.is-dark .rec-segmented {
   background-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -2553,7 +2629,7 @@ button.rec-kpi-cell:hover {
     box-shadow 0.16s ease;
 }
 
-:global(.dark) .rec-seg-btn {
+.gov-reconcile-page.is-dark .rec-seg-btn {
   color: #b0bac9;
 }
 
@@ -2564,7 +2640,7 @@ button.rec-kpi-cell:hover {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
 }
 
-:global(.dark) .rec-seg-btn.is-selected {
+.gov-reconcile-page.is-dark .rec-seg-btn.is-selected {
   background-color: #323236;
   color: #ffffff;
 }
@@ -2579,17 +2655,6 @@ button.rec-kpi-cell:hover {
   background-color: rgba(var(--primary-color), 0.07);
   color: rgb(var(--primary-color));
   font-weight: 500;
-}
-
-.rec-drawer-card {
-  border-radius: 10px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background-color: #f8fafc;
-}
-
-:global(.dark) .rec-drawer-card {
-  border-color: rgba(255, 255, 255, 0.09);
-  background-color: rgba(255, 255, 255, 0.03);
 }
 
 .rec-tbl-pill {
@@ -2610,34 +2675,14 @@ button.rec-kpi-cell:hover {
   font-weight: 500;
 }
 
-:global(.dark) .rec-tbl-pill {
+.gov-reconcile-page.is-dark .rec-tbl-pill {
   border-color: rgba(255, 255, 255, 0.09);
   background-color: rgba(255, 255, 255, 0.05);
   color: #cbd5e1;
 }
 
-:global(.dark) .rec-tbl-pill--target {
+.gov-reconcile-page.is-dark .rec-tbl-pill--target {
   background-color: rgba(255, 255, 255, 0.09);
   color: #f1f5f9;
-}
-
-.rec-code-pre {
-  margin: 0;
-  max-height: 460px;
-  overflow: auto;
-  border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background-color: #f8fafc;
-  padding: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: #0f172a;
-}
-
-:global(.dark) .rec-code-pre {
-  border-color: rgba(255, 255, 255, 0.1);
-  background-color: rgba(0, 0, 0, 0.3);
-  color: #e2e8f0;
 }
 </style>

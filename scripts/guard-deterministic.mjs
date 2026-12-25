@@ -17,21 +17,15 @@ import process from 'node:process';
 const rootDir = process.cwd();
 const srcDir = path.join(rootDir, 'src');
 
-/** 存量 :global(.dark) 白名单上限（只减不增，改完即删） */
+/** 存量 :global(.dark) 白名单上限（只减不增，接入/对账/运维/引擎已全部清零） */
 const LEGACY_SCOPED_GLOBAL_DARK_LIMITS = {
-  'src/views/governance/reconcile/index.vue': 13,
-  'src/views/integration/components/int-create-scene-modal.vue': 5,
-  'src/views/integration/components/int-pipeline-badge.vue': 2,
-  'src/views/integration/jobs/index.vue': 16,
   'src/views/metadata/components/step-test-panel.vue': 1,
   'src/views/metadata/datasource/index.vue': 9,
-  'src/views/metadata/datasource/modules/category-tree-panel.vue': 1,
-  'src/views/monitor/engine/index.vue': 12
+  'src/views/metadata/datasource/modules/category-tree-panel.vue': 1
 };
 
-/** 存量 v-html 白名单上限（只减不增） */
+/** 存量 v-html 白名单上限（只减不增，画布代码预览已迁移至 NCode） */
 const LEGACY_V_HTML_LIMITS = {
-  'src/views/integration/canvas/index.vue': 2,
   'src/views/system/user/modules/user-import-modal.vue': 1
 };
 

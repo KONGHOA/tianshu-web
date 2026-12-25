@@ -245,8 +245,7 @@ onMounted(() => {
   <NCard :bordered="false" class="rd-12px border border-slate-200/75 dark:border-white/8">
     <div class="mb-14px flex items-center justify-between">
       <div class="text-12px text-slate-500">
-        OpenMetadata 四维联合断言（Schema 跨方言逻辑类型族 + 语义完整性 + 质量检查集 + 刷新
-        SLA），违约自动建单、复测自动销单
+        四维联合断言（字段结构跨方言逻辑类型族 + 语义完整性 + 质量检查集 + 刷新 SLA），违约自动建单、复测自动销单
       </div>
       <NButton v-if="canManage" size="small" type="primary" @click="openCreate">新建数据契约</NButton>
     </div>
@@ -354,7 +353,9 @@ onMounted(() => {
               </NSpace>
               <span class="text-slate-400 tabular-nums">{{ r.runTime }} ({{ r.durationMs }}ms)</span>
             </div>
-            <div class="mt-8px break-all text-11px text-slate-500">{{ r.detailJson }}</div>
+            <div v-if="r.detailJson" class="mt-8px text-11.5px text-slate-500 dark:text-slate-400">
+              已留存四维断言明细快照（{{ String(r.detailJson).length }} 字符）
+            </div>
           </div>
         </NSpace>
       </NDrawerContent>

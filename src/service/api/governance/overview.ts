@@ -1,4 +1,4 @@
-import { request } from '@/service/request';
+import { notifySessionExpired, request } from '@/service/request';
 import { localStg } from '@/utils/storage';
 import { getServiceBaseURL } from '@/utils/service';
 
@@ -114,6 +114,10 @@ export async function downloadOpsReportFile(
       Clientid: import.meta.env.VITE_APP_CLIENT_ID || ''
     }
   });
+  if (resp.status === 401) {
+    await notifySessionExpired();
+    throw new Error('登录状态已过期，请重新登录');
+  }
   if (!resp.ok) {
     throw new Error(`报表导出失败 (HTTP ${resp.status})`);
   }
