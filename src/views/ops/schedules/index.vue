@@ -80,6 +80,16 @@ const compForm = ref({
   parallel: false,
   parallelism: 2
 });
+const compDateRange = computed<[string, string] | null>({
+  get: (): [string, string] | null =>
+    compForm.value.startDate && compForm.value.endDate
+      ? ([compForm.value.startDate, compForm.value.endDate] as [string, string])
+      : null,
+  set: (val: [string, string] | null) => {
+    compForm.value.startDate = val?.[0] || '';
+    compForm.value.endDate = val?.[1] || '';
+  }
+});
 const compSubmitting = ref(false);
 
 const todayStatePills: Array<{ key: Api.TaskOps.TodayRunStatus | ''; label: string; countKey: string }> = [
@@ -789,14 +799,15 @@ onActivated(() => {
           <span class="font-medium text-slate-800 dark:text-slate-100">{{ compTarget.taskName }}</span>
         </div>
         <NForm label-placement="top" size="small">
-          <div class="grid grid-cols-2 gap-10px">
-            <NFormItem label="开始业务日期">
-              <NInput v-model:value="compForm.startDate" placeholder="YYYY-MM-DD" />
-            </NFormItem>
-            <NFormItem label="结束业务日期">
-              <NInput v-model:value="compForm.endDate" placeholder="YYYY-MM-DD" />
-            </NFormItem>
-          </div>
+          <NFormItem label="补数业务日期范围">
+            <NDatePicker
+              v-model:formatted-value="compDateRange"
+              type="daterange"
+              value-format="yyyy-MM-dd"
+              clearable
+              class="w-full"
+            />
+          </NFormItem>
           <NFormItem label="离散日期（可选，优先于区间，逗号分隔）">
             <NInput v-model:value="compForm.discreteDates" placeholder="如：2026-12-01,2026-12-03" />
           </NFormItem>

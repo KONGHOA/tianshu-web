@@ -63,7 +63,7 @@ export const INT_TERM_GLOSSARY = {
   },
   scsbdh: {
     title: '原失败对账单号',
-    desc: '对账失败发起补采重发时，新账单自动携带的原失败对账单号（协议字段 SCSBDH），用于串联补采溯源链。'
+    desc: '对账失败发起补采重发时，新账单自动携带的原失败对账单号，用于串联补采溯源链。'
   },
   hocon: {
     title: '同步作业脚本',

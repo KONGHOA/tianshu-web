@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useAuth } from '@/hooks/business/auth';
 import HealthScorecardTab from './modules/health-scorecard-tab.vue';
 import OpsMonitorTab from './modules/ops-monitor-tab.vue';
 import OpsReportTab from './modules/ops-report-tab.vue';
@@ -9,6 +10,8 @@ defineOptions({
   name: 'GovernanceOverviewPage'
 });
 
+const { hasAuth } = useAuth();
+const canViewAudit = computed(() => hasAuth('governance:overview:audit'));
 const activeTab = ref<'health' | 'ops' | 'report' | 'audit'>('health');
 </script>
 
@@ -39,13 +42,13 @@ const activeTab = ref<'health' | 'ops' | 'report' | 'audit'>('health');
         <NRadioButton value="health">五维健康体检</NRadioButton>
         <NRadioButton value="ops">数据运维监控</NRadioButton>
         <NRadioButton value="report">运维统计报表</NRadioButton>
-        <NRadioButton value="audit">八维运维审计</NRadioButton>
+        <NRadioButton v-if="canViewAudit" value="audit">八维运维审计</NRadioButton>
       </NRadioGroup>
     </div>
 
     <HealthScorecardTab v-if="activeTab === 'health'" />
     <OpsMonitorTab v-else-if="activeTab === 'ops'" />
     <OpsReportTab v-else-if="activeTab === 'report'" />
-    <OpsAuditTab v-else />
+    <OpsAuditTab v-else-if="canViewAudit" />
   </div>
 </template>

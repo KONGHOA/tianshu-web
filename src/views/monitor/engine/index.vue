@@ -615,7 +615,7 @@ onActivated(() => {
 </script>
 
 <template>
-  <div class="w-full flex flex-col gap-12px">
+  <div class="eng-page w-full flex flex-col gap-12px" :class="{ 'is-dark': themeStore.darkMode }">
     <!-- 顶部标题与操作栏 -->
     <div class="eng-surface flex flex-wrap items-center justify-between gap-12px px-18px py-14px">
       <div class="min-w-0 flex flex-col gap-3px">
@@ -1195,7 +1195,9 @@ onActivated(() => {
                 placeholder="留空不修改既有访问令牌"
               />
             </NFormItem>
-            <div class="eng-subbox mb-12px flex items-center justify-between gap-8px px-12px py-8px">
+            <div
+              class="mb-12px flex items-center justify-between gap-8px rd-8px border border-[#0F172A]/[0.06] bg-[#F8FAFC] px-12px py-8px dark:border-white/10 dark:bg-white/[0.04]"
+            >
               <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
                 可从已连通定时调度集群实时拉取项目、租户、分组与告警组
               </span>
@@ -1289,7 +1291,7 @@ onActivated(() => {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-:global(.dark) .eng-surface {
+.eng-page.is-dark .eng-surface {
   border-color: rgba(255, 255, 255, 0.09);
   background-color: #1c1c1e;
   box-shadow: none;
@@ -1305,7 +1307,7 @@ onActivated(() => {
   font-weight: 500;
 }
 
-:global(.dark) .eng-pill-muted {
+.eng-page.is-dark .eng-pill-muted {
   background-color: rgba(255, 255, 255, 0.08);
   color: #cbd5e1;
 }
@@ -1315,7 +1317,7 @@ onActivated(() => {
   border-bottom: 1px solid rgba(15, 23, 42, 0.07);
 }
 
-:global(.dark) .eng-kpi-grid > .eng-kpi-cell {
+.eng-page.is-dark .eng-kpi-grid > .eng-kpi-cell {
   border-right-color: rgba(255, 255, 255, 0.08);
   border-bottom-color: rgba(255, 255, 255, 0.08);
 }
@@ -1338,7 +1340,7 @@ onActivated(() => {
   background-color: #f8fafc;
 }
 
-:global(.dark) .eng-kpi-cell:hover {
+.eng-page.is-dark .eng-kpi-cell:hover {
   background-color: rgba(255, 255, 255, 0.03);
 }
 
@@ -1371,7 +1373,7 @@ onActivated(() => {
   background-color: #eef2f6;
 }
 
-:global(.dark) .eng-segmented {
+.eng-page.is-dark .eng-segmented {
   background-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -1394,7 +1396,7 @@ onActivated(() => {
     box-shadow 0.16s ease;
 }
 
-:global(.dark) .eng-seg-btn {
+.eng-page.is-dark .eng-seg-btn {
   color: #b0bac9;
 }
 
@@ -1405,7 +1407,7 @@ onActivated(() => {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
 }
 
-:global(.dark) .eng-seg-btn.is-selected {
+.eng-page.is-dark .eng-seg-btn.is-selected {
   background-color: #323236;
   color: #ffffff;
 }
@@ -1421,12 +1423,12 @@ onActivated(() => {
   border-color: rgba(15, 23, 42, 0.16);
 }
 
-:global(.dark) .eng-card {
+.eng-page.is-dark .eng-card {
   border-color: rgba(255, 255, 255, 0.09);
   background-color: rgba(255, 255, 255, 0.02);
 }
 
-:global(.dark) .eng-card:hover {
+.eng-page.is-dark .eng-card:hover {
   border-color: rgba(255, 255, 255, 0.18);
 }
 
@@ -1436,7 +1438,7 @@ onActivated(() => {
   background-color: #f8fafc;
 }
 
-:global(.dark) .eng-subbox {
+.eng-page.is-dark .eng-subbox {
   border-color: rgba(255, 255, 255, 0.08);
   background-color: rgba(255, 255, 255, 0.03);
 }
@@ -1447,7 +1449,7 @@ onActivated(() => {
   background-color: #ffffff;
 }
 
-:global(.dark) .eng-mini-card {
+.eng-page.is-dark .eng-mini-card {
   border-color: rgba(255, 255, 255, 0.08);
   background-color: #1c1c1e;
 }
@@ -1466,7 +1468,7 @@ onActivated(() => {
   color: #0f172a;
 }
 
-:global(.dark) .eng-code-pre {
+.eng-page.is-dark .eng-code-pre {
   border-color: rgba(255, 255, 255, 0.1);
   background-color: rgba(0, 0, 0, 0.3);
   color: #e2e8f0;

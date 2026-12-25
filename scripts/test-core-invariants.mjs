@@ -588,6 +588,69 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 10. 接入 + 统一对账与运维中心 Shift-Left 守卫（暗色/v-html 清零、下钻防丢参、权限门控、文案洁净度） ----------
+{
+  const reconcileSrc = fs.readFileSync(path.join(rootDir, 'src/views/governance/reconcile/index.vue'), 'utf8');
+  const engineSrc = fs.readFileSync(path.join(rootDir, 'src/views/monitor/engine/index.vue'), 'utf8');
+  const sceneModalSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/integration/components/int-create-scene-modal.vue'),
+    'utf8'
+  );
+  const canvasSrc = fs.readFileSync(path.join(rootDir, 'src/views/integration/canvas/index.vue'), 'utf8');
+  const instancesSrc = fs.readFileSync(path.join(rootDir, 'src/views/ops/instances/index.vue'), 'utf8');
+  const alertsSrc = fs.readFileSync(path.join(rootDir, 'src/views/ops/alerts/index.vue'), 'utf8');
+  const overviewApiSrc = fs.readFileSync(path.join(rootDir, 'src/service/api/governance/overview.ts'), 'utf8');
+
+  assert.equal(
+    reconcileSrc.includes(':global(.dark)') ||
+      engineSrc.includes(':global(.dark)') ||
+      sceneModalSrc.includes(':global(.dark)'),
+    false,
+    'reconcile / monitor/engine / int-create-scene-modal 已清零 :global(.dark)，禁止回归'
+  );
+  assert.equal(/\bv-html\s*=/.test(canvasSrc), false, 'integration/canvas/index.vue 已迁移至 NCode，禁止回归 v-html');
+  assert.ok(
+    reconcileSrc.includes('route.query.keyword') &&
+      reconcileSrc.includes('route.query.billId') &&
+      reconcileSrc.includes('hasAuth('),
+    'governance/reconcile/index.vue 必须支持 route.query.keyword/billId 下钻定位并具备 hasAuth 按钮门控'
+  );
+  assert.ok(
+    instancesSrc.includes('ownerId:') && instancesSrc.includes('billId:'),
+    'ops/instances/index.vue 跳转对账中心必须透传 ownerId 与 billId'
+  );
+  assert.ok(alertsSrc.includes('quickAckEvent'), 'ops/alerts/index.vue 告警确认必须支持行内 1-Click 快捷确认');
+  assert.ok(
+    overviewApiSrc.includes('notifySessionExpired'),
+    'service/api/governance/overview.ts 报表下载必须拦截 HTTP 401 并触发会话过期提醒'
+  );
+  const scorecardSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/overview/modules/health-scorecard-tab.vue'),
+    'utf8'
+  );
+  assert.equal(
+    scorecardSrc.includes('panorama.scoreDelta.toFixed('),
+    false,
+    'health-scorecard-tab.vue 禁止对 BigDecimal 字符串 panorama.scoreDelta 直接调 .toFixed()，必须用 Number(...) 强转'
+  );
+  assert.equal(
+    reconcileSrc.includes('.rec-drawer-card {'),
+    false,
+    'governance/reconcile/index.vue 禁止在 <style scoped> 中用 .rec-drawer-card 覆盖 Teleport NDrawer 内的 UnoCSS dark:bg-*'
+  );
+
+  for (const [rel, forbidden] of [
+    ['src/views/governance/overview/modules/ops-audit-tab.vue', /sys_oper_log/],
+    ['src/views/governance/lifecycle/modules/data-contract-tab.vue', /OpenMetadata/],
+    ['src/views/governance/lifecycle/modules/compliance-form-tab.vue', /DataHub/],
+    ['src/views/integration/components/virtual-table-drawer.vue', /meta_datasource|ga254/],
+    ['src/views/integration/components/int-constants.ts', /SCSBDH/]
+  ]) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.equal(forbidden.test(content), false, `${rel} 禁止向用户界面暴露内部表名/开源工具名/协议字段`);
+  }
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫）\n'
 );

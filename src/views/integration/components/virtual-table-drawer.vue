@@ -75,7 +75,7 @@ function defaultPropsForConnector(connectorType: string): Record<string, any> {
         port: 22,
         user: 'sftpuser',
         password: '',
-        path: '/data/ga254/inbound',
+        path: '/data/inbound',
         fieldDelimiter: ',',
         encoding: 'UTF-8',
         skipHeaderRowNumber: 0,
@@ -382,7 +382,7 @@ watch(show, val => {
                 clearable
                 filterable
                 :options="datasourceOptions"
-                placeholder="可选关联 meta_datasource"
+                placeholder="可选关联已注册数据源"
               />
             </NFormItem>
             <NFormItem label="虚拟库/分组" :show-feedback="false">

@@ -304,7 +304,7 @@ onMounted(() => {
   <NCard :bordered="false" class="rd-12px border border-slate-200/75 dark:border-white/8">
     <div class="mb-14px flex items-center justify-between">
       <div class="text-12px text-slate-500">
-        借鉴 DataHub Compliance Forms：按数据源与缺失项动态批量派发元数据补录与合规核验任务，提交后安全回写治理轨
+        按数据源与缺失项动态批量派发元数据补录与合规核验任务，提交后安全回写治理轨
       </div>
       <NButton v-if="canManage" size="small" type="primary" @click="createVisible = true">新建合规填报单</NButton>
     </div>

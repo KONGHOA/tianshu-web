@@ -416,27 +416,11 @@ const selectedNodeSnippet = computed<string>(() => {
   return compileResult.value.nodeSnippets[selectedNodeId.value] || '';
 });
 
-function escapeHtml(raw: string): string {
-  return raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
+const hoconCodeText = computed(() => compileResult.value?.hocon || '# 尚未编译，请点击顶栏「校验编译」');
 
-const highlightedHoconHtml = computed(() => {
-  const code = compileResult.value?.hocon || '# 尚未编译，请点击顶栏「校验编译」';
-  try {
-    return hljs.highlight(code, { language: 'ini' }).value;
-  } catch {
-    return escapeHtml(code);
-  }
-});
-
-const highlightedDsJsonHtml = computed(() => {
-  const code = compileResult.value?.dsPayload ? JSON.stringify(compileResult.value.dsPayload, null, 2) : '// 尚未编译';
-  try {
-    return hljs.highlight(code, { language: 'json' }).value;
-  } catch {
-    return escapeHtml(code);
-  }
-});
+const dsJsonCodeText = computed(() =>
+  compileResult.value?.dsPayload ? JSON.stringify(compileResult.value.dsPayload, null, 2) : '// 尚未编译'
+);
 
 const filteredPaletteGroups = computed(() => {
   const kw = paletteKeyword.value.trim().toLowerCase();
@@ -1680,12 +1664,12 @@ onActivated(() => {
     class="ts-studio-shell h-full flex flex-col gap-10px overflow-hidden bg-[#F5F7FA] p-10px dark:bg-[#0F1218]"
     :class="{ 'is-dark': themeStore.darkMode }"
   >
-    <!-- 1. 顶部一体化工作台导航条（Apple HIG 单轴层级：1366px 依然严格单行） -->
+    <!-- 1. 顶部一体化工作台导航条（Apple HIG 单轴层级：1366px 零重叠零裁剪） -->
     <header
-      class="flex shrink-0 items-center justify-between gap-8px rd-12px border border-[#0F172A]/[0.08] bg-white/95 px-12px py-7px shadow-[0_1px_2px_rgba(15,23,42,0.03)] backdrop-blur-md dark:border-white/10 dark:bg-[#161922]/95"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-x-8px gap-y-6px rd-12px border border-[#0F172A]/[0.08] bg-white/95 px-12px py-7px shadow-[0_1px_2px_rgba(15,23,42,0.03)] backdrop-blur-md dark:border-white/10 dark:bg-[#161922]/95"
     >
       <!-- 左：返回 + 双引擎图标(超宽屏) + 文档化原地编辑标题 + 状态胶囊 -->
-      <div class="flex min-w-0 items-center gap-7px">
+      <div class="flex min-w-0 flex-1 items-center gap-6px overflow-hidden">
         <NTooltip placement="bottom">
           <template #trigger>
             <button
@@ -1700,9 +1684,9 @@ onActivated(() => {
           返回同步任务列表
         </NTooltip>
 
-        <div class="hidden h-16px w-1px shrink-0 bg-[#0F172A]/[0.08] xl:block dark:bg-white/12" />
+        <div class="hidden h-16px w-1px shrink-0 bg-[#0F172A]/[0.08] 2xl:block dark:bg-white/12" />
 
-        <div class="hidden shrink-0 items-center gap-4px xl:flex">
+        <div class="hidden shrink-0 items-center gap-4px 2xl:flex">
           <DatasourceTypeIcon :type="sourceEngineType" :size="19" :framed="false" />
           <icon-carbon-arrow-right class="text-11px text-[#526074] dark:text-[#98A2B3]" />
           <DatasourceTypeIcon :type="targetEngineType" :size="19" :framed="false" />
@@ -1716,7 +1700,7 @@ onActivated(() => {
             v-model:value="form.jobName"
             size="small"
             placeholder="输入同步任务名称"
-            class="!w-200px font-600"
+            class="!w-180px font-600"
             @blur="editingTitle = false"
             @keyup.enter="editingTitle = false"
           />
@@ -1724,7 +1708,7 @@ onActivated(() => {
             v-else
             type="button"
             title="点击修改同步任务名称"
-            class="group max-w-170px inline-flex cursor-text items-center gap-4px rd-6px border border-transparent bg-transparent px-5px py-3px text-left transition-colors xl:max-w-220px 2xl:max-w-260px hover:border-[#0F172A]/[0.1] hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:hover:border-white/14 dark:hover:bg-white/[0.04]"
+            class="group max-w-150px inline-flex min-w-0 cursor-text items-center gap-4px rd-6px border border-transparent bg-transparent px-5px py-3px text-left transition-colors xl:max-w-180px 2xl:max-w-240px hover:border-[#0F172A]/[0.1] hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:hover:border-white/14 dark:hover:bg-white/[0.04]"
             @click="startEditTitle"
           >
             <span class="truncate text-14px text-[#0F172A] font-600 leading-tight dark:text-[#F1F5F9]">
@@ -2703,10 +2687,9 @@ onActivated(() => {
                         复制脚本
                       </NButton>
                     </div>
-                    <pre
-                      class="ts-code-block ts-thin-scroll m-0 flex-1 overflow-auto bg-[#0F172A] p-14px font-mono text-12.5px text-[#E2E8F0] leading-6"
-                      :class="codeWrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'"
-                    ><!-- eslint-disable-next-line vue/no-v-html --><code v-html="highlightedHoconHtml" /></pre>
+                    <div class="ts-code-block ts-thin-scroll flex-1 overflow-auto bg-[#0F172A] p-14px text-[#E2E8F0]">
+                      <NCode :code="hoconCodeText" :hljs="hljs" language="ini" :word-wrap="codeWrap" />
+                    </div>
                   </div>
 
                   <!-- 调度编排配置 -->
@@ -2739,10 +2722,9 @@ onActivated(() => {
                         复制 JSON
                       </NButton>
                     </div>
-                    <pre
-                      class="ts-code-block ts-thin-scroll m-0 flex-1 overflow-auto bg-[#0F172A] p-14px font-mono text-12px text-[#E2E8F0] leading-6"
-                      :class="codeWrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'"
-                    ><!-- eslint-disable-next-line vue/no-v-html --><code v-html="highlightedDsJsonHtml" /></pre>
+                    <div class="ts-code-block ts-thin-scroll flex-1 overflow-auto bg-[#0F172A] p-14px text-[#E2E8F0]">
+                      <NCode :code="dsJsonCodeText" :hljs="hljs" language="json" :word-wrap="codeWrap" />
+                    </div>
                   </div>
                 </div>
               </div>

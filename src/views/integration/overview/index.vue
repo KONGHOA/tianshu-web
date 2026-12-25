@@ -25,6 +25,18 @@ const canViewEngineMonitor = computed(() => hasAuth('monitor:engine:list') || ha
 const canProbeEngine = computed(
   () => hasAuth('monitor:engine:probe') || hasAuth('monitor:engine:manage') || hasAuth('integration:cluster:manage')
 );
+const canIntOpsAlert = computed(() => hasAuth('integration:ops:alert'));
+const canIntOpsControl = computed(() => hasAuth('integration:ops:control'));
+const canIntReconcileWriteOff = computed(
+  () => hasAuth('integration:reconcile:writeoff') || hasAuth('governance:reconcile:writeoff')
+);
+
+function canExecuteAttentionAction(actionType?: string): boolean {
+  if (actionType === 'RERUN_INSTANCE') return canIntOpsControl.value;
+  if (actionType === 'RESEND_BILL') return canIntReconcileWriteOff.value;
+  if (actionType === 'RESOLVE_ALERT' || actionType === 'PROBE_NOW') return canIntOpsAlert.value;
+  return true;
+}
 
 const activeRange = ref<Api.Integration.OverviewRange>('today');
 const loading = ref(false);
@@ -404,7 +416,9 @@ onBeforeUnmount(() => {
           </div>
 
           <NButton size="small" secondary :loading="loading" @click="loadOverview()">刷新</NButton>
-          <NButton size="small" type="primary" :loading="probing" @click="handleQuickProbe">立即探活</NButton>
+          <NButton v-if="canIntOpsAlert" size="small" type="primary" :loading="probing" @click="handleQuickProbe">
+            立即探活
+          </NButton>
         </div>
       </header>
 
@@ -801,6 +815,7 @@ onBeforeUnmount(() => {
 
                 <div class="flex shrink-0 items-center gap-4px">
                   <NButton
+                    v-if="canExecuteAttentionAction(item.actionType)"
                     size="tiny"
                     :type="item.severity === 'P0' ? 'error' : 'warning'"
                     secondary

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { h, onMounted, ref } from 'vue';
+import { computed, h, onMounted, ref } from 'vue';
 import { NButton, NDropdown, NSpace, NTag, useMessage } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
+import { useAuth } from '@/hooks/business/auth';
 import {
   downloadOpsReportFile,
   fetchDeleteOpsReport,
@@ -15,6 +16,31 @@ defineOptions({
 });
 
 const message = useMessage();
+const { hasAuth } = useAuth();
+const canReportWrite = computed(() => hasAuth('governance:overview:report'));
+const canReportRemove = computed(() => hasAuth('governance:overview:remove'));
+
+const SUMMARY_LABEL_MAP: Record<string, string> = {
+  totalDatasources: '数据源总数',
+  totalTables: '活跃表数',
+  totalRows: '总记录行',
+  totalStorageMb: '总容量(MB)',
+  catalogRate: '编目率(%)',
+  liveTableRate: '活表率(%)',
+  totalBills: '对账单总数',
+  passedBills: '平账单数',
+  failedBills: '异常单数',
+  passRate: '平账率(%)',
+  totalDiffRows: '累计差异行',
+  avgNonNullRate: '平均有值率(%)',
+  avgComplianceRate: '平均达标率(%)',
+  mappedColumns: '已贯标列数',
+  dirtyRecords: '异常码值数'
+};
+
+function formatSummaryKey(k: string | number): string {
+  return SUMMARY_LABEL_MAP[String(k)] || String(k);
+}
 
 const reportCatalog = [
   {
@@ -171,22 +197,30 @@ const tableColumns: DataTableColumns<Api.GovernanceOverview.OpsReportRecord> = [
     render: row =>
       h(NSpace, { size: 6 }, () => [
         h(NButton, { size: 'tiny', type: 'primary', quaternary: true, onClick: () => openPreview(row) }, () => '预览'),
-        h(
-          NDropdown,
-          {
-            trigger: 'click',
-            options: [
-              { label: '导出 Excel (.xlsx)', key: 'XLSX' },
-              { label: '导出 CSV (.csv)', key: 'CSV' },
-              { label: '导出 JSON (.json)', key: 'JSON' },
-              { label: '导出打印版 HTML (.html)', key: 'HTML' },
-              { label: '导出标准 XML (.xml)', key: 'XML' }
-            ],
-            onSelect: (key: string) => handleExport(row, key as any)
-          },
-          () => h(NButton, { size: 'tiny', type: 'info', secondary: true }, () => '多格式导出')
-        ),
-        h(NButton, { size: 'tiny', type: 'error', quaternary: true, onClick: () => handleDelete(row) }, () => '删除')
+        canReportWrite.value
+          ? h(
+              NDropdown,
+              {
+                trigger: 'click',
+                options: [
+                  { label: '导出 Excel (.xlsx)', key: 'XLSX' },
+                  { label: '导出 CSV (.csv)', key: 'CSV' },
+                  { label: '导出 JSON (.json)', key: 'JSON' },
+                  { label: '导出打印版 HTML (.html)', key: 'HTML' },
+                  { label: '导出标准 XML (.xml)', key: 'XML' }
+                ],
+                onSelect: (key: string) => handleExport(row, key as any)
+              },
+              () => h(NButton, { size: 'tiny', type: 'info', secondary: true }, () => '多格式导出')
+            )
+          : null,
+        canReportRemove.value
+          ? h(
+              NButton,
+              { size: 'tiny', type: 'error', quaternary: true, onClick: () => handleDelete(row) },
+              () => '删除'
+            )
+          : null
       ])
   }
 ];
@@ -212,7 +246,7 @@ onMounted(() => {
             <div class="mt-6px text-15px text-slate-900 font-600 dark:text-slate-100">{{ item.title }}</div>
             <div class="mt-4px text-12px text-slate-500 leading-relaxed dark:text-slate-400">{{ item.desc }}</div>
           </div>
-          <div class="mt-12px flex justify-end">
+          <div v-if="canReportWrite" class="mt-12px flex justify-end">
             <NButton
               size="small"
               type="primary"
@@ -271,10 +305,10 @@ onMounted(() => {
           <div class="mb-12px flex flex-wrap items-center justify-between gap-8px">
             <div class="flex flex-wrap gap-8px">
               <NTag v-for="(val, key) in previewSummary" :key="key" size="small" :bordered="false">
-                {{ key }}: {{ val ?? '—' }}
+                {{ formatSummaryKey(key) }}: {{ val ?? '—' }}
               </NTag>
             </div>
-            <NSpace v-if="previewRecord" :size="6">
+            <NSpace v-if="previewRecord && canReportWrite" :size="6">
               <NButton size="tiny" type="primary" secondary @click="handleExport(previewRecord, 'XLSX')">XLSX</NButton>
               <NButton size="tiny" secondary @click="handleExport(previewRecord, 'CSV')">CSV</NButton>
               <NButton size="tiny" secondary @click="handleExport(previewRecord, 'HTML')">HTML</NButton>

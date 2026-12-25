@@ -162,6 +162,20 @@ function handleScopeChange(val: Api.TaskOps.ViewScope) {
   loadEvents();
 }
 
+const openAlertCount = computed(() => evRows.value.filter(e => e.handleStatus === 'OPEN').length);
+const openGateCount = computed(() => gateRows.value.filter(g => g.handleStatus === 'OPEN').length);
+
+async function quickAckEvent(row: Api.TaskOps.AlertEvent) {
+  const { error } = await fetchHandleTaskOpsAlertEvent(row.eventId, {
+    handleStatus: 'ACK',
+    opinion: '已一键确认知悉'
+  });
+  if (!error) {
+    window.$message?.success('已确认该运行告警');
+    await loadEvents();
+  }
+}
+
 function openHandleModal(row: Api.TaskOps.AlertEvent, action: 'ACK' | 'SILENCED' | 'RESOLVED') {
   handleTarget.value = row;
   handleAction.value = action;
@@ -381,7 +395,7 @@ const eventColumns = computed<DataTableColumns<Api.TaskOps.AlertEvent>>(() => [
       return (
         <NSpace justify="end" size={4} wrap={false}>
           {row.handleStatus === 'OPEN' ? (
-            <NButton size="tiny" quaternary type="warning" onClick={() => openHandleModal(row, 'ACK')}>
+            <NButton size="tiny" quaternary type="warning" onClick={() => quickAckEvent(row)}>
               确认
             </NButton>
           ) : null}
@@ -634,9 +648,9 @@ onActivated(() => {
             }
           "
         >
-          <NRadioButton value="events">运行告警事件</NRadioButton>
+          <NRadioButton value="events">运行告警事件{{ openAlertCount > 0 ? ` (${openAlertCount})` : '' }}</NRadioButton>
           <NRadioButton value="rules">告警策略规则</NRadioButton>
-          <NRadioButton value="gates">结构门禁与探活</NRadioButton>
+          <NRadioButton value="gates">结构门禁与探活{{ openGateCount > 0 ? ` (${openGateCount})` : '' }}</NRadioButton>
         </NRadioGroup>
         <NButton v-if="canViewMonitorEngine" size="small" secondary @click="router.push('/monitor/engine')">
           计算与调度引擎 ↗
