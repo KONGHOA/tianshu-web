@@ -506,6 +506,11 @@ function transpileAndRun(source, extraGlobals = {}) {
     dictTagSrc.includes("normalized === 'danger'") && dictTagSrc.includes("return 'error'"),
     'dict-tag.vue 必须将后端字典常见的 list_class=danger 归一化为 Naive UI 的 error，防止标签退化为深底遮字'
   );
+  const cacheIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/monitor/cache/index.vue'), 'utf8');
+  assert.ok(
+    cacheIndexSrc.includes('WorkspaceShell') && !cacheIndexSrc.includes('rgba(255, 255, 255, 0.9)'),
+    'monitor/cache/index.vue 必须接入 WorkspaceShell 并适配深浅色动态图表令牌'
+  );
 }
 
 process.stdout.write(
