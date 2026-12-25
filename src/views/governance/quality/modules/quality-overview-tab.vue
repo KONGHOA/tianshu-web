@@ -36,15 +36,15 @@ const trackOptions = [
 ];
 
 const gaTableTypeOptions = [
-  { label: '表2 记录完整性', value: 'RECORD_COMPLETENESS' },
-  { label: '表3 属性完整性', value: 'ATTR_COMPLETENESS' },
-  { label: '表4 格式有效性', value: 'FORMAT_VALIDITY' },
-  { label: '表5 值域有效性', value: 'RANGE_VALIDITY' },
-  { label: '表6 逻辑合理性', value: 'LOGIC_VALIDITY' },
-  { label: '表7 接入及时性', value: 'INGEST_TIMELINESS' },
-  { label: '表8 更新及时性', value: 'UPDATE_TIMELINESS' },
-  { label: '表9 主键唯一性', value: 'PK_UNIQUENESS' },
-  { label: '表10 数据唯一性', value: 'DATA_UNIQUENESS' },
+  { label: '记录完整性', value: 'RECORD_COMPLETENESS' },
+  { label: '属性完整性', value: 'ATTR_COMPLETENESS' },
+  { label: '格式有效性', value: 'FORMAT_VALIDITY' },
+  { label: '值域有效性', value: 'RANGE_VALIDITY' },
+  { label: '逻辑合理性', value: 'LOGIC_VALIDITY' },
+  { label: '接入及时性', value: 'INGEST_TIMELINESS' },
+  { label: '更新及时性', value: 'UPDATE_TIMELINESS' },
+  { label: '主键唯一性', value: 'PK_UNIQUENESS' },
+  { label: '数据唯一性', value: 'DATA_UNIQUENESS' },
   { label: '关系完整性', value: 'RELATION_COMPLETENESS' },
   { label: '业务合理性', value: 'BIZ_LOGIC' }
 ];
@@ -183,23 +183,23 @@ const metricColumns: DataTableColumns<Api.GovernanceQuality.MetricHistory> = [
   },
   { title: '环节', key: 'processStage', width: 92 },
   {
-    title: '资源标识 (SJZYBSF)',
+    title: '资源标识',
     key: 'catalogBsf',
     minWidth: 140,
     ellipsis: { tooltip: true },
     render: row => row.catalogBsf || '—'
   },
   {
-    title: '检测条数 (JCSJTS)',
+    title: '检测条数',
     key: 'checkedRows',
-    width: 120,
+    width: 112,
     align: 'right',
     render: row => (row.checkedRows ?? 0).toLocaleString()
   },
   {
-    title: '错误条数 (CWSJTS)',
+    title: '错误条数',
     key: 'errorRows',
-    width: 120,
+    width: 112,
     align: 'right',
     render: row =>
       h(
@@ -270,9 +270,9 @@ onMounted(() => {
 
           <NDivider class="my-14px!" />
 
-          <!-- 轨道一 24h 实时过程概览 -->
+          <!-- 实时过程检核近 24 小时概览 -->
           <div class="flex items-center justify-between text-12px">
-            <span class="text-slate-500">轨道一（实时过程 24h 上报）</span>
+            <span class="text-slate-500">实时过程检核（近 24 小时）</span>
             <div class="flex items-center gap-12px tabular-nums">
               <span>
                 上报

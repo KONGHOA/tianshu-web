@@ -339,8 +339,30 @@ declare namespace Api {
       updateTime?: string;
     }
 
+    interface SubjectProfile {
+      clearanceLevel: string;
+      maxGaSensitivity: string;
+      vendorRestricted: boolean;
+      sampleAccessMode: string;
+      guardSummary: string;
+    }
+
+    interface BatchDeriveResult {
+      processedTables: number;
+      createdRules: number;
+      skippedRules: number;
+      message?: string;
+      details: Array<{
+        tableId: CommonType.IdType;
+        suiteId: CommonType.IdType;
+        createdCount: number;
+        skippedCount: number;
+      }>;
+    }
+
     interface Overview {
       globalScore: number | null;
+      latestScoreDate?: string | null;
       scoreDelta: number | null;
       totalSuites: number;
       activeSuites: number;

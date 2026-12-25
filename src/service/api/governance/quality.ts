@@ -1,6 +1,13 @@
 import { request } from '@/service/request';
 
-// ==================== 1. 质量总览与规则模板库 ====================
+// ==================== 1. 质量总览、主体样本安全边界与规则模板库 ====================
+
+export function fetchGetDqcSubjectProfile() {
+  return request<Api.GovernanceQuality.SubjectProfile>({
+    url: '/governance/quality/subject-profile',
+    method: 'get'
+  });
+}
 
 export function fetchGetDqcOverview(days = 14) {
   return request<Api.GovernanceQuality.Overview>({
@@ -129,6 +136,18 @@ export function fetchCommitDeriveDqcRules(data: {
     url: '/governance/quality/rules/derive/commit',
     method: 'post',
     data: { ...data, previewOnly: false }
+  });
+}
+
+export function fetchBatchCommitDeriveDqcRules(data?: {
+  tableIds?: CommonType.IdType[];
+  includeCatalogRequired?: boolean;
+  includePkUnique?: boolean;
+}) {
+  return request<Api.GovernanceQuality.BatchDeriveResult>({
+    url: '/governance/quality/rules/derive/batch-commit',
+    method: 'post',
+    data: data || {}
   });
 }
 

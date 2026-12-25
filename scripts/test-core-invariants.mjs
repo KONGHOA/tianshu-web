@@ -564,6 +564,30 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 9. 数据质量中心 ABAC 样本安全边界、批量派生与禁露裸标准表号/拼音缩写守卫 ----------
+{
+  const qualityIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/governance/quality/index.vue'), 'utf8');
+  const qualityOverviewSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/quality/modules/quality-overview-tab.vue'),
+    'utf8'
+  );
+  const qualityApiSrc = fs.readFileSync(path.join(rootDir, 'src/service/api/governance/quality.ts'), 'utf8');
+
+  assert.ok(
+    qualityIndexSrc.includes('fetchGetDqcSubjectProfile') && qualityIndexSrc.includes('subjectProfile'),
+    'governance/quality/index.vue 必须拉取并展示主体异常样本查阅 ABAC 安全上限胶囊'
+  );
+  assert.ok(
+    qualityApiSrc.includes('fetchGetDqcSubjectProfile') && qualityApiSrc.includes('fetchBatchCommitDeriveDqcRules'),
+    'service/api/governance/quality.ts 必须导出主体样本安全上限与目录级批量派生接口'
+  );
+  assert.equal(
+    /表(?:[2-9]|10)\s*[\u4e00-\u9fa5]|SJZYBSF|JCSJTS|CWSJTS/.test(qualityOverviewSrc),
+    false,
+    'governance/quality/modules/quality-overview-tab.vue 禁止暴露裸标准表号（表2~表10）或拼音缩写（SJZYBSF/JCSJTS/CWSJTS）'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规）\n'
 );
