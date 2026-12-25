@@ -1,6 +1,7 @@
 <script setup lang="tsx">
-import { ref } from 'vue';
-import { NDivider } from 'naive-ui';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { NButton, NPopconfirm } from 'naive-ui';
+import type { InputInst } from 'naive-ui';
 import {
   fetchBatchDeleteTenantPackage,
   fetchGetTenantPackageList,
@@ -13,9 +14,8 @@ import { defaultTransform, useNaivePaginatedTable, useTableOperate } from '@/hoo
 import { useDict } from '@/hooks/business/dict';
 import { $t } from '@/locales';
 import ButtonIcon from '@/components/custom/button-icon.vue';
-import TableHeaderOperation from '@/components/advanced/table-header-operation.vue';
 import StatusSwitch from '@/components/custom/status-switch.vue';
-import TenantPackageSearch from './modules/tenant-package-search.vue';
+import WorkspaceShell from '@/components/custom/workspace-shell.vue';
 import TenantPackageOperateDrawer from './modules/tenant-package-operate-drawer.vue';
 
 defineOptions({
@@ -25,6 +25,8 @@ defineOptions({
 const appStore = useAppStore();
 const { download } = useDownload();
 const { hasAuth } = useAuth();
+const searchInputRef = ref<InputInst | null>(null);
+let searchTimer: number | null = null;
 
 useDict('sys_normal_disable', false);
 
@@ -36,121 +38,124 @@ const searchParams = ref<Api.System.TenantPackageSearchParams>({
   params: {}
 });
 
-const { columns, columnChecks, data, getData, getDataByPage, loading, mobilePagination, scrollX } =
-  useNaivePaginatedTable({
-    api: () => fetchGetTenantPackageList(searchParams.value),
-    transform: response => defaultTransform(response),
-    onPaginationParamsChange: params => {
-      searchParams.value.pageNum = params.page;
-      searchParams.value.pageSize = params.pageSize;
+const statusSegmentOptions: Array<{ label: string; value: Api.Common.EnableStatus | null; tone: string }> = [
+  { label: '全部', value: null, tone: 'all' },
+  { label: '正常', value: '0', tone: 'ok' },
+  { label: '停用', value: '1', tone: 'muted' }
+];
+
+const { columns, data, getData, getDataByPage, loading, pagination, scrollX } = useNaivePaginatedTable({
+  api: () => fetchGetTenantPackageList(searchParams.value),
+  transform: response => defaultTransform(response),
+  onPaginationParamsChange: params => {
+    searchParams.value.pageNum = params.page;
+    searchParams.value.pageSize = params.pageSize;
+  },
+  columns: () => [
+    {
+      type: 'selection',
+      align: 'center',
+      width: 44
     },
-    columns: () => [
-      {
-        type: 'selection',
-        align: 'center',
-        width: 48
-      },
-      {
-        key: 'index',
-        title: $t('common.index'),
-        align: 'center',
-        width: 64
-      },
-      {
-        key: 'packageName',
-        title: $t('page.system.tenantPackage.packageName'),
-        align: 'center',
-        minWidth: 120
-      },
-      {
-        key: 'status',
-        title: $t('page.system.tenantPackage.status'),
-        align: 'center',
-        minWidth: 120,
-        render: row => {
-          return (
-            <StatusSwitch
-              v-model:value={row.status}
-              info={row.packageName}
-              onSubmitted={(value, callback) => handleStatusChange(row, value, callback)}
+    {
+      key: 'packageName',
+      title: $t('page.system.tenantPackage.packageName'),
+      align: 'left',
+      minWidth: 180,
+      ellipsis: { tooltip: true },
+      render: row => <span class="ts-label-primary font-500">{row.packageName}</span>
+    },
+    {
+      key: 'status',
+      title: $t('page.system.tenantPackage.status'),
+      align: 'center',
+      width: 100,
+      render: row => (
+        <StatusSwitch
+          v-model:value={row.status}
+          info={row.packageName}
+          onSubmitted={(value, callback) => handleStatusChange(row, value, callback)}
+        />
+      )
+    },
+    {
+      key: 'remark',
+      title: $t('page.system.tenantPackage.remark'),
+      align: 'left',
+      minWidth: 200,
+      ellipsis: { tooltip: true },
+      render: row => <span class="ts-label-secondary text-12px">{row.remark || '-'}</span>
+    },
+    {
+      key: 'operate',
+      title: $t('common.operate'),
+      align: 'center',
+      width: 96,
+      fixed: 'right',
+      render: row => (
+        <div class="flex-center gap-4px">
+          {hasAuth('system:tenantPackage:edit') && (
+            <ButtonIcon
+              class="hig-action-btn is-primary"
+              icon="carbon:edit"
+              tooltipContent={$t('common.edit')}
+              onClick={() => edit(row.packageId!)}
             />
-          );
-        }
-      },
-      {
-        key: 'remark',
-        title: $t('page.system.tenantPackage.remark'),
-        align: 'center',
-        minWidth: 120
-      },
-      {
-        key: 'operate',
-        title: $t('common.operate'),
-        align: 'center',
-        width: 130,
-        render: row => {
-          const divider = () => {
-            if (!hasAuth('system:tenantPackage:edit') || !hasAuth('system:tenantPackage:remove')) {
-              return null;
-            }
-            return <NDivider vertical />;
-          };
-
-          const editBtn = () => {
-            if (!hasAuth('system:tenantPackage:edit')) {
-              return null;
-            }
-            return (
-              <ButtonIcon
-                text
-                type="primary"
-                icon="material-symbols:drive-file-rename-outline-outline"
-                tooltipContent={$t('common.edit')}
-                onClick={() => edit(row.packageId!)}
-              />
-            );
-          };
-
-          const deleteBtn = () => {
-            if (!hasAuth('system:tenantPackage:remove')) {
-              return null;
-            }
-            return (
-              <ButtonIcon
-                text
-                type="error"
-                icon="material-symbols:delete-outline"
-                tooltipContent={$t('common.delete')}
-                popconfirmContent={$t('common.confirmDelete')}
-                onPositiveClick={() => handleDelete(row.packageId!)}
-              />
-            );
-          };
-
-          return (
-            <div class="flex-center gap-8px">
-              {editBtn()}
-              {divider()}
-              {deleteBtn()}
-            </div>
-          );
-        }
-      }
-    ]
-  });
+          )}
+          {hasAuth('system:tenantPackage:remove') && (
+            <ButtonIcon
+              class="hig-action-btn is-danger"
+              icon="carbon:trash-can"
+              tooltipContent={$t('common.delete')}
+              popconfirmContent={$t('common.confirmDelete')}
+              onPositiveClick={() => handleDelete(row.packageId!)}
+            />
+          )}
+        </div>
+      )
+    }
+  ]
+});
 
 const { drawerVisible, operateType, editingData, handleAdd, handleEdit, checkedRowKeys, onBatchDeleted, onDeleted } =
   useTableOperate(data, 'packageId', getData);
 
+const hasAnyFilter = computed(
+  () => Boolean(searchParams.value.packageName?.trim()) || Boolean(searchParams.value.status)
+);
+
+function handleSelectStatus(status: Api.Common.EnableStatus | null) {
+  if (searchParams.value.status === status) return;
+  searchParams.value.status = status;
+  checkedRowKeys.value = [];
+  getDataByPage();
+}
+
+function handleKeywordInput() {
+  if (searchTimer !== null) window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => {
+    getDataByPage();
+  }, 240);
+}
+
+function handleResetAll() {
+  if (searchTimer !== null) {
+    window.clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+  searchParams.value.packageName = null;
+  searchParams.value.status = null;
+  checkedRowKeys.value = [];
+  getDataByPage();
+}
+
 async function handleBatchDelete() {
-  // request
   const { error } = await fetchBatchDeleteTenantPackage(checkedRowKeys.value);
   if (error) return;
   onBatchDeleted();
 }
 
 async function handleDelete(packageId: CommonType.IdType) {
-  // request
   const { error } = await fetchBatchDeleteTenantPackage([packageId]);
   if (error) return;
   onDeleted();
@@ -163,12 +168,11 @@ function edit(packageId: CommonType.IdType) {
 function handleExport() {
   download(
     '/system/tenant/package/export',
-    searchParams,
+    searchParams.value,
     `${$t('page.system.tenantPackage.title')}_${new Date().getTime()}.xlsx`
   );
 }
 
-/** 处理状态切换 */
 async function handleStatusChange(
   row: Api.System.TenantPackage,
   value: Api.Common.EnableStatus,
@@ -186,52 +190,187 @@ async function handleStatusChange(
     getData();
   }
 }
+
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    return;
+  }
+  e.preventDefault();
+  searchInputRef.value?.focus();
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleGlobalKeydown);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown);
+  if (searchTimer !== null) window.clearTimeout(searchTimer);
+});
 </script>
 
 <template>
-  <div class="min-h-500px flex-col-stretch gap-16px overflow-hidden lt-sm:overflow-auto">
-    <TenantPackageSearch v-model:model="searchParams" @search="getDataByPage" />
-    <NCard
-      :title="$t('page.system.tenantPackage.title')"
-      :bordered="false"
-      size="small"
-      class="card-wrapper sm:flex-1-hidden"
+  <WorkspaceShell>
+    <template #leading>
+      <div role="group" aria-label="按租户套餐状态筛选" class="rbac-segmented">
+        <button
+          v-for="opt in statusSegmentOptions"
+          :key="String(opt.value)"
+          type="button"
+          :aria-pressed="searchParams.status === opt.value"
+          class="rbac-focus-ring rbac-seg-btn"
+          :class="{ 'is-selected': searchParams.status === opt.value }"
+          @click="handleSelectStatus(opt.value)"
+        >
+          <span v-if="opt.tone === 'ok'" class="h-6px w-6px shrink-0 rd-full bg-[var(--rbac-ok-bar)]" />
+          <span v-else-if="opt.tone === 'muted'" class="h-6px w-6px shrink-0 rd-full bg-[var(--rbac-muted-bar)]" />
+          <span>{{ opt.label }}</span>
+        </button>
+      </div>
+    </template>
+
+    <template #search>
+      <NInput
+        ref="searchInputRef"
+        v-model:value="searchParams.packageName"
+        size="small"
+        clearable
+        placeholder="搜索租户套餐名称…"
+        aria-label="搜索租户套餐名称"
+        class="rbac-search-input max-w-280px min-w-180px flex-1"
+        @update:value="handleKeywordInput"
+        @keyup.enter="getDataByPage()"
+      >
+        <template #prefix>
+          <icon-carbon-search class="text-14px text-[var(--rbac-ink-tertiary)]" />
+        </template>
+        <template v-if="!searchParams.packageName" #suffix>
+          <kbd
+            class="hidden rd-4px border border-[var(--rbac-border)] bg-[var(--rbac-surface)] px-5px py-1px text-10.5px text-[var(--rbac-ink-tertiary)] font-mono leading-none sm:inline-block"
+          >
+            /
+          </kbd>
+        </template>
+      </NInput>
+    </template>
+
+    <template #actions>
+      <NTooltip trigger="hover">
+        <template #trigger>
+          <button
+            type="button"
+            aria-label="刷新租户套餐列表"
+            :disabled="loading"
+            class="rbac-focus-ring rbac-tool-btn is-icon"
+            @click="getData()"
+          >
+            <icon-carbon-renew class="text-14px" :class="{ 'animate-spin': loading }" />
+          </button>
+        </template>
+        刷新租户套餐列表
+      </NTooltip>
+
+      <button
+        v-if="hasAuth('system:tenantPackage:export')"
+        type="button"
+        class="rbac-focus-ring rbac-tool-btn"
+        @click="handleExport"
+      >
+        <icon-carbon-download class="text-13.5px" />
+        <span>{{ $t('common.export') }}</span>
+      </button>
+
+      <button
+        v-if="hasAuth('system:tenantPackage:add')"
+        type="button"
+        class="rbac-focus-ring rbac-primary-btn"
+        @click="handleAdd"
+      >
+        <icon-carbon-add class="text-15px" />
+        <span>新增套餐</span>
+      </button>
+    </template>
+
+    <template #batch>
+      <div v-if="checkedRowKeys.length > 0" class="rbac-batch-strip">
+        <span class="font-600 tabular-nums">已勾选 {{ checkedRowKeys.length }} 个租户套餐</span>
+        <div class="flex items-center gap-8px">
+          <NPopconfirm v-if="hasAuth('system:tenantPackage:remove')" @positive-click="handleBatchDelete">
+            <template #trigger>
+              <NButton size="tiny" type="error" secondary>批量删除</NButton>
+            </template>
+            确认删除已勾选的 {{ checkedRowKeys.length }} 个租户套餐？
+          </NPopconfirm>
+          <NButton size="tiny" quaternary @click="checkedRowKeys = []">取消选择</NButton>
+        </div>
+      </div>
+    </template>
+
+    <div
+      v-if="!loading && data.length === 0"
+      class="flex flex-1 flex-col items-center justify-center gap-10px px-20px py-40px text-center"
     >
-      <template #header-extra>
-        <TableHeaderOperation
-          v-model:columns="columnChecks"
-          :disabled-delete="checkedRowKeys.length === 0"
-          :loading="loading"
-          :show-add="hasAuth('system:tenantPackage:add')"
-          :show-delete="hasAuth('system:tenantPackage:remove')"
-          :show-export="hasAuth('system:tenantPackage:export')"
-          @add="handleAdd"
-          @delete="handleBatchDelete"
-          @export="handleExport"
-          @refresh="getData"
-        />
-      </template>
+      <div
+        class="h-44px w-44px flex items-center justify-center rd-12px border border-[var(--rbac-border)] bg-[var(--rbac-surface-subtle)] text-[var(--rbac-ink-tertiary)]"
+      >
+        <icon-carbon-cube class="text-22px" />
+      </div>
+      <div class="text-14px text-[var(--rbac-ink-primary)] font-600">
+        {{ hasAnyFilter ? '当前筛选条件下暂无租户套餐' : '暂无租户套餐' }}
+      </div>
+      <div class="mt-4px flex items-center gap-8px">
+        <NButton v-if="hasAnyFilter" size="small" secondary @click="handleResetAll">重置筛选</NButton>
+        <NButton v-if="hasAuth('system:tenantPackage:add')" size="small" type="primary" @click="handleAdd">
+          新增套餐
+        </NButton>
+      </div>
+    </div>
+
+    <div v-else class="rbac-table-box min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden">
       <NDataTable
         v-model:checked-row-keys="checkedRowKeys"
         :columns="columns"
         :data="data"
         size="small"
+        :bordered="false"
+        :single-line="true"
+        striped
         :flex-height="!appStore.isMobile"
         :scroll-x="scrollX"
         :loading="loading"
         remote
         :row-key="row => row.packageId"
-        :pagination="mobilePagination"
-        class="sm:h-full"
+        class="rbac-data-table h-full"
       />
+    </div>
+
+    <template #footer>
+      <span class="text-12px text-[var(--rbac-ink-tertiary)] tabular-nums">
+        共 {{ (pagination.itemCount ?? 0).toLocaleString('zh-CN') }} 个租户套餐
+      </span>
+      <NPagination
+        size="small"
+        :page="pagination.page"
+        :page-size="pagination.pageSize"
+        :item-count="pagination.itemCount"
+        show-size-picker
+        :page-sizes="[10, 15, 20, 30]"
+        @update:page="pagination.onUpdatePage"
+        @update:page-size="pagination.onUpdatePageSize"
+      />
+    </template>
+
+    <template #modals>
       <TenantPackageOperateDrawer
         v-model:visible="drawerVisible"
         :operate-type="operateType"
         :row-data="editingData"
         @submitted="getData"
       />
-    </NCard>
-  </div>
+    </template>
+  </WorkspaceShell>
 </template>
 
 <style scoped></style>

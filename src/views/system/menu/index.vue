@@ -9,6 +9,7 @@ import { useAppStore } from '@/store/modules/app';
 import { useDict } from '@/hooks/business/dict';
 import { useAuth } from '@/hooks/business/auth';
 import { handleTree } from '@/utils/common';
+import { hasOfflineIcon } from '@/plugins/iconify';
 import { $t } from '@/locales';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import DictTag from '@/components/custom/dict-tag.vue';
@@ -144,9 +145,11 @@ function renderLabel({ option }: { option: TreeOption }) {
 }
 
 function renderPrefix({ option }: { option: TreeOption }) {
-  const rawIcon = String(option.icon || '');
+  const rawIcon = String(option.icon || '').trim();
   const renderLocalIcon = rawIcon.startsWith('local-icon-');
-  const icon = renderLocalIcon ? undefined : rawIcon || defaultIcon;
+  // 历史 sys_menu 节点可能含无前缀旧图标名（如 guide / #），未命中离线图标包时回退默认菜单图标
+  const resolvedIcon = rawIcon && rawIcon !== '#' && hasOfflineIcon(rawIcon) ? rawIcon : defaultIcon;
+  const icon = renderLocalIcon ? undefined : resolvedIcon;
   const localIcon = renderLocalIcon ? rawIcon.replace('local-icon-', 'menu-') : undefined;
   return <SvgIcon icon={icon} localIcon={localIcon} class="text-14px text-[var(--rbac-ink-secondary)]" />;
 }

@@ -174,6 +174,15 @@ export function detectSodConflicts(
   return conflicts;
 }
 
+/** 密钥/凭据默认列表脱敏（仅保留首尾少量字符，防止截屏或旁窥泄露） */
+export function maskSecretValue(secret?: string | null): string {
+  const raw = (secret ?? '').trim();
+  if (!raw) return '-';
+  if (raw.length <= 6) return '****';
+  if (raw.length <= 10) return `${raw.slice(0, 2)}****${raw.slice(-2)}`;
+  return `${raw.slice(0, 4)}****${raw.slice(-4)}`;
+}
+
 /** 校验驻场外协角色硬性安全边界 */
 export function checkVendorConstraintViolations(
   selectedRoles: Array<{ roleKey?: string; roleCategory?: string }>,

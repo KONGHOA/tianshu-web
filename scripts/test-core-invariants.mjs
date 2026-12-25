@@ -447,8 +447,10 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
   const menuIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/menu/index.vue'), 'utf8');
   assert.ok(
-    menuIndexSrc.includes("hasAuth('system:menu:remove')") && !menuIndexSrc.includes('codex:hidden'),
-    'menu/index.vue 级联删除必须校验 system:menu:remove 且禁用失效图标 codex:hidden'
+    menuIndexSrc.includes("hasAuth('system:menu:remove')") &&
+      !menuIndexSrc.includes('codex:hidden') &&
+      menuIndexSrc.includes('hasOfflineIcon('),
+    'menu/index.vue 级联删除必须校验 system:menu:remove、禁用失效图标 codex:hidden 且对历史菜单图标做 hasOfflineIcon 兜底回退'
   );
 
   // 6h. Wave 2 监控审计页（操作日志/登录日志/在线用户）Shift Left 守卫
@@ -467,6 +469,37 @@ function transpileAndRun(source, extraGlobals = {}) {
   assert.ok(
     onlineIndexSrc.includes('carbon:logout'),
     'online/index.vue 强制下线按钮必须使用语义准确的 carbon:logout 图标'
+  );
+
+  // 6i. Wave 3 系统配置/存储/客户端/租户全量 Shift Left 守卫 + 密钥脱敏单测
+  assert.equal(rbac.maskSecretValue('e5cd7e4891bf95d1'), 'e5cd****95d1');
+  assert.equal(rbac.maskSecretValue('abc123'), '****');
+  assert.equal(rbac.maskSecretValue(''), '-');
+
+  for (const rel of [
+    'src/views/system/config/index.vue',
+    'src/views/system/notice/index.vue',
+    'src/views/system/oss/index.vue',
+    'src/views/system/oss-config/index.vue',
+    'src/views/system/client/index.vue',
+    'src/views/system/tenant/index.vue',
+    'src/views/system/tenant-package/index.vue'
+  ]) {
+    const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.equal(src.includes('TableRowCheckAlert'), false, `${rel} 禁止回归常驻 TableRowCheckAlert`);
+    assert.equal(/<NDivider\s+vertical\b/.test(src), false, `${rel} 禁止回归行内竖线 NDivider`);
+    assert.equal(/\bicon="ic-round-/.test(src), false, `${rel} 禁止使用连字符错误图标名 ic-round-*`);
+    assert.equal(/<NDropdown\b[^>]*>\s*<ButtonIcon\b/.test(src), false, `${rel} 禁止 NDropdown 直接包裹 ButtonIcon`);
+  }
+  const clientIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/client/index.vue'), 'utf8');
+  assert.ok(
+    clientIndexSrc.includes('maskSecretValue(row.clientSecret)'),
+    'client/index.vue 必须默认脱敏展示客户端密钥'
+  );
+  const tenantIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/tenant/index.vue'), 'utf8');
+  assert.ok(
+    tenantIndexSrc.includes('maskPhoneNumber(row.contactPhone)'),
+    'tenant/index.vue 必须默认脱敏展示租户联系电话'
   );
 }
 
