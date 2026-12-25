@@ -33,6 +33,7 @@ import {
   fetchGetApiServiceList,
   fetchGetApiServiceVersions,
   fetchGetServiceSpecs,
+  fetchGetServiceSubjectProfile,
   fetchOfflineApiService,
   fetchPublishApiService,
   fetchRevokeApiService,
@@ -122,6 +123,25 @@ const tryRunForm = reactive({
   paramsText: '{}'
 });
 const tryRunResult = ref<Api.DataService.ExecutionResult | null>(null);
+const subjectProfile = ref<Api.DataService.SubjectGuardProfile | null>(null);
+
+const ACQUIRE_MODE_LABELS: Record<string, string> = {
+  '01': '侦控',
+  '02': '管控',
+  '03': '管理',
+  '04': '公开'
+};
+
+function formatSubjectGuardText(profile: Api.DataService.SubjectGuardProfile) {
+  const modes =
+    profile.allowedAcquireModes?.length === 4
+      ? '全获取方式'
+      : (profile.allowedAcquireModes || []).map(m => ACQUIRE_MODE_LABELS[m] || m).join('/') || '公开';
+  const prefix = profile.vendorRestricted ? '驻场试跑受限' : '试跑安全上限';
+  const exportHint = profile.canBatchExport ? '' : ' · 禁批导出';
+  const expiry = profile.validUntil ? ` · 至 ${profile.validUntil}` : '';
+  return `${prefix}：${profile.clearanceLevel}（最高敏级 ${profile.maxGaSensitivityLevel}）· ${modes}${exportHint}${expiry}`;
+}
 
 // ==================== OpenAPI 3.0 与版本历史 ====================
 const openApiLoading = ref(false);
@@ -161,6 +181,21 @@ const sensitivityOptions = [
   { label: '05 内部一般级', value: '05' },
   { label: '06 公开共享级', value: '06' }
 ];
+
+const tryRunSensitivityOptions = computed(() => {
+  const profile = subjectProfile.value;
+  if (!profile || profile.superAdmin) {
+    return sensitivityOptions;
+  }
+  const ceiling = Number.parseInt(profile.maxGaSensitivityLevel || '06', 10);
+  return sensitivityOptions.map(opt => {
+    const lv = Number.parseInt(opt.value, 10);
+    return {
+      ...opt,
+      disabled: Number.isFinite(ceiling) && Number.isFinite(lv) && lv < ceiling
+    };
+  });
+});
 
 const specOptions = computed(() =>
   specs.value.map(s => ({ label: `${s.specName} (${s.specBsf})`, value: s.specId as CommonType.IdType }))
@@ -454,8 +489,21 @@ function copyText(text: string, label: string) {
   message.success(`${label}已复制到剪贴板`);
 }
 
+async function loadSubjectProfile() {
+  const { data, error } = await fetchGetServiceSubjectProfile();
+  if (!error && data) {
+    subjectProfile.value = data;
+    if (!data.superAdmin) {
+      tryRunForm.maxSensitivityLevel = data.maxGaSensitivityLevel || '05';
+      if (data.deptCode) {
+        tryRunForm.deptCode = data.deptCode;
+      }
+    }
+  }
+}
+
 onMounted(async () => {
-  await loadMetaOptions();
+  await Promise.all([loadMetaOptions(), loadSubjectProfile()]);
   await loadServices();
 });
 </script>
@@ -474,7 +522,22 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <div class="flex items-center gap-8px">
+      <div class="flex flex-wrap items-center gap-8px">
+        <span
+          v-if="subjectProfile"
+          class="inline-flex items-center gap-6px rounded-full border px-10px py-3px text-12px font-500"
+          :class="
+            subjectProfile.vendorRestricted
+              ? 'border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+              : 'border-emerald-300/80 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+          "
+        >
+          <span
+            class="h-6px w-6px rounded-full"
+            :class="subjectProfile.vendorRestricted ? 'bg-amber-500' : 'bg-emerald-500'"
+          />
+          {{ formatSubjectGuardText(subjectProfile) }}
+        </span>
         <NButton size="small" secondary @click="openCatalogPicker">从数据资源目录生成</NButton>
         <NButton size="small" type="primary" @click="handleNewBlank">新建数据服务</NButton>
       </div>
@@ -800,7 +863,7 @@ onMounted(async () => {
                     <NSelect
                       v-model:value="tryRunForm.maxSensitivityLevel"
                       size="small"
-                      :options="sensitivityOptions"
+                      :options="tryRunSensitivityOptions"
                     />
                   </NGi>
                   <NGi :span="5">

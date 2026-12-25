@@ -536,6 +536,24 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 8. 数据服务中心 ABAC 试跑边界展示与零 :global(.dark) 守卫 ----------
+{
+  const studioSrc = fs.readFileSync(path.join(rootDir, 'src/views/service/studio/index.vue'), 'utf8');
+  const exchangeSrc = fs.readFileSync(path.join(rootDir, 'src/views/service/exchange/index.vue'), 'utf8');
+  const monitorSrc = fs.readFileSync(path.join(rootDir, 'src/views/service/monitor/index.vue'), 'utf8');
+  assert.ok(
+    studioSrc.includes('fetchGetServiceSubjectProfile') &&
+      studioSrc.includes('formatSubjectGuardText') &&
+      studioSrc.includes('tryRunSensitivityOptions'),
+    'service/studio/index.vue 必须拉取并展示主体 ABAC 试跑上限胶囊并禁用越级敏感度选项'
+  );
+  assert.equal(
+    exchangeSrc.includes(':global(.dark)') || monitorSrc.includes(':global(.dark)'),
+    false,
+    'service/exchange 与 service/monitor 已彻底清零 :global(.dark)，禁止回归'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC）\n'
 );

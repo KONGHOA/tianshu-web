@@ -20,6 +20,7 @@ import {
 } from 'naive-ui';
 import type { DataTableColumns, DropdownOption } from 'naive-ui';
 import { useAuth } from '@/hooks/business/auth';
+import { useThemeStore } from '@/store/modules/theme';
 import {
   downloadExchangePackageZip,
   exportAuditLogFile,
@@ -36,6 +37,7 @@ defineOptions({ name: 'ServiceMonitor' });
 
 const message = useMessage();
 const { hasAuth } = useAuth();
+const themeStore = useThemeStore();
 
 // ==================== 全局筛选与时间窗口 ====================
 const activeRange = ref<'24h' | '7d' | '30d'>('24h');
@@ -609,7 +611,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="service-monitor-page flex flex-col gap-16px p-16px">
+  <div class="service-monitor-page flex flex-col gap-16px p-16px" :class="{ 'is-dark': themeStore.darkMode }">
     <!-- 顶部栏：状态锚点 + 时间范围分段器 + 全局筛选 + 交换包入口 -->
     <div class="flex flex-wrap items-center justify-between gap-12px">
       <div class="flex items-center gap-10px">
@@ -1339,7 +1341,7 @@ onMounted(async () => {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
-:global(.dark) .monitor-card {
+.service-monitor-page.is-dark .monitor-card {
   border-color: rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.03);
   box-shadow: none;
