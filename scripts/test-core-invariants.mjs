@@ -395,8 +395,19 @@ function transpileAndRun(source, extraGlobals = {}) {
     }
   }
   const userIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/user/index.vue'), 'utf8');
+  const roleIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/role/index.vue'), 'utf8');
+  const roleAuthDrawerSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/system/role/modules/role-auth-user-drawer.vue'),
+    'utf8'
+  );
   assert.ok(userIndexSrc.includes('maskPhoneNumber(row.phonenumber)'), '用户列表必须默认脱敏展示手机号');
   assert.ok(userIndexSrc.includes('maskPoliceNo(row.policeNo)'), '用户列表必须默认脱敏展示警号');
+  assert.ok(roleAuthDrawerSrc.includes('maskPhoneNumber(row.phonenumber)'), '角色分配用户抽屉必须脱敏展示手机号');
+  assert.equal(
+    userIndexSrc.includes('TableRowCheckAlert') || roleIndexSrc.includes('TableRowCheckAlert'),
+    false,
+    '用户/角色主页面必须使用按需批量条，禁止常驻空选 TableRowCheckAlert 占位'
+  );
   assert.ok(
     userIndexSrc.includes('carbon:overflow-menu-horizontal'),
     '用户列表更多操作必须使用统一离线 Carbon 图标 carbon:overflow-menu-horizontal'

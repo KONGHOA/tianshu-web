@@ -1,0 +1,447 @@
+/* 天枢系统管理（用户与角色治理）Apple HIG 一体化工作台共享视觉基元，与数据源/数据标准/同步任务模块同源对齐 */
+
+.rbac-theme-scope {
+  --rbac-canvas: #f5f6f8;
+  --rbac-surface: #ffffff;
+  --rbac-surface-subtle: #f8f9fb;
+  --rbac-surface-hover: #f3f5f8;
+  --rbac-border: #e5e7eb;
+  --rbac-border-strong: #d1d5db;
+  --rbac-ink-primary: #111827;
+  --rbac-ink-secondary: #374151;
+  --rbac-ink-tertiary: #525e70;
+  --rbac-accent: #1d4ed8;
+  --rbac-accent-soft: #eff4ff;
+  --rbac-ok-bar: #059669;
+  --rbac-muted-bar: #9ca3af;
+  --rbac-err: #be123c;
+  --rbac-err-soft: #fff1f2;
+  --ts-label-primary: #111827;
+  --ts-label-secondary: #374151;
+  --ts-label-tertiary: #525e70;
+}
+
+.dark .rbac-theme-scope,
+.rbac-theme-scope.is-dark {
+  --rbac-canvas: #111318;
+  --rbac-surface: #181b22;
+  --rbac-surface-subtle: #14171e;
+  --rbac-surface-hover: #1f242e;
+  --rbac-border: rgb(255 255 255 / 9%);
+  --rbac-border-strong: rgb(255 255 255 / 16%);
+  --rbac-ink-primary: #f1f5f9;
+  --rbac-ink-secondary: #a1adbf;
+  --rbac-ink-tertiary: #8b97ab;
+  --rbac-accent: #60a5fa;
+  --rbac-accent-soft: rgb(59 130 246 / 16%);
+  --rbac-ok-bar: #10b981;
+  --rbac-muted-bar: #6b7280;
+  --rbac-err: #fb7185;
+  --rbac-err-soft: rgb(244 63 94 / 15%);
+  --ts-label-primary: #f1f5f9;
+  --ts-label-secondary: #a1adbf;
+  --ts-label-tertiary: #8b97ab;
+}
+
+.rbac-theme-scope .ts-label-primary {
+  color: var(--ts-label-primary);
+}
+
+.rbac-theme-scope .ts-label-secondary {
+  color: var(--ts-label-secondary);
+}
+
+.rbac-theme-scope .ts-label-tertiary {
+  color: var(--ts-label-tertiary);
+}
+
+/* 统一单框精密容器（12px 圆角、1px 发丝线边框、克制投影） */
+.rbac-shell {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--rbac-border);
+  background-color: var(--rbac-surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dark .rbac-shell,
+.rbac-theme-scope.is-dark .rbac-shell {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+/* 单层 52px 工具栏（与数据源管理页像素对齐） */
+.rbac-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--rbac-border);
+  background-color: var(--rbac-surface);
+}
+
+/* Spotlight 风格内联搜索输入框（30px 高、8px 圆角、柔灰底色聚焦转实底） */
+.rbac-search-input {
+  --n-height: 30px;
+  --n-border-radius: 8px;
+  --n-color: rgba(15, 23, 42, 0.045);
+  --n-color-focus: var(--rbac-surface);
+  --n-border: 1px solid transparent;
+  --n-border-hover: 1px solid var(--rbac-border-strong);
+  --n-font-size: 12.5px;
+}
+
+.dark .rbac-search-input,
+.rbac-theme-scope.is-dark .rbac-search-input {
+  --n-color: rgba(255, 255, 255, 0.07);
+  --n-color-focus: #222630;
+}
+
+/* 统一 30px 次级工具按钮 */
+.rbac-tool-btn {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background-color: var(--rbac-surface);
+  color: var(--rbac-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 1.5px rgba(15, 23, 42, 0.035);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.rbac-tool-btn.is-icon {
+  width: 30px;
+  padding: 0;
+}
+
+.rbac-desktop-only {
+  display: none;
+}
+
+.rbac-mobile-only {
+  display: inline-flex;
+}
+
+@media (min-width: 1024px) {
+  .rbac-desktop-only {
+    display: inline-flex;
+  }
+
+  .rbac-mobile-only {
+    display: none;
+  }
+}
+
+.rbac-tool-btn:hover:not(:disabled) {
+  background-color: var(--rbac-surface-hover);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: var(--rbac-ink-primary);
+}
+
+.rbac-tool-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.rbac-tool-btn.is-active {
+  border-color: rgb(var(--primary-color) / 0.42);
+  background-color: var(--rbac-accent-soft);
+  color: var(--rbac-accent);
+  font-weight: 600;
+}
+
+.dark .rbac-tool-btn,
+.rbac-theme-scope.is-dark .rbac-tool-btn {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.055);
+  box-shadow: none;
+}
+
+.dark .rbac-tool-btn:hover:not(:disabled),
+.rbac-theme-scope.is-dark .rbac-tool-btn:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.2);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--rbac-ink-primary);
+}
+
+/* Apple 风格分段筛选控件（30px 轨道、26px 浮起选中胶囊） */
+.rbac-segmented {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background-color: rgba(15, 23, 42, 0.055);
+}
+
+.dark .rbac-segmented,
+.rbac-theme-scope.is-dark .rbac-segmented {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.rbac-seg-btn {
+  display: inline-flex;
+  height: 26px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rbac-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.rbac-seg-btn:hover:not(.is-selected) {
+  color: var(--rbac-ink-primary);
+}
+
+.rbac-seg-btn.is-selected {
+  background-color: var(--rbac-surface);
+  color: var(--rbac-ink-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.dark .rbac-seg-btn.is-selected,
+.rbac-theme-scope.is-dark .rbac-seg-btn.is-selected {
+  background-color: #2c313d;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* 顶栏右侧唯一突出主 CTA（30px 高度，严格对齐 Apple HIG Toolbars › Actions） */
+.rbac-primary-btn {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background-color: rgb(var(--primary-color));
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 1px 2px rgb(var(--primary-color) / 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: filter 0.15s ease;
+}
+
+.rbac-primary-btn:hover {
+  filter: brightness(1.06);
+}
+
+.rbac-primary-btn:active {
+  filter: brightness(0.95);
+}
+
+/* 按需活跃筛选条 & 批量选择条 */
+.rbac-filter-strip {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--rbac-border);
+  background-color: var(--rbac-surface-subtle);
+  font-size: 12px;
+}
+
+.rbac-filter-chip {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--rbac-border);
+  background-color: var(--rbac-surface);
+  color: var(--rbac-ink-secondary);
+}
+
+.rbac-batch-strip {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid rgb(var(--primary-color) / 0.22);
+  background-color: var(--rbac-accent-soft);
+  font-size: 12.5px;
+  color: var(--rbac-ink-primary);
+}
+
+/* 左侧可折叠机构目录（216px 轻质底色 + 1px 发丝线，匹配数据源左侧分类目录） */
+.rbac-split-aside {
+  display: flex;
+  min-height: 0;
+  width: 216px;
+  flex-shrink: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-right: 1px solid var(--rbac-border);
+  background-color: var(--rbac-surface-subtle);
+}
+
+.rbac-aside-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rbac-border);
+}
+
+/* 吸底受控分页栏（常驻可见、零裁切死区） */
+.rbac-footer-bar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--rbac-border);
+  background-color: var(--rbac-surface-subtle);
+}
+
+/* 行内克制 28x28 操作按钮：静息中性轻质感，悬停清晰反馈，消除表格右侧“蓝砖墙” */
+.rbac-theme-scope .hig-action-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--rbac-ink-secondary);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.rbac-theme-scope .hig-action-btn:hover:not(:disabled) {
+  background-color: var(--rbac-surface-hover);
+  color: var(--rbac-ink-primary);
+}
+
+.rbac-theme-scope .hig-action-btn.is-primary:hover:not(:disabled) {
+  background-color: var(--rbac-accent-soft);
+  color: var(--rbac-accent);
+}
+
+.rbac-theme-scope .hig-action-btn.is-danger:hover:not(:disabled) {
+  background-color: var(--rbac-err-soft);
+  color: var(--rbac-err);
+}
+
+/* 无缝平滑数据表（与数据源管理页 .ds-data-table 完全同款韵律） */
+.rbac-table-box .n-data-table-wrapper,
+.rbac-table-box .n-data-table-base-table {
+  min-height: 0;
+}
+
+.rbac-data-table {
+  --n-th-color: #fafbfc;
+  --n-th-text-color: var(--rbac-ink-tertiary);
+  --n-th-font-weight: 500;
+  --n-th-padding: 10px 16px;
+  --n-td-padding: 11px 16px;
+  --n-td-color: var(--rbac-surface);
+  --n-td-color-striped: #fafbfd;
+  --n-td-color-hover: #f8fafc;
+  --n-border-color: rgba(15, 23, 42, 0.06);
+}
+
+.dark .rbac-data-table,
+.rbac-theme-scope.is-dark .rbac-data-table {
+  --n-th-color: #161920;
+  --n-td-color: var(--rbac-surface);
+  --n-td-color-striped: rgba(255, 255, 255, 0.02);
+  --n-td-color-hover: rgba(255, 255, 255, 0.035);
+  --n-border-color: rgba(255, 255, 255, 0.07);
+}
+
+.rbac-data-table .n-data-table-th {
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+/* Popover 内分面筛选芯片 */
+.rbac-facet-chip {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--rbac-border);
+  background-color: var(--rbac-surface);
+  color: var(--rbac-ink-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.rbac-facet-chip:hover {
+  background-color: var(--rbac-surface-hover);
+  color: var(--rbac-ink-primary);
+}
+
+.rbac-facet-chip.is-active {
+  border-color: var(--rbac-accent);
+  background-color: var(--rbac-accent-soft);
+  color: var(--rbac-accent);
+  font-weight: 600;
+}
+
+.rbac-focus-ring:focus-visible {
+  outline: 2px solid var(--rbac-accent);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rbac-tool-btn,
+  .rbac-seg-btn,
+  .rbac-primary-btn,
+  .rbac-facet-chip,
+  .rbac-theme-scope .hig-action-btn {
+    transition: none !important;
+  }
+}

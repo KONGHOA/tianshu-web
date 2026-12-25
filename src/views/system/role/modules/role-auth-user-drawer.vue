@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import { computed, ref, toRaw, watch } from 'vue';
-import { NDatePicker } from 'naive-ui';
+import { NEllipsis, NTag } from 'naive-ui';
 import { jsonClone } from '@sa/utils';
 import {
   fetchGetRoleUserList,
@@ -9,18 +9,20 @@ import {
   fetchUpdateRoleAuthUserCancel
 } from '@/service/api/system';
 import { useAppStore } from '@/store/modules/app';
+import { useThemeStore } from '@/store/modules/theme';
 import { useDict } from '@/hooks/business/dict';
 import { defaultTransform, useNaivePaginatedTable, useTableOperate } from '@/hooks/common/table';
 import { arraysEqualSet } from '@/utils/common';
 import { $t } from '@/locales';
 import DictTag from '@/components/custom/dict-tag.vue';
+import { maskPhoneNumber, maskPoliceNo } from '../../shared/rbac-helpers';
+import '../../shared/rbac-workspace.css';
 
 defineOptions({
   name: 'RoleAuthUserDrawer'
 });
 
 interface Props {
-  /** the edit row data */
   rowData?: Api.System.Role | null;
 }
 
@@ -37,8 +39,9 @@ const visible = defineModel<boolean>('visible', {
 });
 
 const appStore = useAppStore();
+const themeStore = useThemeStore();
 
-const title = computed(() => '分配用户权限');
+const title = computed(() => (props.rowData?.roleName ? `分配用户权限 — ${props.rowData.roleName}` : '分配用户权限'));
 
 useDict('sys_normal_disable', false);
 
@@ -55,7 +58,7 @@ const searchParams = ref<Api.System.UserSearchParams>({
 
 const defaultModel = jsonClone(toRaw(searchParams.value));
 
-const { columns, data, getData, getDataByPage, loading, mobilePagination, scrollX } = useNaivePaginatedTable({
+const { columns, data, getData, getDataByPage, loading, pagination, scrollX } = useNaivePaginatedTable({
   immediate: false,
   api: () => fetchGetUserList(searchParams.value),
   transform: response => defaultTransform(response),
@@ -67,47 +70,48 @@ const { columns, data, getData, getDataByPage, loading, mobilePagination, scroll
     {
       type: 'selection',
       align: 'center',
-      width: 48
-    },
-    {
-      key: 'index',
-      title: $t('common.index'),
-      align: 'center',
-      width: 64
+      width: 44
     },
     {
       key: 'userName',
-      title: '用户名称',
-      align: 'center',
-      minWidth: 120,
-      ellipsis: true
-    },
-    {
-      key: 'nickName',
-      title: '用户昵称',
-      align: 'center',
-      minWidth: 120,
-      ellipsis: true
+      title: '干警与账号',
+      align: 'left',
+      minWidth: 180,
+      render: row => (
+        <div class="flex flex-col gap-2px">
+          <div class="flex items-center gap-6px">
+            <NEllipsis class="ts-label-primary font-500">{row.nickName || row.userName}</NEllipsis>
+            {row.policeNo && (
+              <NTag size="tiny" bordered={false} class="font-mono">
+                {maskPoliceNo(row.policeNo)}
+              </NTag>
+            )}
+          </div>
+          <span class="ts-label-tertiary text-12px font-mono">{row.userName}</span>
+        </div>
+      )
     },
     {
       key: 'deptName',
-      title: '部门',
-      align: 'center',
-      minWidth: 120,
-      ellipsis: true
+      title: '所属机构',
+      align: 'left',
+      minWidth: 135,
+      ellipsis: { tooltip: true }
     },
     {
       key: 'phonenumber',
-      title: '手机号码',
+      title: '手机号（脱敏）',
       align: 'center',
-      minWidth: 120,
-      ellipsis: true
+      width: 128,
+      render: row => (
+        <span class="ts-label-secondary tabular-nums font-mono text-12px">{maskPhoneNumber(row.phonenumber)}</span>
+      )
     },
     {
       key: 'status',
       title: '状态',
       align: 'center',
-      minWidth: 80,
+      width: 82,
       render(row) {
         return <DictTag size="small" value={row.status} dictCode="sys_normal_disable" />;
       }
@@ -116,7 +120,8 @@ const { columns, data, getData, getDataByPage, loading, mobilePagination, scroll
       key: 'createTime',
       title: '创建时间',
       align: 'center',
-      minWidth: 120
+      width: 156,
+      render: row => <span class="ts-label-secondary tabular-nums text-12px">{row.createTime}</span>
     }
   ]
 });
@@ -132,7 +137,7 @@ async function handleUpdateModelWhenEdit() {
     roleId: props.rowData?.roleId
   });
   checkedUserIds.value = roleUserList?.rows.map(item => item.userId) || [];
-  checkedRowKeys.value = checkedUserIds.value;
+  checkedRowKeys.value = [...checkedUserIds.value];
 }
 
 function closeDrawer() {
@@ -145,14 +150,12 @@ async function handleSubmit() {
     return;
   }
 
-  // 批量取消用户授权
   const cancelUserIds = checkedUserIds.value.filter(item => !checkedRowKeys.value.includes(item));
   if (cancelUserIds.length > 0) {
     const { error: cancelError } = await fetchUpdateRoleAuthUserCancel(props.rowData!.roleId, cancelUserIds);
     if (cancelError) return;
   }
 
-  // 批量选择用户授权
   const addUserIds = checkedRowKeys.value.filter(item => !checkedUserIds.value.includes(item));
   if (addUserIds.length > 0) {
     const { error: addError } = await fetchUpdateRoleAuthUser(props.rowData!.roleId, addUserIds);
@@ -164,108 +167,119 @@ async function handleSubmit() {
   emit('submitted');
 }
 
-watch(visible, () => {
-  if (visible.value) {
+function reset() {
+  Object.assign(searchParams.value, jsonClone(defaultModel));
+}
+
+function handleResetAndSearch() {
+  reset();
+  getDataByPage();
+}
+
+watch(visible, val => {
+  if (val) {
     reset();
     handleUpdateModelWhenEdit();
   }
 });
-
-const dateRangeCreateTime = ref<[string, string] | null>(null);
-
-const datePickerRef = ref<InstanceType<typeof NDatePicker>>();
-
-function onDateRangeCreateTimeUpdate(value: [string, string] | null) {
-  const params = searchParams.value.params!;
-  if (value && value.length === 2) {
-    [params.beginTime, params.endTime] = value;
-  } else {
-    params.beginTime = undefined;
-    params.endTime = undefined;
-  }
-}
-
-function reset() {
-  dateRangeCreateTime.value = null;
-  Object.assign(searchParams.value, defaultModel);
-}
 </script>
 
 <template>
   <NDrawer
     v-model:show="visible"
-    :title="title"
     display-directive="show"
-    :width="1300"
-    class="max-w-90%"
+    :width="920"
+    class="max-w-94%"
     content-class="h-full"
     wrapper-class="h-full"
   >
     <NDrawerContent :title="title" :native-scrollbar="false" closable body-class="h-full" body-content-class="h-full">
-      <div class="h-full flex-col-stretch gap-12px overflow-hidden lt-sm:overflow-auto">
-        <NForm :model="searchParams" label-placement="left" :label-width="80">
-          <NGrid responsive="screen" item-responsive>
-            <NFormItemGi span="24 s:12 m:8" label="用户名称" path="userName" class="pr-24px">
-              <NInput v-model:value="searchParams.userName" placeholder="请输入用户名称" />
-            </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:8" label="用户昵称" path="nickName" class="pr-24px">
-              <NInput v-model:value="searchParams.nickName" placeholder="请输入用户昵称" />
-            </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:8" label="手机号码" path="phonenumber" class="pr-24px">
-              <NInput v-model:value="searchParams.phonenumber" placeholder="请输入手机号码" />
-            </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:8" label="所属部门" path="deptId" class="pr-24px">
-              <DeptTreeSelect v-model:value="searchParams.deptId" placeholder="请选择部门" />
-            </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:10" label="创建时间" path="createTime" class="pr-24px">
-              <NDatePicker
-                ref="datePickerRef"
-                v-model:formatted-value="dateRangeCreateTime"
-                type="datetimerange"
-                value-format="yyyy-MM-dd HH:mm:ss"
-                clearable
-                @update:formatted-value="onDateRangeCreateTimeUpdate"
-              />
-            </NFormItemGi>
-            <NFormItemGi span="24 s:12 m:6" class="pr-24px" :show-feedback="false">
-              <NSpace class="w-full" justify="end">
-                <NButton @click="reset">
-                  <template #icon>
-                    <icon-ic-round-refresh class="text-icon" />
+      <div
+        class="rbac-theme-scope h-full flex-col-stretch gap-12px overflow-hidden"
+        :class="{ 'is-dark': themeStore.darkMode }"
+      >
+        <!-- 单层集成筛选与台账面板 -->
+        <section class="rbac-shell">
+          <div class="rbac-toolbar">
+            <div class="flex flex-1 flex-wrap items-center gap-8px">
+              <div class="w-190px">
+                <NInput
+                  v-model:value="searchParams.nickName"
+                  size="small"
+                  clearable
+                  placeholder="搜索姓名或昵称…"
+                  class="rbac-search-input"
+                  @keyup.enter="getDataByPage()"
+                >
+                  <template #prefix>
+                    <icon-carbon-search class="text-14px text-[var(--rbac-ink-tertiary)]" />
                   </template>
-                  {{ $t('common.reset') }}
-                </NButton>
-                <NButton type="primary" ghost @click="() => getDataByPage()">
-                  <template #icon>
-                    <icon-ic-round-search class="text-icon" />
-                  </template>
-                  {{ $t('common.search') }}
-                </NButton>
-              </NSpace>
-            </NFormItemGi>
-          </NGrid>
-        </NForm>
-        <TableRowCheckAlert v-model:checked-row-keys="checkedRowKeys" />
-        <NCard :bordered="false" size="small" class="card-wrapper sm:flex-1-hidden">
-          <NDataTable
-            v-model:checked-row-keys="checkedRowKeys"
-            :columns="columns"
-            :data="data"
-            size="small"
-            :flex-height="!appStore.isMobile"
-            :scroll-x="scrollX"
-            :loading="loading"
-            remote
-            :row-key="row => row.userId"
-            :pagination="mobilePagination"
-            class="h-full"
-          />
-        </NCard>
+                </NInput>
+              </div>
+              <div class="w-150px">
+                <NInput
+                  v-model:value="searchParams.userName"
+                  size="small"
+                  clearable
+                  placeholder="登录账号"
+                  class="rbac-search-input"
+                  @keyup.enter="getDataByPage()"
+                />
+              </div>
+              <div class="w-190px">
+                <DeptTreeSelect
+                  v-model:value="searchParams.deptId"
+                  size="small"
+                  placeholder="按所属机构筛选"
+                  @update:value="getDataByPage()"
+                />
+              </div>
+            </div>
+            <div class="flex items-center gap-6px">
+              <button type="button" class="rbac-focus-ring rbac-tool-btn" @click="handleResetAndSearch">重置</button>
+              <button type="button" class="rbac-focus-ring rbac-primary-btn" @click="getDataByPage()">查询</button>
+            </div>
+          </div>
+
+          <div class="rbac-table-box min-h-0 flex-1 overflow-hidden">
+            <NDataTable
+              v-model:checked-row-keys="checkedRowKeys"
+              :columns="columns"
+              :data="data"
+              size="small"
+              :bordered="false"
+              :single-line="true"
+              striped
+              :flex-height="!appStore.isMobile"
+              :scroll-x="scrollX"
+              :loading="loading"
+              remote
+              :row-key="row => row.userId"
+              class="rbac-data-table h-full"
+            />
+          </div>
+
+          <div class="rbac-footer-bar">
+            <span class="text-12px text-[var(--rbac-ink-tertiary)] tabular-nums">
+              已勾选 {{ checkedRowKeys.length }} 人 · 共 {{ pagination.itemCount ?? 0 }} 名用户
+            </span>
+            <NPagination
+              size="small"
+              :page="pagination.page"
+              :page-size="pagination.pageSize"
+              :item-count="pagination.itemCount"
+              show-size-picker
+              :page-sizes="[10, 20, 30]"
+              @update:page="pagination.onUpdatePage"
+              @update:page-size="pagination.onUpdatePageSize"
+            />
+          </div>
+        </section>
       </div>
       <template #footer>
-        <NSpace :size="16">
+        <NSpace :size="12">
           <NButton @click="closeDrawer">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" @click="handleSubmit">{{ $t('common.confirm') }}</NButton>
+          <NButton type="primary" @click="handleSubmit">保存授权（已选 {{ checkedRowKeys.length }} 人）</NButton>
         </NSpace>
       </template>
     </NDrawerContent>
