@@ -1061,7 +1061,9 @@ onActivated(() => {
                     type="info"
                   >
                     {{ p.name }}
-                    <span v-if="p.code" class="ml-4px opacity-65 font-mono">({{ p.code }})</span>
+                    <span v-if="p.code" class="ml-4px text-slate-500 font-mono dark:text-slate-400">
+                      ({{ p.code }})
+                    </span>
                   </NTag>
                 </div>
               </div>

@@ -450,6 +450,24 @@ function transpileAndRun(source, extraGlobals = {}) {
     menuIndexSrc.includes("hasAuth('system:menu:remove')") && !menuIndexSrc.includes('codex:hidden'),
     'menu/index.vue 级联删除必须校验 system:menu:remove 且禁用失效图标 codex:hidden'
   );
+
+  // 6h. Wave 2 监控审计页（操作日志/登录日志/在线用户）Shift Left 守卫
+  for (const rel of [
+    'src/views/monitor/operlog/index.vue',
+    'src/views/monitor/logininfor/index.vue',
+    'src/views/monitor/online/index.vue'
+  ]) {
+    const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.equal(src.includes('TableRowCheckAlert'), false, `${rel} 禁止回归常驻 TableRowCheckAlert`);
+    assert.equal(/<NDivider\s+vertical\b/.test(src), false, `${rel} 禁止回归行内竖线 NDivider`);
+    assert.equal(/\bicon="ic-round-/.test(src), false, `${rel} 禁止使用连字符错误图标名 ic-round-*`);
+    assert.equal(/<NDropdown\b[^>]*>\s*<ButtonIcon\b/.test(src), false, `${rel} 禁止 NDropdown 直接包裹 ButtonIcon`);
+  }
+  const onlineIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/monitor/online/index.vue'), 'utf8');
+  assert.ok(
+    onlineIndexSrc.includes('carbon:logout'),
+    'online/index.vue 强制下线按钮必须使用语义准确的 carbon:logout 图标'
+  );
 }
 
 process.stdout.write(
