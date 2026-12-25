@@ -421,6 +421,35 @@ function transpileAndRun(source, extraGlobals = {}) {
     offlinePluginSrc.includes('resolved.startsWith(srcRoot)'),
     'iconify-offline.ts 必须监听 src 源码变更自动重载离线图标包，防止 dev 热更新出现破碎爱心兜底图标'
   );
+
+  // 6g. Wave 1 系统核心页（部门/菜单/岗位/字典）Shift Left 守卫
+  for (const rel of [
+    'src/views/system/dept/index.vue',
+    'src/views/system/menu/index.vue',
+    'src/views/system/post/index.vue',
+    'src/views/system/dict/index.vue'
+  ]) {
+    const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.equal(src.includes('TableRowCheckAlert'), false, `${rel} 禁止回归常驻空选 TableRowCheckAlert`);
+    assert.equal(/<NDivider\s+vertical\b/.test(src), false, `${rel} 禁止在行内操作列回归竖线 NDivider`);
+    assert.equal(
+      /\bicon="ic-round-/.test(src),
+      false,
+      `${rel} 禁止使用连字符错误图标名 ic-round-*（须使用离线 Carbon 图标避免破碎爱心）`
+    );
+    assert.equal(/<NDropdown\b[^>]*>\s*<ButtonIcon\b/.test(src), false, `${rel} 禁止 NDropdown 直接包裹 ButtonIcon`);
+  }
+  const dictIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/dict/index.vue'), 'utf8');
+  assert.equal(
+    dictIndexSrc.includes("hasAuth('system:user:"),
+    false,
+    'dict/index.vue 必须校验 system:dict:* 权限码，严禁错写为 system:user:*'
+  );
+  const menuIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/system/menu/index.vue'), 'utf8');
+  assert.ok(
+    menuIndexSrc.includes("hasAuth('system:menu:remove')") && !menuIndexSrc.includes('codex:hidden'),
+    'menu/index.vue 级联删除必须校验 system:menu:remove 且禁用失效图标 codex:hidden'
+  );
 }
 
 process.stdout.write(
