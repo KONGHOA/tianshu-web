@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useAttrs } from 'vue';
-import { Icon } from '@iconify/vue';
+import { Icon } from '@iconify/vue/offline';
+import { hasOfflineIcon, warnMissingOfflineIcon } from '@/plugins/iconify';
 
 defineOptions({ name: 'SvgIcon', inheritAttrs: false });
 
@@ -36,8 +37,15 @@ const symbolId = computed(() => {
   return `#${prefix}-${icon}`;
 });
 
-/** If localIcon is passed, render localIcon first */
-const renderLocalIcon = computed(() => props.localIcon || !props.icon);
+const isOfflineIconAvailable = computed(() => {
+  if (!props.icon) return false;
+  if (hasOfflineIcon(props.icon)) return true;
+  warnMissingOfflineIcon(props.icon);
+  return false;
+});
+
+/** If localIcon is passed, or iconify icon is absent from offline bundle, render local fallback */
+const renderLocalIcon = computed(() => Boolean(props.localIcon) || !isOfflineIconAvailable.value);
 </script>
 
 <template>

@@ -13,48 +13,6 @@ declare namespace Api {
     /** 业务流程状态 */
     type BusinessStatus = 'cancel' | 'draft' | 'waiting' | 'finish' | 'invalid' | 'back' | 'termination';
 
-    /** 流程类型 */
-    type FlowCodeType = 'leave1' | 'leave2' | 'leave3' | 'leave4' | 'leave5' | 'leave6';
-    /** 请假状态 */
-    type LeaveType = '1' | '2' | '3' | '4';
-
-    /** leave */
-    type Leave = Common.CommonRecord<{
-      /** id */
-      id: CommonType.IdType;
-      /** 申请编码 */
-      applyCode: string;
-      /** 请假类型 */
-      leaveType: LeaveType;
-      /** 开始时间 */
-      startDate: string;
-      /** 结束时间 */
-      endDate: string;
-      /** 请假天数 */
-      leaveDays: number;
-      /** 请假原因 */
-      remark: string;
-      /** 状态 */
-      status: BusinessStatus;
-    }>;
-
-    /** leave search params */
-    type LeaveSearchParams = CommonType.RecordNullable<
-      { startLeaveDays: number; endLeaveDays: number } & Api.Common.CommonSearchParams
-    >;
-
-    /** leave operate params */
-    type LeaveOperateParams = CommonType.RecordNullable<
-      Pick<Api.Workflow.Leave, 'id' | 'leaveType' | 'startDate' | 'endDate' | 'leaveDays' | 'remark'>
-    >;
-
-    /** leave detail */
-    type LeaveDetail = CommonType.RecordNullable<
-      Pick<Api.Workflow.Leave, 'id' | 'leaveType' | 'startDate' | 'endDate' | 'leaveDays' | 'remark' | 'status'>
-    >;
-
-    /** leave list */
-    type LeaveList = Api.Common.PaginatingQueryRecord<Leave>;
     /** 工作流分类 */
     type WorkflowCategory = Common.CommonRecord<{
       /** 主键 */

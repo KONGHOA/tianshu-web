@@ -27,16 +27,21 @@
     "dev:prod": "vite --mode prod",
     "dev:test": "vite --mode test",
     "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
     "gen-route": "sa gen-route",
+    "guard": "node scripts/guard-deterministic.mjs",
     "lint": "oxlint --fix && eslint --fix .",
+    "lint:check": "oxlint --deny-warnings && eslint --max-warnings=0 .",
     "prepare": "simple-git-hooks",
     "preview": "vite preview",
     "release": "sa release",
+    "test:unit": "node scripts/test-d35-error-feedback.mjs && node scripts/test-core-invariants.mjs",
     "typecheck": "vue-tsc --noEmit --skipLibCheck",
     "update-pkg": "sa update-pkg"
   },
   "dependencies": {
     "@better-scroll/core": "2.5.1",
+    "@dagrejs/dagre": "^3.1.4",
     "@iconify/vue": "5.0.1",
     "@sa/axios": "workspace:*",
     "@sa/color": "workspace:*",
@@ -44,6 +49,10 @@
     "@sa/materials": "workspace:*",
     "@sa/utils": "workspace:*",
     "@types/streamsaver": "^2.0.5",
+    "@vue-flow/background": "^1.3.2",
+    "@vue-flow/controls": "^1.1.3",
+    "@vue-flow/core": "^1.48.2",
+    "@vue-flow/minimap": "^1.5.4",
     "@vueuse/core": "14.3.0",
     "@wangeditor-next/editor": "^5.7.4",
     "@wangeditor-next/editor-for-vue": "^5.1.14",
@@ -52,6 +61,7 @@
     "defu": "6.1.7",
     "echarts": "6.0.0",
     "highlight.js": "^11.11.1",
+    "html-to-image": "^1.11.13",
     "jsencrypt": "^3.5.4",
     "json5": "2.2.3",
     "naive-ui": "2.44.1",
@@ -96,7 +106,7 @@
   },
   "simple-git-hooks": {
     "commit-msg": "pnpm sa git-commit-verify",
-    "pre-commit": "pnpm typecheck && pnpm lint && pnpm fmt && git diff --exit-code"
+    "pre-commit": "pnpm typecheck && pnpm lint:check && pnpm fmt:check && pnpm guard"
   },
   "engines": {
     "node": ">=20.19.0",

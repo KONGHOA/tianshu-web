@@ -70,7 +70,10 @@ async function handleUpdateModelWhenEdit() {
   if (props.rowData) {
     Object.assign(model, props.rowData);
     const { error, data } = await fetchGetRoleDeptTreeSelect(props.rowData.roleId!);
-    if (error) return;
+    if (error) {
+      endDeptLoading();
+      return;
+    }
     deptOptions.value = data.depts;
     model.deptIds = data.checkedKeys;
   }
@@ -111,7 +114,7 @@ watch(visible, () => {
 </script>
 
 <template>
-  <NDrawer v-model:show="visible" :title="title" display-directive="show" :width="800" class="max-w-90%">
+  <NDrawer v-model:show="visible" :title="title" display-directive="show" :width="720" class="max-w-92%">
     <NDrawerContent :title="title" :native-scrollbar="false" closable>
       <NForm ref="formRef" :model="model" :rules="rules">
         <NFormItem label="角色名称" path="roleName">
@@ -120,16 +123,16 @@ watch(visible, () => {
         <NFormItem path="roleKey">
           <template #label>
             <div class="flex-center">
-              <FormTip content="控制器中定义的权限字符，如：@SaCheckRole('admin')" />
-              <span class="pl-3px">权限字符</span>
+              <FormTip content="系统内部唯一角色标识，用于权限校验与职责互斥识别" />
+              <span class="pl-3px">角色标识</span>
             </div>
           </template>
-          <NInput v-model:value="model.roleKey" disabled placeholder="请输入权限字符" />
+          <NInput v-model:value="model.roleKey" disabled placeholder="请输入角色标识" />
         </NFormItem>
-        <NFormItem label="权限范围" path="dataScope">
+        <NFormItem label="组织数据范围" path="dataScope">
           <NSelect v-model:value="model.dataScope" :options="dataScopeOptions" />
         </NFormItem>
-        <NFormItem v-if="model.dataScope === '2'" label="数据权限" path="deptIds" class="pr-24px">
+        <NFormItem v-if="model.dataScope === '2'" label="自定义可见机构" path="deptIds" class="pr-24px">
           <DeptTree
             v-if="visible"
             ref="deptTreeRef"

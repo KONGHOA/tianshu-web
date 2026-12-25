@@ -59,7 +59,7 @@ export const createAlovaRequest = <
 
         if (error) {
           await options.onError?.(error, response, method);
-          throw error;
+          throw error instanceof Error ? error : new Error(String(error));
         }
 
         return transformedData;

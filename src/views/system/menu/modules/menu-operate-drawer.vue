@@ -7,6 +7,7 @@ import { fetchCreateMenu, fetchUpdateMenu } from '@/service/api/system';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
 import { getLocalMenuIcons } from '@/utils/icon';
 import { isNotNull } from '@/utils/common';
+import { OFFLINE_ICON_NAMES } from '@/plugins/iconify';
 import { $t } from '@/locales';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 
@@ -125,6 +126,28 @@ const localIconOptions = localIcons.map<SelectOption>(item => ({
   ),
   value: `local-icon-${item}`
 }));
+
+// 内置离线 Iconify 图标（默认开启 NSelect virtual-scroll，支持关键字检索与实时预览）
+const offlineIconOptions = computed<SelectOption[]>(() => {
+  const names = new Set<string>(OFFLINE_ICON_NAMES);
+  if (model.value.icon && !isLocalIcon.value && !names.has(model.value.icon)) {
+    names.add(model.value.icon);
+  }
+  return Array.from(names).map<SelectOption>(name => ({
+    label: name,
+    value: name
+  }));
+});
+
+function renderOfflineIconLabel(option: SelectOption) {
+  const iconName = String(option.value ?? '');
+  return (
+    <div class="flex-y-center gap-10px">
+      <SvgIcon icon={iconName} class="shrink-0 text-icon" />
+      <span class="truncate font-mono text-12px">{iconName}</span>
+    </div>
+  );
+}
 
 function handleInitModel() {
   queryList.value = [];
@@ -353,15 +376,15 @@ function onCreate() {
               />
             </template>
             <template v-else>
-              <NInput
+              <NSelect
                 v-model:value="model.icon"
                 :placeholder="$t('page.system.menu.placeholder.iconifyIconPlaceholder')"
+                filterable
+                clearable
+                :options="offlineIconOptions"
+                :render-label="renderOfflineIconLabel"
                 class="flex-1"
-              >
-                <template #suffix>
-                  <SvgIcon v-if="model.icon" :icon="model.icon" class="text-icon" />
-                </template>
-              </NInput>
+              />
             </template>
           </NFormItemGi>
           <NFormItemGi v-if="!isBtn" :span="12" path="isFrame">

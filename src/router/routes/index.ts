@@ -123,6 +123,28 @@ const dynamicConstantRoutes: ElegantRoute[] = [
       icon: 'material-symbols:account-circle-full',
       hideInMenu: true
     }
+  },
+  {
+    name: 'governance',
+    path: '/governance',
+    component: 'layout.base',
+    meta: {
+      title: 'governance',
+      i18nKey: 'route.governance',
+      hideInMenu: true
+    },
+    children: [
+      {
+        name: 'governance_standard',
+        path: '/governance/standard',
+        component: 'view.governance_standard',
+        meta: {
+          title: 'governance_standard',
+          i18nKey: 'route.governance_standard',
+          hideInMenu: true
+        }
+      }
+    ]
   }
 ];
 

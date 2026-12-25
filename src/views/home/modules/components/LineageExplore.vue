@@ -1,67 +1,70 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useThemeStore } from '@/store/modules/theme';
 
 defineOptions({
   name: 'LineageExplore'
 });
 
+const props = defineProps<{
+  spotlight: Api.HomeDashboard.HomeResp['lineageSpotlight'] | null;
+}>();
+
+const router = useRouter();
 const themeStore = useThemeStore();
 
-type SceneKey = 'vehicle' | 'fund' | 'person';
-const scene = ref<SceneKey>('vehicle');
+const scenes = computed(() => props.spotlight?.scenes || []);
+const activeKey = ref('');
 
-interface LineageNode {
-  id: string;
-  name: string;
-  layer: string;
-  color: string;
-  x: number;
-  y: number;
-}
-
-const scenes: Record<SceneKey, { label: string; nodes: LineageNode[] }> = {
-  vehicle: {
-    label: '车辆卡口',
-    nodes: [
-      { id: '1', name: '车辆卡口表', layer: '原始库', color: '#EAB308', x: 8, y: 78 },
-      { id: '2', name: '车辆清洗表', layer: '资源库', color: '#F97316', x: 112, y: 78 },
-      { id: '3', name: '同行同乘表', layer: '主题库', color: '#EF4444', x: 218, y: 26 },
-      { id: '4', name: '重点车辆库', layer: '业务库', color: '#10B981', x: 218, y: 130 },
-      { id: '5', name: '车辆研判API', layer: '服务层', color: '#2563EB', x: 326, y: 78 }
-    ]
+watch(
+  scenes,
+  list => {
+    if (list.length > 0 && !list.some(s => s.key === activeKey.value)) {
+      activeKey.value = list[0].key;
+    }
   },
-  fund: {
-    label: '资金流向',
-    nodes: [
-      { id: '1', name: '流水账单表', layer: '原始库', color: '#EAB308', x: 8, y: 78 },
-      { id: '2', name: '账户清洗表', layer: '资源库', color: '#F97316', x: 112, y: 78 },
-      { id: '3', name: '涉案资金链', layer: '主题库', color: '#EF4444', x: 218, y: 26 },
-      { id: '4', name: '反洗钱宽表', layer: '业务库', color: '#10B981', x: 218, y: 130 },
-      { id: '5', name: '资金追踪API', layer: '服务层', color: '#2563EB', x: 326, y: 78 }
-    ]
-  },
-  person: {
-    label: '重点人员',
-    nodes: [
-      { id: '1', name: '人口登记表', layer: '原始库', color: '#EAB308', x: 8, y: 78 },
-      { id: '2', name: '人员标准表', layer: '资源库', color: '#F97316', x: 112, y: 78 },
-      { id: '3', name: '关系图谱库', layer: '主题库', color: '#EF4444', x: 218, y: 26 },
-      { id: '4', name: '重点管控库', layer: '业务库', color: '#10B981', x: 218, y: 130 },
-      { id: '5', name: '人员画像API', layer: '服务层', color: '#2563EB', x: 326, y: 78 }
-    ]
-  }
-};
+  { immediate: true }
+);
 
-const currentNodes = computed(() => scenes[scene.value].nodes);
+const currentScene = computed(() => scenes.value.find(s => s.key === activeKey.value) || scenes.value[0] || null);
 
-const legendItems = [
-  { label: '原始', color: '#EAB308' },
-  { label: '资源', color: '#F97316' },
-  { label: '主题', color: '#EF4444' },
-  { label: '业务', color: '#10B981' },
-  { label: '服务', color: '#2563EB' }
-];
+const positionedNodes = computed(() => {
+  const sc = currentScene.value;
+  if (!sc) return [];
+  const sources = sc.nodes.filter(n => n.role === 'SOURCE');
+  const targets = sc.nodes.filter(n => n.role !== 'SOURCE');
+  const out: Array<{ name: string; role: string; color: string; x: number; y: number }> = [];
+
+  sources.slice(0, 3).forEach((n, idx) => {
+    const step = sources.length <= 1 ? 78 : 24 + idx * 54;
+    out.push({ name: n.name, role: '上游来源', color: '#EAB308', x: 16, y: step });
+  });
+  targets.slice(0, 3).forEach((n, idx) => {
+    const step = targets.length <= 1 ? 78 : 24 + idx * 54;
+    out.push({ name: n.name, role: '下游产出', color: '#2563EB', x: 248, y: step });
+  });
+  return out;
+});
+
+const positionedEdges = computed(() => {
+  const sc = currentScene.value;
+  if (!sc) return [];
+  const map = new Map(positionedNodes.value.map(n => [n.name, n]));
+  return sc.edges
+    .map(e => {
+      const f = map.get(e.from);
+      const t = map.get(e.to);
+      if (!f || !t) return null;
+      const x1 = f.x + 150;
+      const y1 = f.y + 21;
+      const x2 = t.x;
+      const y2 = t.y + 21;
+      const cx = (x1 + x2) / 2;
+      return `M ${x1} ${y1} C ${cx} ${y1} ${cx} ${y2} ${x2} ${y2}`;
+    })
+    .filter((d): d is string => Boolean(d));
+});
 </script>
 
 <template>
@@ -73,83 +76,92 @@ const legendItems = [
         </div>
         <span class="text-16px text-slate-800 font-700 dark:text-slate-100">核心资产血缘探索</span>
       </div>
-      <NTag size="small" type="success" :bordered="false">节点全绿</NTag>
-    </div>
-
-    <!-- 场景切换条 -->
-    <div class="mb-6px flex items-center gap-6px text-12px">
-      <button
-        v-for="(item, key) in scenes"
-        :key="key"
-        type="button"
-        class="cursor-pointer rd-6px border px-8px py-2px transition-colors"
-        :class="
-          scene === key
-            ? 'border-blue-500/40 bg-blue-500/12 text-blue-600 font-600 dark:text-sky-300'
-            : 'border-slate-200/80 bg-transparent text-slate-500 dark:border-white/10 dark:text-slate-400'
-        "
-        @click="scene = key as SceneKey"
+      <NTag
+        size="small"
+        :bordered="false"
+        :type="(spotlight?.openSecurityAlerts || 0) > 0 ? 'error' : 'success'"
+        class="cursor-pointer"
+        @click="router.push('/governance/lineage')"
       >
-        {{ item.label }}
-      </button>
+        {{
+          (spotlight?.openSecurityAlerts || 0) > 0
+            ? `安全告警 ${spotlight?.openSecurityAlerts}`
+            : `活跃边 ${spotlight?.totalActiveEdges ?? 0}`
+        }}
+      </NTag>
     </div>
 
-    <!-- 矢量血缘拓扑图 -->
-    <div class="flex flex-1 items-center justify-center">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 198" class="h-full max-h-200px w-full select-none">
-        <defs>
-          <marker id="lin-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-            <path d="M 0 1 L 8 5 L 0 9 z" fill="#38BDF8" />
-          </marker>
-        </defs>
-
-        <!-- 连线 -->
-        <g fill="none" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="1.6" marker-end="url(#lin-arrow)">
-          <path class="lin-flow" d="M 92 99 L 110 99" />
-          <path class="lin-flow" d="M 196 99 C 206 99 206 47 216 47" />
-          <path class="lin-flow" d="M 196 99 C 206 99 206 151 216 151" />
-          <path class="lin-flow" d="M 304 47 C 314 47 314 99 324 99" />
-          <path class="lin-flow" d="M 304 151 C 314 151 314 99 324 99" />
-        </g>
-
-        <!-- 血缘节点 -->
-        <g v-for="n in currentNodes" :key="`${scene}-${n.id}`">
-          <rect
-            :x="n.x"
-            :y="n.y"
-            width="84"
-            height="42"
-            rx="8"
-            :fill="themeStore.darkMode ? '#142038' : '#FFFFFF'"
-            :stroke="`${n.color}99`"
-            stroke-width="1.4"
-          />
-          <rect :x="n.x + 1" :y="n.y + 7" width="3" height="28" rx="1.5" :fill="n.color" />
-          <text
-            :x="n.x + 10"
-            :y="n.y + 18"
-            :fill="themeStore.darkMode ? '#f1f5f9' : '#0f172a'"
-            font-size="10.5"
-            font-weight="600"
-          >
-            {{ n.name }}
-          </text>
-          <text :x="n.x + 10" :y="n.y + 33" :fill="n.color" font-size="9.5" font-weight="500">
-            {{ n.layer }}
-          </text>
-        </g>
-      </svg>
-    </div>
-
-    <!-- 底部四库服务图例 -->
     <div
-      class="mt-4px flex flex-wrap items-center justify-center gap-12px text-12px text-slate-500 dark:text-slate-400"
+      v-if="scenes.length === 0"
+      class="flex flex-1 flex-col items-center justify-center gap-8px text-13px text-slate-400"
     >
-      <span v-for="lg in legendItems" :key="lg.label" class="inline-flex items-center gap-4px">
-        <span class="h-7px w-7px rd-full" :style="{ backgroundColor: lg.color }"></span>
-        {{ lg.label }}
-      </span>
+      <span>当前暂无已采集的活跃血缘链路</span>
+      <NButton size="tiny" type="primary" secondary @click="router.push('/governance/lineage')">前往血缘分析</NButton>
     </div>
+
+    <template v-else>
+      <div class="mb-6px flex flex-wrap items-center gap-6px text-12px">
+        <button
+          v-for="item in scenes"
+          :key="item.key"
+          type="button"
+          class="cursor-pointer rd-6px border px-8px py-2px transition-colors"
+          :class="
+            activeKey === item.key
+              ? 'border-blue-500/40 bg-blue-500/12 text-blue-600 font-600 dark:text-sky-300'
+              : 'border-slate-200/80 bg-transparent text-slate-500 dark:border-white/10 dark:text-slate-400'
+          "
+          @click="activeKey = item.key"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+
+      <div class="flex flex-1 items-center justify-center">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 198" class="h-full max-h-200px w-full select-none">
+          <defs>
+            <marker id="lin-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M 0 1 L 8 5 L 0 9 z" fill="#38BDF8" />
+            </marker>
+          </defs>
+
+          <g fill="none" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="1.6" marker-end="url(#lin-arrow)">
+            <path v-for="(d, idx) in positionedEdges" :key="idx" class="lin-flow" :d="d" />
+          </g>
+
+          <g v-for="n in positionedNodes" :key="`${activeKey}-${n.name}-${n.x}`">
+            <rect
+              :x="n.x"
+              :y="n.y"
+              width="150"
+              height="42"
+              rx="8"
+              :fill="themeStore.darkMode ? '#142038' : '#FFFFFF'"
+              :stroke="`${n.color}99`"
+              stroke-width="1.4"
+            />
+            <rect :x="n.x + 1" :y="n.y + 7" width="3" height="28" rx="1.5" :fill="n.color" />
+            <text
+              :x="n.x + 11"
+              :y="n.y + 18"
+              :fill="themeStore.darkMode ? '#f1f5f9' : '#0f172a'"
+              font-size="10.5"
+              font-weight="600"
+            >
+              {{ n.name }}
+            </text>
+            <text :x="n.x + 11" :y="n.y + 33" :fill="n.color" font-size="9.5" font-weight="500">
+              {{ n.role }}
+            </text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="mt-4px flex items-center justify-between text-11px text-slate-400">
+        <span>点击右上角徽标进入全图血缘影响面分析</span>
+        <NButton size="tiny" quaternary @click="router.push('/governance/lineage')">全量图谱</NButton>
+      </div>
+    </template>
   </div>
 </template>
 

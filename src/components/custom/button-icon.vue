@@ -71,6 +71,7 @@ const handlePositiveClick = () => {
           <NButton
             :quaternary="quaternary"
             :class="twMerge(DEFAULT_CLASS, props.class)"
+            :aria-label="(attrs['aria-label'] as string) || tooltipContent || undefined"
             :focusable="false"
             v-bind="attrs"
           >

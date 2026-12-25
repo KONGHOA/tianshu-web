@@ -134,3 +134,29 @@ export function fetchUpdateUserAvatar(formData: FormData) {
     data: formData
   });
 }
+
+/** 离岗/停用前跨模块责任资产影响面检查 */
+export function fetchInspectUserOffboardingAssets(userId: CommonType.IdType) {
+  return request<Api.System.UserOffboardingInspect>({
+    url: `/system/user/${userId}/offboarding-assets`,
+    method: 'get'
+  });
+}
+
+/** 执行用户离岗一键跨模块资产交接（支持同步停用或删除账号） */
+export function fetchExecuteUserOffboarding(data: Api.System.UserOffboardingParams) {
+  return request<Api.System.UserOffboardingResult>({
+    url: '/system/user/offboarding',
+    method: 'post',
+    data
+  });
+}
+
+/** 权限实效透视沙箱（Simulate Access） */
+export function fetchSimulateUserAccess(userId: CommonType.IdType, permission?: string) {
+  return request<Api.System.AuthSimulation>({
+    url: `/system/user/${userId}/simulate-access`,
+    method: 'get',
+    params: permission ? { permission } : undefined
+  });
+}

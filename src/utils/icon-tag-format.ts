@@ -35,7 +35,7 @@ const browserOptions = [
 const osOptions = [
   { icon: 'devicon:windows8', value: 'windows' },
   { icon: 'cbi:imac', value: 'osx' },
-  { icon: 'devicon:linux', value: 'linux' },
+  { icon: 'simple-icons:linux', value: 'linux' },
   { icon: 'logos:android-icon', value: 'android' },
   { icon: 'file-icons:apple', value: 'ios' }
 ];

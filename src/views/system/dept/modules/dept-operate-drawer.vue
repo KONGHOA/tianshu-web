@@ -6,6 +6,7 @@ import { jsonClone } from '@sa/utils';
 import { fetchCreateDept, fetchGetDeptList, fetchGetExcludeDeptList, fetchUpdateDept } from '@/service/api/system/dept';
 import { fetchGetDeptUserList } from '@/service/api/system/user';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
+import { useDict } from '@/hooks/business/dict';
 import { handleTree } from '@/utils/common';
 import { $t } from '@/locales';
 
@@ -34,6 +35,7 @@ const visible = defineModel<boolean>('visible', {
 
 const { formRef, validate, restoreValidation } = useNaiveForm();
 const { createRequiredRule, patternRules } = useFormRules();
+const { options: policeBizOptions } = useDict('gov_catalog_police_biz');
 
 const { loading: deptLoading, startLoading: startDeptLoading, endLoading: endDeptLoading } = useLoading();
 const { loading: userLoading, startLoading: startUserLoading, endLoading: endUserLoading } = useLoading();
@@ -59,7 +61,8 @@ function createDefaultModel(): Model {
   return {
     parentId: props.rowData?.deptId || '',
     deptName: '',
-    deptCategory: '',
+    deptCategory: null,
+    gaOrgCode: '',
     orderNum: null,
     leader: null,
     phone: '',
@@ -94,7 +97,7 @@ function closeDrawer() {
 async function handleSubmit() {
   await validate();
 
-  const { deptId, parentId, deptName, deptCategory, orderNum, leader, phone, email, status } = model.value;
+  const { deptId, parentId, deptName, deptCategory, gaOrgCode, orderNum, leader, phone, email, status } = model.value;
 
   // request
   if (props.operateType === 'add') {
@@ -102,6 +105,7 @@ async function handleSubmit() {
       parentId,
       deptName,
       deptCategory,
+      gaOrgCode,
       orderNum,
       leader,
       phone,
@@ -118,6 +122,7 @@ async function handleSubmit() {
       parentId,
       deptName,
       deptCategory,
+      gaOrgCode,
       orderNum,
       leader,
       phone,
@@ -212,8 +217,22 @@ watch(visible, () => {
             :placeholder="$t('page.system.dept.form.orderNum.required')"
           />
         </NFormItem>
-        <NFormItem :label="$t('page.system.dept.deptCategory')" path="deptCategory">
-          <NInput v-model:value="model.deptCategory" :placeholder="$t('page.system.dept.form.deptCategory.required')" />
+        <NFormItem label="机构代码" path="gaOrgCode">
+          <NInput
+            v-model:value="model.gaOrgCode"
+            maxlength="18"
+            clearable
+            placeholder="请输入 12 位公安机关机构代码或 18 位统一社会信用代码"
+          />
+        </NFormItem>
+        <NFormItem label="所属警种" path="deptCategory">
+          <NSelect
+            v-model:value="model.deptCategory"
+            :options="policeBizOptions"
+            clearable
+            filterable
+            placeholder="请选择所属警种 / 机构类别"
+          />
         </NFormItem>
 
         <NFormItem :label="$t('page.system.dept.leader')" path="leader">

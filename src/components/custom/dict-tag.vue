@@ -27,6 +27,16 @@ const props = withDefaults(defineProps<Props>(), {
 
 const { transformDictData } = useDict(props.dictCode, props.immediate);
 
+type NaiveTagType = 'default' | 'primary' | 'info' | 'success' | 'warning' | 'error';
+const VALID_TAG_TYPES = new Set<NaiveTagType>(['default', 'primary', 'info', 'success', 'warning', 'error']);
+
+/** 兼容 sys_dict_data 常见的 Element/若依风格 list_class='danger'，统一映射到 Naive UI 'error' */
+function resolveTagType(listClass?: string | null): NaiveTagType {
+  const normalized = (listClass || '').trim().toLowerCase();
+  if (normalized === 'danger') return 'error';
+  return VALID_TAG_TYPES.has(normalized as NaiveTagType) ? (normalized as NaiveTagType) : 'default';
+}
+
 const dictTagData = computed<Api.System.DictData[]>(() => {
   if (props.dictData) {
     const dictData = jsonClone(props.dictData);
@@ -53,7 +63,7 @@ const dictTagData = computed<Api.System.DictData[]>(() => {
       class="m-1"
       :class="[item.cssClass]"
       v-bind="$attrs"
-      :type="item.listClass || 'default'"
+      :type="resolveTagType(item.listClass)"
     >
       {{ item.isI18n ? $t(item.i18nKey) : item.dictLabel }}
     </NTag>

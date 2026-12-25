@@ -32,27 +32,6 @@ export const messageTypeRecord: Record<Api.Workflow.MessageType, string> = {
 
 export const messageTypeOptions = transformRecordToOption(messageTypeRecord);
 
-export const flowCodeTypeRecord: Record<Api.Workflow.FlowCodeType, string> = {
-  leave1: '请假申请-普通',
-  leave2: '请假申请-排他网关',
-  leave3: '请假申请-并行网关',
-  leave4: '请假申请-会签',
-  leave5: '请假申请-并行会签网关',
-  leave6: '请假申请-排他并行会签'
-};
-
-export const flowCodeTypeOptions = transformRecordToOption(flowCodeTypeRecord);
-
-/** leave type */
-export const leaveTypeRecord: Record<Api.Workflow.LeaveType, string> = {
-  '1': '事假',
-  '2': '调休',
-  '3': '病假',
-  '4': '婚假'
-};
-
-export const leaveTypeOptions = transformRecordToOption(leaveTypeRecord);
-
 /** workflow publish status */
 export const workflowPublishStatusRecord: Record<Api.Workflow.WorkflowPublishStatus, string> = {
   '0': '未发布',

@@ -1,7 +1,9 @@
 import { watch } from 'vue';
 import { useEventSource } from '@vueuse/core';
+import { useIntegrationTelemetryStore } from '@/store/modules/integration-telemetry';
 import { useNoticeStore } from '@/store/modules/notice';
 import { $t } from '@/locales';
+import { formatNoticeTime, mapSeverityToNoticeType, parseSsePayload } from './sse-message';
 import { localStg } from './storage';
 
 /**
@@ -38,22 +40,52 @@ export const initSSE = (url: string) => {
   watch(data, () => {
     if (!data.value) return;
 
-    let content = data.value;
-    const noticeType = content.match(/\[dict\.(.*?)\]/)?.[1];
-    if (noticeType) {
-      content = content.replace(`dict.${noticeType}`, $t(`dict.${noticeType}` as App.I18n.I18nKey));
+    const parsed = parseSsePayload(data.value, key => $t(key as App.I18n.I18nKey));
+    data.value = null;
+
+    if (parsed.kind === 'telemetry') {
+      const telemetryStore = useIntegrationTelemetryStore();
+      if (parsed.topic === 'int_heartbeat') {
+        telemetryStore.pushHeartbeat(parsed.payload);
+      } else if (parsed.topic === 'int_metrics') {
+        telemetryStore.pushMetrics(parsed.payload);
+      } else if (parsed.topic === 'int_log') {
+        telemetryStore.pushLog(parsed.payload);
+      }
+      return;
     }
+
+    const now = formatNoticeTime();
+    if (parsed.kind === 'alert') {
+      useNoticeStore().addNotice({
+        eventId: parsed.eventId,
+        title: parsed.title,
+        message: parsed.content,
+        severity: parsed.severity,
+        category: parsed.category,
+        jobId: parsed.jobId,
+        read: false,
+        time: now
+      });
+      window.$notification?.create({
+        title: parsed.title,
+        content: parsed.content,
+        type: mapSeverityToNoticeType(parsed.severity),
+        duration: parsed.severity === 'CRITICAL' ? 6000 : 4000
+      });
+      return;
+    }
+
     useNoticeStore().addNotice({
-      message: content,
+      message: parsed.content,
       read: false,
-      time: new Date().toLocaleString()
+      time: now
     });
     window.$notification?.create({
       title: '消息',
-      content,
+      content: parsed.content,
       type: 'success',
       duration: 3000
     });
-    data.value = null;
   });
 };

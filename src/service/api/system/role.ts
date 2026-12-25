@@ -96,3 +96,29 @@ export function fetchUpdateRoleAuthUserCancel(roleId: CommonType.IdType, userIds
     params: { roleId, userIds: userIds.join(',') }
   });
 }
+
+/** 获取按 11 大业务域分组的角色 4 档权限矩阵与内置角色模板 */
+export function fetchGetRolePermissionMatrix(roleId?: CommonType.IdType | null) {
+  return request<Api.System.RolePermissionMatrix>({
+    url: '/system/role/permission-matrix',
+    method: 'get',
+    params: roleId ? { roleId } : undefined
+  });
+}
+
+/** 预览角色变更影响面（在岗受影响人数、权限增减明细与互斥告警） */
+export function fetchPreviewRoleImpact(data: Api.System.RoleImpactPreviewParams) {
+  return request<Api.System.RoleImpactPreview>({
+    url: '/system/role/impact-preview',
+    method: 'post',
+    data
+  });
+}
+
+/** 获取当前启用的角色职责互斥规则列表 */
+export function fetchGetRoleSodRules() {
+  return request<Api.System.RoleSodRule[]>({
+    url: '/system/role/sod-rules',
+    method: 'get'
+  });
+}

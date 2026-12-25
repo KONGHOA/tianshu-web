@@ -24,19 +24,63 @@ declare module "@elegant-router/types" {
     "403": "/403";
     "404": "/404";
     "500": "/500";
-    "about": "/about";
-    "demo": "/demo";
-    "demo_demo": "/demo/demo";
-    "demo_tree": "/demo/tree";
+    "catalog": "/catalog";
+    "catalog_governance": "/catalog/governance";
+    "catalog_marketplace": "/catalog/marketplace";
+    "catalog_monitor": "/catalog/monitor";
+    "catalog_workbench": "/catalog/workbench";
+    "governance": "/governance";
+    "governance_classification": "/governance/classification";
+    "governance_incident": "/governance/incident";
+    "governance_lifecycle": "/governance/lifecycle";
+    "governance_lineage": "/governance/lineage";
+    "governance_overview": "/governance/overview";
+    "governance_quality": "/governance/quality";
+    "governance_reconcile": "/governance/reconcile";
+    "governance_standard": "/governance/standard";
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
+    "integration": "/integration";
+    "integration_canvas": "/integration/canvas";
+    "integration_jobs": "/integration/jobs";
+    "integration_ops": "/integration/ops";
+    "integration_overview": "/integration/overview";
+    "integration_reconcile": "/integration/reconcile";
     "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?";
+    "metadata": "/metadata";
+    "metadata_application": "/metadata/application";
+    "metadata_datasource": "/metadata/datasource";
+    "metadata_explorer": "/metadata/explorer";
+    "metadata_search": "/metadata/search";
     "monitor": "/monitor";
     "monitor_cache": "/monitor/cache";
+    "monitor_engine": "/monitor/engine";
     "monitor_logininfor": "/monitor/logininfor";
     "monitor_online": "/monitor/online";
     "monitor_operlog": "/monitor/operlog";
+    "ops": "/ops";
+    "ops_alerts": "/ops/alerts";
+    "ops_instances": "/ops/instances";
+    "ops_schedules": "/ops/schedules";
+    "processing": "/processing";
+    "processing_fusion": "/processing/fusion";
+    "processing_ops": "/processing/ops";
+    "processing_reconcile": "/processing/reconcile";
+    "processing_tasks": "/processing/tasks";
+    "processing_wizard": "/processing/wizard";
+    "service": "/service";
+    "service_consumer": "/service/consumer";
+    "service_exchange": "/service/exchange";
+    "service_monitor": "/service/monitor";
+    "service_security": "/service/security";
+    "service_studio": "/service/studio";
     "social-callback": "/social-callback";
+    "standard": "/standard";
+    "standard_approval": "/standard/approval";
+    "standard_assets": "/standard/assets";
+    "standard_compliance": "/standard/compliance";
+    "standard_modeling": "/standard/modeling";
+    "standard_overview": "/standard/overview";
     "system": "/system";
     "system_client": "/system/client";
     "system_config": "/system/config";
@@ -51,13 +95,10 @@ declare module "@elegant-router/types" {
     "system_tenant": "/system/tenant";
     "system_tenant-package": "/system/tenant-package";
     "system_user": "/system/user";
-    "tool": "/tool";
-    "tool_gen": "/tool/gen";
     "user-center": "/user-center";
     "workflow": "/workflow";
     "workflow_category": "/workflow/category";
     "workflow_design": "/workflow/design";
-    "workflow_leave": "/workflow/leave";
     "workflow_process-definition": "/workflow/process-definition";
     "workflow_process-instance": "/workflow/process-instance";
     "workflow_spel": "/workflow/spel";
@@ -105,15 +146,20 @@ declare module "@elegant-router/types" {
     | "403"
     | "404"
     | "500"
-    | "about"
-    | "demo"
+    | "catalog"
+    | "governance"
     | "home"
     | "iframe-page"
+    | "integration"
     | "login"
+    | "metadata"
     | "monitor"
+    | "ops"
+    | "processing"
+    | "service"
     | "social-callback"
+    | "standard"
     | "system"
-    | "tool"
     | "user-center"
     | "workflow"
   >;
@@ -140,14 +186,51 @@ declare module "@elegant-router/types" {
     | "login"
     | "social-callback"
     | "user-center"
-    | "about"
-    | "demo_demo"
-    | "demo_tree"
+    | "catalog_governance"
+    | "catalog_marketplace"
+    | "catalog_monitor"
+    | "catalog_workbench"
+    | "governance_classification"
+    | "governance_incident"
+    | "governance_lifecycle"
+    | "governance_lineage"
+    | "governance_overview"
+    | "governance_quality"
+    | "governance_reconcile"
+    | "governance_standard"
     | "home"
+    | "integration_canvas"
+    | "integration_jobs"
+    | "integration_ops"
+    | "integration_overview"
+    | "integration_reconcile"
+    | "metadata_application"
+    | "metadata_datasource"
+    | "metadata_explorer"
+    | "metadata_search"
     | "monitor_cache"
+    | "monitor_engine"
     | "monitor_logininfor"
     | "monitor_online"
     | "monitor_operlog"
+    | "ops_alerts"
+    | "ops_instances"
+    | "ops_schedules"
+    | "processing_fusion"
+    | "processing_ops"
+    | "processing_reconcile"
+    | "processing_tasks"
+    | "processing_wizard"
+    | "service_consumer"
+    | "service_exchange"
+    | "service_monitor"
+    | "service_security"
+    | "service_studio"
+    | "standard_approval"
+    | "standard_assets"
+    | "standard_compliance"
+    | "standard_modeling"
+    | "standard_overview"
     | "system_client"
     | "system_config"
     | "system_dept"
@@ -161,10 +244,8 @@ declare module "@elegant-router/types" {
     | "system_tenant-package"
     | "system_tenant"
     | "system_user"
-    | "tool_gen"
     | "workflow_category"
     | "workflow_design"
-    | "workflow_leave"
     | "workflow_process-definition"
     | "workflow_process-instance"
     | "workflow_spel"

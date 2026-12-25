@@ -1,86 +1,123 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAppStore } from '@/store/modules/app';
 
 defineOptions({
   name: 'GlobalMetrics'
 });
 
+const props = defineProps<{
+  metrics: Api.HomeDashboard.GlobalMetricsData | null;
+}>();
+
+const router = useRouter();
 const appStore = useAppStore();
 const gap = computed(() => (appStore.isMobile ? 0 : 16));
 
-interface MetricItem {
+interface MetricCard {
   id: string;
   title: string;
-  value: number;
+  displayVal: string;
   unit: string;
-  trend: string;
-  trendLabel: string;
+  badge: string;
+  subLabel: string;
   accent: string;
   accentEnd: string;
   icon: string;
+  route: string;
   spark: string;
 }
 
-const metrics: MetricItem[] = [
-  {
-    id: 'total-asset',
-    title: '数据总资产',
-    value: 125,
-    unit: 'PB',
-    trend: '+6.4%',
-    trendLabel: '月环比增长',
-    accent: '#2563EB',
-    accentEnd: '#38BDF8',
-    icon: 'ph:database-duotone',
-    spark: 'M 2 22 C 16 20 24 15 38 14 C 52 13 62 7 78 4'
-  },
-  {
-    id: 'today-ingest',
-    title: '今日接入量',
-    value: 368294,
-    unit: '条',
-    trend: '+12.8%',
-    trendLabel: '实时流 99.6%',
-    accent: '#10B981',
-    accentEnd: '#34D399',
-    icon: 'ph:arrows-down-up-duotone',
-    spark: 'M 2 20 C 14 14 26 18 40 11 C 54 4 64 10 78 3'
-  },
-  {
-    id: 'quality-score',
-    title: '数据质量健康分',
-    value: 98,
-    unit: '分',
-    trend: '+1.2分',
-    trendLabel: '核查规则 312 项',
-    accent: '#F59E0B',
-    accentEnd: '#FBBF24',
-    icon: 'ph:shield-check-duotone',
-    spark: 'M 2 18 C 18 16 30 12 46 11 C 60 10 68 6 78 5'
-  },
-  {
-    id: 'service-calls',
-    title: '服务调用总数',
-    value: 1948520,
-    unit: '次',
-    trend: '+18.5%',
-    trendLabel: '开放接口 86 个',
-    accent: '#06B6D4',
-    accentEnd: '#22D3EE',
-    icon: 'ph:activity-duotone',
-    spark: 'M 2 21 C 16 19 28 11 42 13 C 56 15 66 6 78 2'
-  }
-];
+function formatBytes(bytes: number): { val: string; unit: string } {
+  if (!bytes || bytes <= 0) return { val: '0', unit: 'MB' };
+  const tb = bytes / 1024 ** 4;
+  if (tb >= 1) return { val: tb.toFixed(2), unit: 'TB' };
+  const gb = bytes / 1024 ** 3;
+  if (gb >= 1) return { val: gb.toFixed(2), unit: 'GB' };
+  const mb = bytes / 1024 ** 2;
+  if (mb >= 0.01) return { val: mb.toFixed(2), unit: 'MB' };
+  return { val: (bytes / 1024).toFixed(1), unit: 'KB' };
+}
+
+function formatNum(val: number): string {
+  if (val >= 100_000_000) return `${(val / 100_000_000).toFixed(2)}亿`;
+  if (val >= 10_000) return `${(val / 10_000).toFixed(1)}万`;
+  return val.toLocaleString();
+}
+
+const cards = computed<MetricCard[]>(() => {
+  const m = props.metrics;
+  const cap = formatBytes(m?.totalStorageBytes || 0);
+  const totalTables = m ? m.totalTables : null;
+  const ingestVal = m ? (m.todayIngestRows > 0 ? m.todayIngestRows : m.totalIngestWriteRows) : null;
+  const ingestTitle = m && m.todayIngestRows > 0 ? '今日接入写入' : '累计接入写入';
+  const healthVal = m?.healthScore != null ? Number(m.healthScore).toFixed(1) : '—';
+
+  return [
+    {
+      id: 'total-asset',
+      title: '纳管数据资产',
+      displayVal: totalTables != null ? totalTables.toLocaleString() : '—',
+      unit: '张表',
+      badge: m ? `${cap.val} ${cap.unit}` : '—',
+      subLabel: m ? `${formatNum(m.totalRows)} 行 · 编目 ${m.catalogCount}` : '加载中',
+      accent: '#2563EB',
+      accentEnd: '#38BDF8',
+      icon: 'ph:database-duotone',
+      route: '/metadata/catalog',
+      spark: 'M 2 22 C 16 20 24 15 38 14 C 52 13 62 7 78 4'
+    },
+    {
+      id: 'today-ingest',
+      title: ingestTitle,
+      displayVal: ingestVal != null ? formatNum(ingestVal) : '—',
+      unit: '条',
+      badge: m?.reconcilePassRate != null ? `对账 ${m.reconcilePassRate}%` : '暂无对账',
+      subLabel: m?.ingestSuccessRate != null ? `近30日成功率 ${m.ingestSuccessRate}%` : '等待任务运行',
+      accent: '#10B981',
+      accentEnd: '#34D399',
+      icon: 'ph:arrows-down-up-duotone',
+      route: '/integration/job',
+      spark: 'M 2 20 C 14 14 26 18 40 11 C 54 4 64 10 78 3'
+    },
+    {
+      id: 'health-score',
+      title: '五维治理健康分',
+      displayVal: healthVal,
+      unit: m?.healthScore != null ? '分' : '',
+      badge: m?.dcmmLabel || '待评估',
+      subLabel: m ? `规则 ${m.dqcRuleCount} 条 · 工单 ${m.openIncidentCount}` : '加载中',
+      accent: m && m.healthScore != null && m.healthScore < 75 ? '#D97706' : '#2563EB',
+      accentEnd: '#60A5FA',
+      icon: 'ph:shield-check-duotone',
+      route: '/governance/overview',
+      spark: 'M 2 18 C 18 16 30 12 46 11 C 60 10 68 6 78 5'
+    },
+    {
+      id: 'service-calls',
+      title: '开放服务调用总数',
+      displayVal: m ? formatNum(m.totalServiceCalls) : '—',
+      unit: '次',
+      badge: m?.serviceSuccessRate != null ? `可用率 ${m.serviceSuccessRate}%` : '暂无调用',
+      subLabel: m ? `已发布接口 ${m.publishedServices} 个 · 今日 ${m.todayServiceCalls}` : '加载中',
+      accent: '#06B6D4',
+      accentEnd: '#22D3EE',
+      icon: 'ph:activity-duotone',
+      route: '/service/develop',
+      spark: 'M 2 21 C 16 19 28 11 42 13 C 56 15 66 6 78 2'
+    }
+  ];
+});
 </script>
 
 <template>
   <NGrid :x-gap="gap" :y-gap="16" responsive="screen" item-responsive>
-    <NGi v-for="item in metrics" :key="item.id" span="24 s:12 m:6">
+    <NGi v-for="item in cards" :key="item.id" span="24 s:12 m:6">
       <div
-        class="metric-card group relative overflow-hidden rd-12px border border-slate-200/75 bg-white p-18px shadow-xs transition-all duration-300 dark:border-white/8 dark:bg-[#1c1c1e] hover:shadow-md hover:-translate-y-2px"
+        class="metric-card group relative cursor-pointer overflow-hidden rd-12px border border-slate-200/75 bg-white p-18px shadow-xs transition-all duration-300 dark:border-white/8 dark:bg-[#1c1c1e] hover:shadow-md hover:-translate-y-2px"
+        @click="router.push(item.route)"
       >
-        <!-- 右上柔光装饰弧 -->
         <div
           class="pointer-events-none absolute right-0 top-0 h-26 w-26 translate-x-1/3 rd-full opacity-12 transition-opacity duration-300 -translate-y-1/3 group-hover:opacity-20"
           :style="{ background: `linear-gradient(135deg, ${item.accent} 0%, ${item.accentEnd} 100%)` }"
@@ -90,12 +127,9 @@ const metrics: MetricItem[] = [
           <div class="min-w-0 flex-1">
             <div class="text-13px text-slate-500 font-500 dark:text-slate-400">{{ item.title }}</div>
             <div class="mt-8px flex items-baseline gap-6px">
-              <CountTo
-                :start-value="0"
-                :end-value="item.value"
-                class="text-28px font-700 leading-none tracking-tight tabular-nums"
-                :style="{ color: item.accent }"
-              />
+              <span class="text-28px font-700 leading-none tracking-tight tabular-nums" :style="{ color: item.accent }">
+                {{ item.displayVal }}
+              </span>
               <span class="text-13px text-slate-500 font-500 dark:text-slate-400">{{ item.unit }}</span>
             </div>
           </div>
@@ -111,17 +145,17 @@ const metrics: MetricItem[] = [
         <div
           class="relative z-1 mt-12px flex items-center justify-between gap-8px border-t border-slate-100 pt-10px dark:border-white/6"
         >
-          <div class="flex items-center gap-6px text-12px">
+          <div class="min-w-0 flex items-center gap-6px text-12px">
             <span
-              class="rd-full px-7px py-1px font-600"
+              class="shrink-0 rd-full px-7px py-1px font-600 tabular-nums"
               :style="{ backgroundColor: `${item.accent}18`, color: item.accent }"
             >
-              {{ item.trend }}
+              {{ item.badge }}
             </span>
-            <span class="truncate text-slate-400 dark:text-slate-400/85">{{ item.trendLabel }}</span>
+            <span class="truncate text-slate-400 tabular-nums dark:text-slate-400/85">{{ item.subLabel }}</span>
           </div>
 
-          <svg viewBox="0 0 80 26" class="h-22px w-68px shrink-0 overflow-visible">
+          <svg viewBox="0 0 80 26" class="h-22px w-62px shrink-0 overflow-visible">
             <path
               :d="item.spark"
               fill="none"
@@ -136,5 +170,3 @@ const metrics: MetricItem[] = [
     </NGi>
   </NGrid>
 </template>
-
-<style scoped></style>

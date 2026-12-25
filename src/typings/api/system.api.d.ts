@@ -13,6 +13,12 @@ declare namespace Api {
     /** data scope */
     type DataScope = '1' | '2' | '3' | '4' | '5' | '6';
 
+    /** role governance category */
+    type RoleCategory = 'THREE_ADMIN' | 'APPROVAL' | 'ENGINEERING' | 'EXTERNAL' | 'BUSINESS';
+
+    /** data security clearance level */
+    type ClearanceLevel = 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
+
     /** role */
     type Role = Common.CommonRecord<{
       /** 数据范围（1：全部数据权限 2：自定数据权限 3：本部门数据权限 4：本部门及以下数据权限） */
@@ -37,11 +43,19 @@ declare namespace Api {
       status: Common.EnableStatus;
       /** 是否管理员 */
       superAdmin: boolean;
+      /** 角色职责分类 */
+      roleCategory?: RoleCategory;
+      /** 最高数据安全许可级别上限 */
+      maxClearanceLevel?: ClearanceLevel;
+      /** 允许的数据获取方式编码集合（逗号分隔） */
+      allowedAcquireModes?: string;
+      /** 内置保护标识（1内置禁止删除 0自定义） */
+      builtinFlag?: '0' | '1';
     }>;
 
     /** role search params */
     type RoleSearchParams = CommonType.RecordNullable<
-      Pick<Api.System.Role, 'roleName' | 'roleKey' | 'status'> & Api.Common.CommonSearchParams
+      Pick<Api.System.Role, 'roleName' | 'roleKey' | 'status' | 'roleCategory'> & Api.Common.CommonSearchParams
     >;
 
     /** role operate params */
@@ -57,8 +71,106 @@ declare namespace Api {
         | 'dataScope'
         | 'status'
         | 'remark'
+        | 'roleCategory'
+        | 'maxClearanceLevel'
+        | 'allowedAcquireModes'
+        | 'builtinFlag'
       > & { menuIds: CommonType.IdType[]; deptIds: CommonType.IdType[] }
     >;
+
+    /** 角色职责互斥规则 */
+    type RoleSodRule = {
+      ruleId: CommonType.IdType;
+      ruleCode: string;
+      ruleName: string;
+      roleKeyA: string;
+      roleKeyB: string;
+      enforceMode: 'HARD_DENY' | 'WARN_AUDIT';
+      scopeDesc?: string;
+      status: Common.EnableStatus;
+      remark?: string;
+    };
+
+    /** 角色矩阵单操作项 */
+    type RoleMatrixActionItem = {
+      menuId: CommonType.IdType;
+      actionName: string;
+      perms: string;
+      tier: 'VIEW' | 'OPERATE' | 'MANAGE';
+    };
+
+    /** 角色矩阵单页面模块 */
+    type RoleMatrixPageModule = {
+      menuId: CommonType.IdType;
+      menuName: string;
+      perms: string;
+      ancestorMenuIds: CommonType.IdType[];
+      actions: RoleMatrixActionItem[];
+    };
+
+    /** 角色矩阵业务域分组 */
+    type RoleMatrixDomainGroup = {
+      domainMenuId: CommonType.IdType;
+      domainCode: string;
+      domainName: string;
+      currentTier: 'NONE' | 'VIEW' | 'OPERATE' | 'MANAGE' | 'CUSTOM';
+      viewMenuIds: CommonType.IdType[];
+      operateMenuIds: CommonType.IdType[];
+      manageMenuIds: CommonType.IdType[];
+      pages: RoleMatrixPageModule[];
+    };
+
+    /** 内置角色模板摘要 */
+    type RoleTemplateBrief = {
+      roleId: CommonType.IdType;
+      roleKey: string;
+      roleName: string;
+      roleCategory: RoleCategory;
+      dataScope: DataScope;
+      maxClearanceLevel: ClearanceLevel;
+      allowedAcquireModes: string;
+      remark?: string;
+      menuIds: CommonType.IdType[];
+    };
+
+    /** 角色 11 域权限矩阵响应 */
+    type RolePermissionMatrix = {
+      roleId?: CommonType.IdType | null;
+      checkedMenuIds: CommonType.IdType[];
+      domains: RoleMatrixDomainGroup[];
+      templates: RoleTemplateBrief[];
+      sodRules: RoleSodRule[];
+    };
+
+    /** 角色变更影响面预览入参 */
+    type RoleImpactPreviewParams = {
+      roleId?: CommonType.IdType | null;
+      roleKey?: string | null;
+      roleCategory?: string | null;
+      dataScope?: string | null;
+      maxClearanceLevel?: string | null;
+      allowedAcquireModes?: string | null;
+      menuIds?: CommonType.IdType[];
+    };
+
+    /** 角色变更影响面预览响应 */
+    type RoleImpactPreview = {
+      roleId?: CommonType.IdType | null;
+      affectedUserCount: number;
+      sampleUsers: Array<{
+        userId: CommonType.IdType;
+        userName: string;
+        nickName: string;
+        deptName: string;
+      }>;
+      addedMenuCount: number;
+      removedMenuCount: number;
+      addedMenuNames: string[];
+      removedMenuNames: string[];
+      kickoutRequired: boolean;
+      hotReloadSummary: string;
+      warnings: string[];
+    };
 
     /** role list */
     type RoleList = Common.PaginatingQueryRecord<Role>;
@@ -122,11 +234,28 @@ declare namespace Api {
       loginDate: Date;
       /** 备注 */
       remark?: string;
+      /** 警号 */
+      policeNo?: string;
+      /** 所属警种编码 */
+      policeCategory?: string;
+      /** 数据安全最高许可级别 */
+      clearanceLevel?: ClearanceLevel;
+      /** 允许的数据获取方式编码集合（逗号分隔） */
+      allowedAcquireModes?: string;
+      /** 账号有效期截止时间 */
+      validUntil?: string | null;
+      /** 密码最近修改时间 */
+      pwdUpdateTime?: string | null;
+      /** 已绑定角色列表 */
+      roles?: Role[];
     }>;
 
     /** user search params */
     type UserSearchParams = CommonType.RecordNullable<
-      Pick<User, 'deptId' | 'userName' | 'nickName' | 'phonenumber' | 'status'> & {
+      Pick<
+        User,
+        'deptId' | 'userName' | 'nickName' | 'phonenumber' | 'status' | 'policeNo' | 'policeCategory' | 'clearanceLevel'
+      > & {
         roleId: CommonType.IdType;
         userIds: string;
       } & Common.CommonSearchParams
@@ -146,8 +275,141 @@ declare namespace Api {
         | 'password'
         | 'status'
         | 'remark'
+        | 'policeNo'
+        | 'policeCategory'
+        | 'clearanceLevel'
+        | 'allowedAcquireModes'
+        | 'validUntil'
       > & { roleIds: CommonType.IdType[]; postIds: CommonType.IdType[] }
     >;
+
+    /** 离岗资产样例条目 */
+    type UserOffboardingAssetBrief = {
+      id: CommonType.IdType;
+      code: string;
+      name: string;
+      status: string;
+    };
+
+    /** 离岗单业务域资产汇总 */
+    type UserOffboardingDomainSummary = {
+      domainCode: string;
+      domainLabel: string;
+      count: number;
+      blocking: boolean;
+      samples: UserOffboardingAssetBrief[];
+    };
+
+    /** 离岗影响面检查结果 */
+    type UserOffboardingInspect = {
+      userId: CommonType.IdType;
+      userName: string;
+      nickName: string;
+      status: Common.EnableStatus;
+      totalAssetCount: number;
+      blockingAssetCount: number;
+      canDirectDisable: boolean;
+      domains: UserOffboardingDomainSummary[];
+    };
+
+    /** 离岗一键交接入参 */
+    type UserOffboardingParams = {
+      userId: CommonType.IdType;
+      toOwnerUserId?: CommonType.IdType | null;
+      action: 'HANDOVER_ONLY' | 'DISABLE' | 'DELETE';
+      reason?: string;
+    };
+
+    /** 离岗一键交接执行结果 */
+    type UserOffboardingResult = {
+      userId: CommonType.IdType;
+      action: string;
+      toOwnerUserId?: CommonType.IdType | null;
+      toOwnerName: string;
+      totalHandedOver: number;
+      domainHandoverCounts: Record<string, number>;
+      sessionsRevoked: boolean;
+    };
+
+    /** 权限实效透视沙箱视图 */
+    type AuthSimulation = {
+      subject: {
+        userId: CommonType.IdType;
+        userName: string;
+        nickName: string;
+        status: Common.EnableStatus;
+        effectiveNow: boolean;
+        inactiveReason: string;
+        deptId?: CommonType.IdType | null;
+        deptName: string;
+        deptGaOrgCode: string;
+        maskedPoliceNo: string;
+        policeCategory: string;
+        validUntil?: string | null;
+      };
+      activeRoles: Array<{
+        roleId: CommonType.IdType;
+        roleKey: string;
+        roleName: string;
+        roleCategory: RoleCategory;
+        dataScope: DataScope;
+        maxClearanceLevel: ClearanceLevel;
+        allowedAcquireModes: string;
+        expiresAt?: string | null;
+        grantReason: string;
+        active: boolean;
+        inactiveReason: string;
+        permissionCount: number;
+      }>;
+      inactiveRoles: Array<{
+        roleId: CommonType.IdType;
+        roleKey: string;
+        roleName: string;
+        roleCategory: RoleCategory;
+        dataScope: DataScope;
+        maxClearanceLevel: ClearanceLevel;
+        allowedAcquireModes: string;
+        expiresAt?: string | null;
+        grantReason: string;
+        active: boolean;
+        inactiveReason: string;
+        permissionCount: number;
+      }>;
+      dataScope: {
+        summary: string;
+        allDataVisible: boolean;
+        selfOnly: boolean;
+        taskOpsMaxViewScope: 'ALL' | 'DEPT' | 'MINE';
+        visibleDeptIds: CommonType.IdType[];
+        visibleDeptNames: string[];
+      };
+      securityProfile: {
+        declaredClearanceLevel: ClearanceLevel;
+        effectiveClearanceLevel: ClearanceLevel;
+        cappedByRoleCeiling: boolean;
+        declaredAcquireModes: string[];
+        effectiveAcquireModes: string[];
+        ancestorDeptCodes: string[];
+        threeAdminModeEnabled: boolean;
+        auditLogReadable: boolean;
+        auditLogDeletable: boolean;
+      };
+      totalPermissionCount: number;
+      domainSummaries: Array<{
+        domainMenuId: CommonType.IdType;
+        domainName: string;
+        grantedCount: number;
+        totalCount: number;
+        grantedPermissions: string[];
+      }>;
+      permissionSources: Record<string, string[]>;
+      probeTrace?: {
+        permission: string;
+        granted: boolean;
+        grantedByRoles: string[];
+        reason: string;
+      } | null;
+    };
 
     /** user profile operate params */
     type UserProfileOperateParams = CommonType.RecordNullable<Pick<User, 'nickName' | 'email' | 'phonenumber' | 'sex'>>;
@@ -160,10 +422,12 @@ declare namespace Api {
 
     /** user info */
     type UserInfo = {
+      /** user detail */
+      user?: User;
       /** user post ids */
-      postIds: string[];
+      postIds: CommonType.IdType[];
       /** user role ids */
-      roleIds: string[];
+      roleIds: CommonType.IdType[];
       /** roles */
       roles: Role[];
     };
@@ -415,8 +679,10 @@ declare namespace Api {
       ancestors: string;
       /** 部门名称 */
       deptName: string;
-      /** 部门类别编码 */
+      /** 部门类别编码（关联警种字典 gov_catalog_police_biz） */
       deptCategory: string;
+      /** 公安机关12位机构代码或非公安18位统一社会信用代码 */
+      gaOrgCode?: string;
       /** 显示顺序 */
       orderNum: number;
       /** 负责人 */
@@ -440,7 +706,16 @@ declare namespace Api {
     type DeptOperateParams = CommonType.RecordNullable<
       Pick<
         Api.System.Dept,
-        'deptId' | 'parentId' | 'deptName' | 'deptCategory' | 'orderNum' | 'leader' | 'phone' | 'email' | 'status'
+        | 'deptId'
+        | 'parentId'
+        | 'deptName'
+        | 'deptCategory'
+        | 'gaOrgCode'
+        | 'orderNum'
+        | 'leader'
+        | 'phone'
+        | 'email'
+        | 'status'
       >
     >;
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useThemeStore } from '@/store/modules/theme';
 import { useEcharts } from '@/hooks/common/echarts';
 import type { ECOption } from '@/hooks/common/echarts';
@@ -8,52 +8,36 @@ defineOptions({
   name: 'QualityTrend'
 });
 
+const props = defineProps<{
+  trendData: Api.HomeDashboard.HomeResp['qualityTrend'] | null;
+}>();
+
 const themeStore = useThemeStore();
 const range = ref<'7d' | '30d'>('7d');
 
-const dataset = {
-  '7d': {
-    labels: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
-    nullRate: [120, 132, 101, 134, 90, 210, 186],
-    formatErr: [220, 182, 191, 234, 260, 290, 248],
-    dedup: [150, 232, 201, 154, 190, 310, 368]
-  },
-  '30d': {
-    labels: ['第1周', '第2周', '第3周', '第4周'],
-    nullRate: [780, 690, 620, 540],
-    formatErr: [1340, 1180, 1020, 890],
-    dedup: [1560, 1740, 1920, 2180]
-  }
-};
+const activeSeries = computed<Api.HomeDashboard.TrendWindowData>(() => {
+  const cur = props.trendData?.[range.value];
+  if (cur) return cur;
+  return { labels: [], dirtyIntercept: [], problemIntercept: [], dedupIntercept: [] };
+});
 
 function buildOption(): ECOption {
   const isDark = themeStore.darkMode;
-  const cur = dataset[range.value];
+  const cur = activeSeries.value;
   const axisColor = isDark ? '#94a3b8' : '#64748b';
   const splitColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(226, 232, 240, 0.9)';
 
   return {
-    tooltip: {
-      trigger: 'axis'
-    },
+    tooltip: { trigger: 'axis' },
     legend: {
-      data: ['空值拦截', '规范性异常', '去重拦截'],
+      data: ['接入脏行/质量失败', '清洗问题隔离', '去重拦截'],
       bottom: 0,
       icon: 'circle',
       itemWidth: 8,
       itemHeight: 8,
-      textStyle: {
-        color: axisColor,
-        fontSize: 12
-      }
+      textStyle: { color: axisColor, fontSize: 12 }
     },
-    grid: {
-      left: '2%',
-      right: '3%',
-      bottom: '16%',
-      top: '8%',
-      containLabel: true
-    },
+    grid: { left: '2%', right: '3%', bottom: '16%', top: '8%', containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
@@ -70,7 +54,7 @@ function buildOption(): ECOption {
     },
     series: [
       {
-        name: '空值拦截',
+        name: '接入脏行/质量失败',
         type: 'line' as const,
         smooth: true,
         symbol: 'circle',
@@ -85,15 +69,15 @@ function buildOption(): ECOption {
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: 'rgba(59, 130, 246, 0.32)' },
+              { offset: 0, color: 'rgba(59, 130, 246, 0.28)' },
               { offset: 1, color: 'rgba(59, 130, 246, 0.0)' }
             ]
           }
         },
-        data: cur.nullRate
+        data: cur.dirtyIntercept
       },
       {
-        name: '规范性异常',
+        name: '清洗问题隔离',
         type: 'line' as const,
         smooth: true,
         symbol: 'circle',
@@ -108,12 +92,12 @@ function buildOption(): ECOption {
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: 'rgba(239, 68, 68, 0.28)' },
+              { offset: 0, color: 'rgba(239, 68, 68, 0.24)' },
               { offset: 1, color: 'rgba(239, 68, 68, 0.0)' }
             ]
           }
         },
-        data: cur.formatErr
+        data: cur.problemIntercept
       },
       {
         name: '去重拦截',
@@ -131,12 +115,12 @@ function buildOption(): ECOption {
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: 'rgba(16, 185, 129, 0.28)' },
+              { offset: 0, color: 'rgba(16, 185, 129, 0.24)' },
               { offset: 1, color: 'rgba(16, 185, 129, 0.0)' }
             ]
           }
         },
-        data: cur.dedup
+        data: cur.dedupIntercept
       }
     ]
   };
@@ -144,7 +128,7 @@ function buildOption(): ECOption {
 
 const { domRef, updateOptions } = useEcharts(() => buildOption());
 
-watch([() => themeStore.darkMode, range], () => {
+watch([() => themeStore.darkMode, range, activeSeries], () => {
   updateOptions(() => buildOption());
 });
 </script>
@@ -156,7 +140,7 @@ watch([() => themeStore.darkMode, range], () => {
         <div class="flex-center h-28px w-28px rd-8px bg-rose-500/12 text-rose-500">
           <SvgIcon icon="ph:chart-line-up-duotone" class="text-18px" />
         </div>
-        <span class="text-16px text-slate-800 font-700 dark:text-slate-100">质量检核拦截趋势</span>
+        <span class="text-16px text-slate-800 font-700 dark:text-slate-100">质量检核与清洗拦截趋势</span>
       </div>
       <div class="flex items-center gap-4px rd-6px bg-slate-100 p-2px text-12px dark:bg-white/6">
         <button
@@ -189,5 +173,3 @@ watch([() => themeStore.darkMode, range], () => {
     <div ref="domRef" class="min-h-230px w-full flex-1"></div>
   </div>
 </template>
-
-<style scoped></style>

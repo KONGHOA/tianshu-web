@@ -113,7 +113,7 @@ export function useEcharts<T extends ECOption>(optionsFactory: () => T, hooks: C
 
   /** is chart rendered */
   function isRendered() {
-    return Boolean(domRef.value && chart.value);
+    return Boolean(domRef.value && chart.value && !chart.value.isDisposed() && chart.value.getDom() === domRef.value);
   }
 
   /**
@@ -128,13 +128,25 @@ export function useEcharts<T extends ECOption>(optionsFactory: () => T, hooks: C
 
     await nextTick();
 
-    if (!isRendered()) return;
+    if (!domRef.value) return;
 
-    if (isRendered()) {
-      chart.value?.clear();
+    if (chart.value && (chart.value.isDisposed() || chart.value.getDom() !== domRef.value)) {
+      await destroy();
     }
 
+    if (!isRendered()) {
+      if (domRef.value.clientWidth > 0 && domRef.value.clientHeight > 0) {
+        await render();
+      } else {
+        return;
+      }
+    }
+
+    if (!isRendered()) return;
+
+    chart.value?.clear();
     chart.value?.setOption({ ...updatedOpts, backgroundColor: 'transparent' });
+    chart.value?.resize();
 
     await onUpdated?.(chart.value!);
   }
@@ -145,7 +157,11 @@ export function useEcharts<T extends ECOption>(optionsFactory: () => T, hooks: C
 
   /** render chart */
   async function render() {
+    if (!domRef.value) return;
     if (isRendered()) return;
+    if (chart.value) {
+      await destroy();
+    }
 
     const chartTheme = darkMode.value ? 'dark' : 'light';
 
@@ -166,15 +182,22 @@ export function useEcharts<T extends ECOption>(optionsFactory: () => T, hooks: C
     if (!chart.value) return;
 
     await onDestroy?.(chart.value);
-    chart.value?.dispose();
+    if (!chart.value.isDisposed()) {
+      chart.value.dispose();
+    }
     chart.value = null;
   }
 
   /** change chart theme */
   async function changeTheme() {
     await destroy();
+    if (!domRef.value || domRef.value.clientWidth <= 0 || domRef.value.clientHeight <= 0) {
+      return;
+    }
     await render();
-    await onUpdated?.(chart.value!);
+    if (chart.value) {
+      await onUpdated?.(chart.value);
+    }
   }
 
   /**
@@ -186,6 +209,14 @@ export function useEcharts<T extends ECOption>(optionsFactory: () => T, hooks: C
   async function renderChartBySize(w: number, h: number) {
     initialSize.width = w;
     initialSize.height = h;
+
+    if (w <= 0 || h <= 0 || !domRef.value) {
+      return;
+    }
+
+    if (chart.value && (chart.value.isDisposed() || chart.value.getDom() !== domRef.value)) {
+      await destroy();
+    }
 
     // resize chart
     if (isRendered()) {
@@ -203,6 +234,19 @@ export function useEcharts<T extends ECOption>(optionsFactory: () => T, hooks: C
   }
 
   scope.run(() => {
+    watch(domRef, async newEl => {
+      if (!newEl) {
+        await destroy();
+        return;
+      }
+      if (chart.value && chart.value.getDom() !== newEl) {
+        await destroy();
+      }
+      if (newEl.clientWidth > 0 && newEl.clientHeight > 0) {
+        await renderChartBySize(newEl.clientWidth, newEl.clientHeight);
+      }
+    });
+
     watch(
       [width, height],
       ([newWidth, newHeight]) => {

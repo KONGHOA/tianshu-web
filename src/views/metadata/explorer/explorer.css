@@ -1,0 +1,421 @@
+/* 元数据浏览工作区共享 Apple HIG 视觉基元（与「元数据检索」保持同一设计语言） */
+
+.explorer-shell,
+.explorer-panel {
+  flex-shrink: 0;
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.035);
+}
+
+.explorer-shell {
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dark .explorer-shell,
+.dark .explorer-panel {
+  background-color: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
+.explorer-ribbon {
+  background-color: #fafbfd;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .explorer-ribbon {
+  background-color: #18181b;
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+.explorer-tabbar {
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .explorer-tabbar {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+.explorer-tablist-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.explorer-tablist-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.explorer-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #5a6577;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.dark .explorer-tab-btn {
+  color: #94a3b8;
+}
+
+.explorer-tab-btn:hover {
+  color: #0f172a;
+}
+
+.dark .explorer-tab-btn:hover {
+  color: #f8fafc;
+}
+
+.explorer-tab-btn.is-active {
+  color: rgb(var(--primary-color));
+  font-weight: 600;
+}
+
+.explorer-tab-btn.is-active::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: rgb(var(--primary-color));
+}
+
+.explorer-tab-btn:focus-visible,
+.explorer-focusable:focus-visible,
+.explorer-seg-btn:focus-visible {
+  outline: 2px solid rgb(var(--primary-color));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* 统一可访问二级文案色（白底 5.90:1，灰底 5.65:1，暗底 6.65:1） */
+.explorer-muted {
+  color: #5a6577;
+}
+
+.dark .explorer-muted {
+  color: #94a3b8;
+}
+
+/* 统一 macOS 风格分段控制器 */
+.explorer-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background-color: #eef2f6;
+}
+
+.dark .explorer-segmented {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.explorer-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.dark .explorer-seg-btn {
+  color: #b0bac9;
+}
+
+.explorer-seg-btn:hover:not(.is-selected) {
+  color: #0f172a;
+}
+
+.dark .explorer-seg-btn:hover:not(.is-selected) {
+  color: #f8fafc;
+}
+
+.explorer-seg-btn.is-selected {
+  background-color: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.dark .explorer-seg-btn.is-selected {
+  background-color: #323236;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* 统一表格圆角轻框 */
+.explorer-table-wrap {
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+}
+
+.dark .explorer-table-wrap {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+/* 统一细线分隔指标带 */
+.explorer-metric-strip {
+  display: grid;
+  flex-shrink: 0;
+  overflow: hidden;
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.035);
+}
+
+.dark .explorer-metric-strip {
+  background-color: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
+.explorer-metric-cell {
+  padding: 13px 16px;
+}
+
+/* 胶囊徽章（保持 >= 4.5:1 对比度） */
+.explorer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dark .explorer-pill {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+/* 顶栏右上角 Apple HIG 精密控件组（统一 30px 高度 / 8px 圆角 / 柔和内嵌搜索框） */
+.explorer-search-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  width: 224px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background-color: #f1f5f9;
+  border: 1px solid transparent;
+  transition:
+    width 0.18s ease,
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.dark .explorer-search-field {
+  background-color: rgba(255, 255, 255, 0.075);
+}
+
+.explorer-search-field.is-focused {
+  width: 244px;
+  background-color: #ffffff;
+  border-color: rgb(var(--primary-color));
+  box-shadow: 0 0 0 3px rgb(var(--primary-color) / 0.14);
+}
+
+.dark .explorer-search-field.is-focused {
+  background-color: #242428;
+  border-color: rgb(var(--primary-color));
+  box-shadow: 0 0 0 3px rgb(var(--primary-color) / 0.24);
+}
+
+.explorer-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #0f172a;
+  font-size: 12.5px;
+}
+
+.explorer-search-input::placeholder {
+  color: #5a6577;
+}
+
+.dark .explorer-search-input {
+  color: #f1f5f9;
+}
+
+.dark .explorer-search-input::placeholder {
+  color: #94a3b8;
+}
+
+.explorer-action-btn,
+.explorer-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  background-color: #ffffff;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 1.5px rgba(15, 23, 42, 0.04);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.explorer-action-btn {
+  padding: 0 11px;
+}
+
+.explorer-action-icon {
+  width: 30px;
+  padding: 0;
+}
+
+.explorer-action-btn:hover:not(:disabled),
+.explorer-action-icon:hover:not(:disabled) {
+  background-color: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #0f172a;
+}
+
+.dark .explorer-action-btn,
+.dark .explorer-action-icon {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  box-shadow: none;
+}
+
+.dark .explorer-action-btn:hover:not(:disabled),
+.dark .explorer-action-icon:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.explorer-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background-color: rgb(var(--primary-color));
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 1px 2px rgb(var(--primary-color) / 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition:
+    filter 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.explorer-primary-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.explorer-primary-btn:active:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.explorer-primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.explorer-split-primary {
+  display: inline-flex;
+  align-items: stretch;
+  height: 30px;
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: rgb(var(--primary-color));
+  box-shadow:
+    0 1px 2px rgb(var(--primary-color) / 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.explorer-split-primary > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.explorer-split-primary > button:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.explorer-split-primary > button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.explorer-split-divider {
+  width: 1px;
+  margin: 6px 0;
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explorer-tab-btn,
+  .explorer-seg-btn,
+  .explorer-search-field,
+  .explorer-action-btn,
+  .explorer-action-icon,
+  .explorer-primary-btn {
+    transition: none !important;
+  }
+}

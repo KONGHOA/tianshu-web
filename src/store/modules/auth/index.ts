@@ -1,7 +1,7 @@
 import { computed, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
 import { defineStore } from 'pinia';
 import { useLoading } from '@sa/hooks';
+import { router } from '@/router';
 import { fetchGetUserInfo, fetchLogin, fetchLogout } from '@/service/api';
 import { useRouterPush } from '@/hooks/common/router';
 import { localStg } from '@/utils/storage';
@@ -12,7 +12,6 @@ import { useNoticeStore } from '../notice';
 import { clearAuthStorage, getToken } from './shared';
 
 export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
-  const route = useRoute();
   const authStore = useAuthStore();
   const routeStore = useRouteStore();
   const tabStore = useTabStore();
@@ -21,6 +20,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   const { loading: loginLoading, startLoading, endLoading } = useLoading();
 
   const token = ref('');
+  let resetStorePromise: Promise<void> | null = null;
 
   const userInfo: Api.Auth.UserInfo = reactive({
     user: undefined,
@@ -38,26 +38,43 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   /** Is login */
   const isLogin = computed(() => Boolean(token.value));
 
-  /** Reset auth store */
+  /** Reset auth store（防重入且不依赖组件上下文中的 useRoute()） */
   async function resetStore() {
-    recordUserId();
-
-    clearAuthStorage();
-
-    authStore.$reset();
-
-    if (!route.meta.constant) {
-      await toLogin();
+    if (resetStorePromise) {
+      return resetStorePromise;
     }
 
-    noticeStore.clearNotice();
-    tabStore.cacheTabs();
-    routeStore.resetStore();
+    resetStorePromise = (async () => {
+      try {
+        recordUserId();
+
+        clearAuthStorage();
+
+        authStore.$reset();
+
+        noticeStore.clearNotice();
+        tabStore.cacheTabs();
+        await routeStore.resetStore();
+
+        const currentRoute = router.currentRoute.value;
+        const isLoginPage = currentRoute?.name === 'login' || window.location.pathname?.startsWith('/login');
+        if (!currentRoute?.meta?.constant && !isLoginPage) {
+          await toLogin();
+        }
+      } finally {
+        resetStorePromise = null;
+      }
+    })();
+
+    return resetStorePromise;
   }
 
   async function logout() {
-    await fetchLogout();
-    resetStore();
+    try {
+      await fetchLogout();
+    } finally {
+      await resetStore();
+    }
   }
 
   /** Record the user ID of the previous login session Used to compare with the current user ID on next login */
@@ -173,17 +190,22 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     return false;
   }
 
-  async function initUserInfo() {
+  async function initUserInfo(): Promise<boolean> {
     const maybeToken = getToken();
 
-    if (maybeToken) {
-      token.value = maybeToken;
-      const pass = await getUserInfo();
-
-      if (!pass) {
-        resetStore();
-      }
+    if (!maybeToken) {
+      return false;
     }
+
+    token.value = maybeToken;
+    const pass = await getUserInfo();
+
+    if (!pass) {
+      await resetStore();
+      return false;
+    }
+
+    return true;
   }
 
   return {

@@ -50,64 +50,6 @@ export const menuLayoutRecord: Record<Api.System.MenuLayout, string> = {
 
 export const menuLayoutOptions = transformRecordToOption(menuLayoutRecord);
 
-/** gen java type */
-export const genJavaTypeRecord: Record<Api.Tool.JavaType, string> = {
-  Long: 'Long',
-  String: 'String',
-  Integer: 'Integer',
-  Double: 'Double',
-  BigDecimal: 'BigDecimal',
-  Date: 'Date',
-  Boolean: 'Boolean'
-};
-
-export const genJavaTypeOptions = transformRecordToOption(genJavaTypeRecord);
-
-/** gen query type */
-export const genQueryTypeRecord: Record<Api.Tool.QueryType, string> = {
-  EQ: '=',
-  NE: '!=',
-  GT: '>',
-  GE: '>=',
-  LT: '<',
-  LE: '<=',
-  LIKE: 'LIKE',
-  BETWEEN: 'BETWEEN'
-};
-
-export const genQueryTypeOptions = transformRecordToOption(genQueryTypeRecord);
-
-/** gen html type */
-export const genHtmlTypeRecord: Record<Api.Tool.HtmlType, string> = {
-  input: '文本框',
-  textarea: '文本域',
-  select: '下拉框',
-  radio: '单选框',
-  checkbox: '复选框',
-  datetime: '日期时间控件',
-  imageUpload: '图片上传',
-  fileUpload: '文件上传',
-  editor: '富文本控件'
-};
-
-export const genHtmlTypeOptions = transformRecordToOption(genHtmlTypeRecord);
-
-/** gen type */
-export const genTypeRecord: Record<Api.Tool.GenType, string> = {
-  '0': 'ZIP 压缩包',
-  '1': '自定义路径'
-};
-
-export const genTypeOptions = transformRecordToOption(genTypeRecord);
-
-/** gen type */
-export const genTplCategoryRecord: Record<Api.Tool.TplCategory, string> = {
-  crud: '单表（增删改查）',
-  tree: '树表（增删改查）'
-};
-
-export const genTplCategoryOptions = transformRecordToOption(genTplCategoryRecord);
-
 /** oss config is https */
 export const ossConfigIsHttpsRecord: Record<Api.Common.YesOrNoStatus, string> = {
   Y: 'https://',
