@@ -18,6 +18,7 @@ defineOptions({
 });
 
 useDict('sys_normal_disable');
+useDict('gov_catalog_police_biz');
 
 const appStore = useAppStore();
 const { hasAuth } = useAuth();
@@ -51,11 +52,23 @@ const { columns, data, rows, getData, loading, expandedRowKeys, isCollapse, expa
         render: row => <span class="ts-label-primary font-500">{row.deptName}</span>
       },
       {
+        key: 'gaOrgCode',
+        title: '机构代码',
+        align: 'left',
+        width: 148,
+        render: row => <span class="ts-label-secondary font-mono text-12px tabular-nums">{row.gaOrgCode || '-'}</span>
+      },
+      {
         key: 'deptCategory',
-        title: $t('page.system.dept.deptCategory'),
+        title: '所属警种',
         align: 'center',
-        minWidth: 130,
-        render: row => <span class="ts-label-secondary font-mono text-12px">{row.deptCategory || '-'}</span>
+        minWidth: 120,
+        render: row =>
+          row.deptCategory ? (
+            <DictTag size="small" value={row.deptCategory} dictCode="gov_catalog_police_biz" />
+          ) : (
+            <span class="ts-label-tertiary text-12px">-</span>
+          )
       },
       {
         key: 'orderNum',

@@ -4,6 +4,7 @@ import { jsonClone } from '@sa/utils';
 import { useLoading } from '@sa/hooks';
 import { fetchCreatePost, fetchUpdatePost } from '@/service/api/system/post';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
+import { useDict } from '@/hooks/business/dict';
 import { $t } from '@/locales';
 
 defineOptions({
@@ -33,6 +34,7 @@ const visible = defineModel<boolean>('visible', {
 
 const { formRef, validate, restoreValidation } = useNaiveForm();
 const { createRequiredRule } = useFormRules();
+const { options: postCategoryOptions } = useDict('sys_post_category');
 const { loading: deptLoading, startLoading: startDeptLoading, endLoading: endDeptLoading } = useLoading();
 const title = computed(() => {
   const titles: Record<NaiveUI.TableOperateType, string> = {
@@ -50,7 +52,7 @@ function createDefaultModel(): Model {
   return {
     deptId: null,
     postCode: '',
-    postCategory: '',
+    postCategory: null,
     postName: '',
     postSort: null,
     status: '0',
@@ -141,8 +143,13 @@ watch(visible, () => {
         <NFormItem label="岗位编码" path="postCode">
           <NInput v-model:value="model.postCode" placeholder="请输入岗位编码" />
         </NFormItem>
-        <NFormItem label="类别编码" path="postCategory">
-          <NInput v-model:value="model.postCategory" placeholder="请输入类别编码" />
+        <NFormItem label="岗位分类" path="postCategory">
+          <NSelect
+            v-model:value="model.postCategory"
+            :options="postCategoryOptions"
+            clearable
+            placeholder="请选择岗位职责分类"
+          />
         </NFormItem>
         <NFormItem label="岗位名称" path="postName">
           <NInput v-model:value="model.postName" placeholder="请输入岗位名称" />

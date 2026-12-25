@@ -21,6 +21,7 @@ defineOptions({
 });
 
 useDict('sys_normal_disable');
+useDict('sys_post_category');
 const appStore = useAppStore();
 const themeStore = useThemeStore();
 const { download } = useDownload();
@@ -77,10 +78,15 @@ const { columns, data, getData, getDataByPage, loading, pagination, scrollX } = 
     },
     {
       key: 'postCategory',
-      title: '类别编码',
+      title: '岗位分类',
       align: 'center',
-      minWidth: 120,
-      render: row => <span class="ts-label-secondary font-mono text-12px">{row.postCategory || '-'}</span>
+      minWidth: 116,
+      render: row =>
+        row.postCategory ? (
+          <DictTag size="small" value={row.postCategory} dictCode="sys_post_category" />
+        ) : (
+          <span class="ts-label-tertiary text-12px">-</span>
+        )
     },
     {
       key: 'postSort',

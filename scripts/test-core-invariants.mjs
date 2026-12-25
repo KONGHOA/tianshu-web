@@ -501,6 +501,11 @@ function transpileAndRun(source, extraGlobals = {}) {
     tenantIndexSrc.includes('maskPhoneNumber(row.contactPhone)'),
     'tenant/index.vue 必须默认脱敏展示租户联系电话'
   );
+  const dictTagSrc = fs.readFileSync(path.join(rootDir, 'src/components/custom/dict-tag.vue'), 'utf8');
+  assert.ok(
+    dictTagSrc.includes("normalized === 'danger'") && dictTagSrc.includes("return 'error'"),
+    'dict-tag.vue 必须将后端字典常见的 list_class=danger 归一化为 Naive UI 的 error，防止标签退化为深底遮字'
+  );
 }
 
 process.stdout.write(

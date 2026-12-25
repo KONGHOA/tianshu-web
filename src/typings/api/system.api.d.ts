@@ -679,8 +679,10 @@ declare namespace Api {
       ancestors: string;
       /** 部门名称 */
       deptName: string;
-      /** 部门类别编码 */
+      /** 部门类别编码（关联警种字典 gov_catalog_police_biz） */
       deptCategory: string;
+      /** 公安机关12位机构代码或非公安18位统一社会信用代码 */
+      gaOrgCode?: string;
       /** 显示顺序 */
       orderNum: number;
       /** 负责人 */
@@ -704,7 +706,16 @@ declare namespace Api {
     type DeptOperateParams = CommonType.RecordNullable<
       Pick<
         Api.System.Dept,
-        'deptId' | 'parentId' | 'deptName' | 'deptCategory' | 'orderNum' | 'leader' | 'phone' | 'email' | 'status'
+        | 'deptId'
+        | 'parentId'
+        | 'deptName'
+        | 'deptCategory'
+        | 'gaOrgCode'
+        | 'orderNum'
+        | 'leader'
+        | 'phone'
+        | 'email'
+        | 'status'
       >
     >;
 
