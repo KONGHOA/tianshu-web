@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { fetchGetLineageOverview } from '@/service/api/governance';
+import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
 import LineageGraphCanvas from './components/lineage-graph-canvas.vue';
 import LineageCatalogPanel from './modules/lineage-catalog-panel.vue';
@@ -16,7 +17,10 @@ useDict('gov_lineage_source');
 useDict('gov_lineage_transform');
 useDict('gov_lineage_risk_type');
 
+const route = useRoute();
 const router = useRouter();
+const { hasAuth } = useAuth();
+const canOpenExplorer = hasAuth('metadata:catalog:list');
 
 const activeTab = ref<'macro' | 'catalog' | 'security' | 'parse'>('macro');
 const overviewLoading = ref(false);
@@ -107,6 +111,24 @@ function handleDrillFromDrawer(tableId: CommonType.IdType, dsId?: CommonType.IdT
 
 onMounted(() => {
   loadOverview();
+  const qTab = typeof route.query.tab === 'string' ? route.query.tab : '';
+  if (qTab === 'macro' || qTab === 'catalog' || qTab === 'security' || qTab === 'parse') {
+    activeTab.value = qTab;
+  }
+  const qTableId = typeof route.query.tableId === 'string' ? route.query.tableId.trim() : '';
+  if (qTableId) {
+    const qDsId = typeof route.query.dsId === 'string' && route.query.dsId.trim() ? route.query.dsId.trim() : null;
+    const qTableName =
+      typeof route.query.tableName === 'string' && route.query.tableName.trim()
+        ? route.query.tableName.trim()
+        : qTableId;
+    drawerTable.value = {
+      tableId: qTableId,
+      dsId: qDsId,
+      tableName: qTableName
+    };
+    graphDrawerShow.value = true;
+  }
 });
 </script>
 
@@ -267,7 +289,7 @@ onMounted(() => {
               <span class="text-12px text-slate-400 font-400">交互式上下游血缘深度探索</span>
             </div>
             <NButton
-              v-if="drawerTable?.dsId"
+              v-if="drawerTable?.dsId && canOpenExplorer"
               size="tiny"
               type="primary"
               secondary

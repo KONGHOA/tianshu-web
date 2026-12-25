@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useThemeStore } from '@/store/modules/theme';
 
 defineOptions({
   name: 'StepTestPanel'
 });
+
+const themeStore = useThemeStore();
 
 interface Props {
   stepDefs: Api.Metadata.TestConnectionStepDef[];
@@ -90,6 +93,7 @@ function getStatusMeta(status: string): { label: string; toneCls: string; badgeC
   <section
     aria-label="分步连接诊断"
     class="ds-diag-panel rd-10px border border-[var(--ds-border)] bg-[var(--ds-surface-subtle)] p-14px"
+    :class="{ 'is-dark': themeStore.darkMode }"
   >
     <div class="mb-10px flex flex-wrap items-center justify-between gap-8px">
       <div class="flex items-center gap-8px">
@@ -219,7 +223,7 @@ function getStatusMeta(status: string): { label: string; toneCls: string; badgeC
   --ds-err-soft: #fff1f2;
 }
 
-:global(.dark) .ds-diag-panel {
+.ds-diag-panel.is-dark {
   --ds-surface: #181b22;
   --ds-surface-subtle: #14171e;
   --ds-border: rgb(255 255 255 / 9%);

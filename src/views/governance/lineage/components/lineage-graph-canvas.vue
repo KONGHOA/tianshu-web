@@ -13,6 +13,7 @@ import { toPng } from 'html-to-image';
 import type { SelectOption } from 'naive-ui';
 import { fetchGetLineageGraph, fetchParseLineageViews } from '@/service/api/governance';
 import { useAuth } from '@/hooks/business/auth';
+import { useThemeStore } from '@/store/modules/theme';
 import LineageEdgeDrawer from './lineage-edge-drawer.vue';
 import LineageEditDrawer from './lineage-edit-drawer.vue';
 import LineageSqlParseModal from './lineage-sql-parse-modal.vue';
@@ -377,7 +378,18 @@ function rebuildFlowElements(shouldFitView = true) {
       tableLabelParts.push('安全风险');
     }
 
-    const baseStroke = isRisk ? '#f43f5e' : isOfflineEdge ? '#f59e0b' : '#0e42d2';
+    const dark = useThemeStore().darkMode;
+    const baseStroke = isRisk
+      ? dark
+        ? '#fb7185'
+        : '#f43f5e'
+      : isOfflineEdge
+        ? dark
+          ? '#fbbf24'
+          : '#f59e0b'
+        : dark
+          ? '#60a5fa'
+          : '#0e42d2';
     const muteTableEdge = showColumns.value && colItems.length > 0;
 
     builtEdges.push({
@@ -392,22 +404,42 @@ function rebuildFlowElements(shouldFitView = true) {
       labelStyle: {
         fontSize: '10px',
         fontWeight: isRisk || isOfflineEdge ? 700 : 500,
-        fill: isRisk ? '#e11d48' : isOfflineEdge ? '#b45309' : '#475569'
+        fill: isRisk
+          ? dark
+            ? '#fda4af'
+            : '#e11d48'
+          : isOfflineEdge
+            ? dark
+              ? '#fcd34d'
+              : '#b45309'
+            : dark
+              ? '#cbd5e1'
+              : '#475569'
       },
       labelBgStyle: {
-        fill: isRisk ? '#fff1f2' : isOfflineEdge ? '#fffbeb' : '#f8fafc',
-        fillOpacity: 0.92
+        fill: isRisk
+          ? dark
+            ? '#3a1924'
+            : '#fff1f2'
+          : isOfflineEdge
+            ? dark
+              ? '#322714'
+              : '#fffbeb'
+            : dark
+              ? '#1e2432'
+              : '#f8fafc',
+        fillOpacity: 0.94
       },
       labelBgPadding: [6, 3],
       labelBgBorderRadius: 4,
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        color: muteTableEdge ? '#94a3b8' : baseStroke,
+        color: muteTableEdge ? (dark ? '#64748b' : '#94a3b8') : baseStroke,
         width: 16,
         height: 16
       },
       style: {
-        stroke: muteTableEdge ? '#cbd5e1' : baseStroke,
+        stroke: muteTableEdge ? (dark ? '#475569' : '#cbd5e1') : baseStroke,
         strokeWidth: muteTableEdge ? 1.15 : isRisk ? 2.2 : 1.75,
         strokeDasharray: isRisk || isOfflineEdge || muteTableEdge ? '5 4' : undefined,
         opacity: hasColFilter ? 0.25 : muteTableEdge ? 0.6 : 0.92
@@ -525,6 +557,8 @@ async function handleParseCurrentView() {
   }
 }
 
+const themeStore = useThemeStore();
+
 async function handleExportPng() {
   if (!canvasContainerRef.value) return;
   exportingPng.value = true;
@@ -532,7 +566,7 @@ async function handleExportPng() {
     const dataUrl = await toPng(canvasContainerRef.value, {
       cacheBust: true,
       pixelRatio: 2,
-      backgroundColor: '#ffffff'
+      backgroundColor: themeStore.darkMode ? '#14171f' : '#ffffff'
     });
     const link = document.createElement('a');
     link.download = `tianshu-lineage-${rootNode.value?.name || 'graph'}.png`;
@@ -561,9 +595,13 @@ watch([upstreamDepth, downstreamDepth], () => {
   loadGraph();
 });
 
-watch([showColumns, showSecurity, showHealth], () => {
+watch([showColumns, showSecurity, showHealth, () => themeStore.darkMode], () => {
   rebuildFlowElements(showColumns.value);
 });
+
+function handleFitCanvas() {
+  fitView({ padding: 0.2, maxZoom: 1.1, duration: 240 });
+}
 
 defineExpose({ reload: loadGraph });
 </script>
@@ -664,6 +702,13 @@ defineExpose({ reload: loadGraph });
           解析视图血缘
         </NButton>
 
+        <NButton size="tiny" secondary @click="handleFitCanvas">
+          <template #icon>
+            <icon-carbon-center-to-fit class="text-13px" />
+          </template>
+          适配画布
+        </NButton>
+
         <NButton size="tiny" secondary :loading="exportingPng" @click="handleExportPng">
           <template #icon>
             <icon-carbon-download class="text-13px" />
@@ -689,7 +734,8 @@ defineExpose({ reload: loadGraph });
     <!-- 主血缘画布容器 -->
     <div
       ref="canvasContainerRef"
-      class="relative w-full overflow-hidden rd-10px border border-slate-200/80 bg-slate-50/50 dark:border-white/10 dark:bg-#14171f"
+      class="lineage-canvas-shell relative w-full overflow-hidden rd-10px border border-slate-200/80 bg-slate-50/50 dark:border-white/10 dark:bg-#14171f"
+      :class="{ 'is-dark': themeStore.darkMode }"
       :style="{ height: isFullscreen ? 'calc(100vh - 96px)' : height }"
     >
       <NSpin :show="loading" class="h-full w-full" content-class="h-full w-full">
@@ -705,9 +751,15 @@ defineExpose({ reload: loadGraph });
           @edge-click="handleEdgeClick"
           @pane-click="clearColumnSelection"
         >
-          <Background :gap="18" :size="1" pattern-color="#cbd5e1" />
+          <Background :gap="18" :size="1" :pattern-color="themeStore.darkMode ? '#334155' : '#cbd5e1'" />
           <Controls position="bottom-left" />
-          <MiniMap position="bottom-right" pannable zoomable />
+          <MiniMap
+            position="bottom-right"
+            pannable
+            zoomable
+            :mask-color="themeStore.darkMode ? 'rgba(15, 23, 42, 0.72)' : 'rgba(241, 245, 249, 0.72)'"
+            :node-color="themeStore.darkMode ? '#3b82f6' : '#cbd5e1'"
+          />
         </VueFlow>
       </NSpin>
 
@@ -791,3 +843,38 @@ defineExpose({ reload: loadGraph });
     />
   </div>
 </template>
+
+<style scoped>
+.lineage-canvas-shell.is-dark :deep(.vue-flow__minimap) {
+  background-color: #161922;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.lineage-canvas-shell.is-dark :deep(.vue-flow__controls) {
+  background-color: #1c202a;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.lineage-canvas-shell.is-dark :deep(.vue-flow__controls-button) {
+  background-color: #1c202a;
+  color: #cbd5e1;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  fill: #cbd5e1;
+}
+
+.lineage-canvas-shell.is-dark :deep(.vue-flow__controls-button:hover) {
+  background-color: #293040;
+  color: #f8fafc;
+  fill: #f8fafc;
+}
+
+.lineage-canvas-shell.is-dark :deep(.vue-flow__controls-button svg) {
+  fill: currentColor;
+}
+</style>

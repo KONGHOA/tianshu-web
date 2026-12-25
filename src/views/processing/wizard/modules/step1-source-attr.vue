@@ -22,11 +22,11 @@ const loadingTables = ref(false);
 const sourceTables = ref<Api.Processing.SelectableSourceTable[]>([]);
 const catalogModalShow = ref(false);
 
-// 表级标准字典与目录
-const { options: acquireModeOptions } = useDict('meta_acquire_mode');
+// 表级标准字典与目录（严格对齐后端 sys_dict_type 真相源，防止非标英文脏值回写 meta_table）
+const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode');
 const { options: shareTypeOptions } = useDict('meta_share_type');
-const { options: retentionOptions } = useDict('proc_retention_period');
-const { options: updateCycleOptions } = useDict('meta_update_cycle');
+const { options: retentionOptions } = useDict('meta_retention_period');
+const { options: updateCycleOptions } = useDict('meta_ga_update_cycle');
 
 const categoryTree = ref<Api.GovernanceClassification.DataCategoryTreeNode[]>([]);
 const securityLevels = ref<Api.GovernanceClassification.SecurityLevel[]>([]);
@@ -51,10 +51,10 @@ const tagOptions = computed(() =>
 );
 
 const defaultAcquireModes = [
-  { label: '侦控', value: 'ZHENKONG' },
-  { label: '管控', value: 'GUANKONG' },
-  { label: '管理', value: 'GUANLI' },
-  { label: '公开', value: 'GONGKAI' }
+  { label: '侦控', value: '01' },
+  { label: '管控', value: '02' },
+  { label: '管理', value: '03' },
+  { label: '公开', value: '04' }
 ];
 const defaultShareTypes = [
   { label: '无条件共享', value: 'UNCONDITIONAL' },
@@ -70,11 +70,14 @@ const defaultRetentions = [
   { label: '保存 180 天', value: '180D' }
 ];
 const defaultUpdateCycles = [
-  { label: '实时更新', value: 'REALTIME' },
-  { label: '每小时', value: 'HOURLY' },
-  { label: '每日更新 (T+1)', value: 'DAILY' },
-  { label: '每周更新', value: 'WEEKLY' },
-  { label: '每月更新', value: 'MONTHLY' }
+  { label: '实时更新', value: 'SS' },
+  { label: '每分钟', value: 'F' },
+  { label: '每小时', value: 'XS' },
+  { label: '每日更新 (T+1)', value: 'T' },
+  { label: '每周更新', value: 'Z' },
+  { label: '每月更新', value: 'Y' },
+  { label: '不定期更新', value: 'GXZQ_BDS' },
+  { label: '不更新', value: 'BGX' }
 ];
 
 const effAcquireModes = computed(() =>

@@ -32,6 +32,7 @@ import {
 import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
 import { getOrgCategoryColorStyle } from '@/hooks/business/org-category';
+import { useThemeStore } from '@/store/modules/theme';
 import DatasourceTypeIcon from '../components/datasource-type-icon.vue';
 import SyncScheduleDrawer from '../explorer/modules/sync-schedule-drawer.vue';
 import CategoryTreePanel from './modules/category-tree-panel.vue';
@@ -49,6 +50,7 @@ useDict('sys_normal_disable');
 
 const router = useRouter();
 const { hasAuth } = useAuth();
+const themeStore = useThemeStore();
 const { options: sourceCategoryOptions } = useDict('meta_source_category');
 
 const VIEW_MODE_STORAGE_KEY = 'tianshu:meta-datasource:view-mode';
@@ -1019,7 +1021,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ds-workspace ds-theme-scope min-h-500px flex-col-stretch overflow-hidden lt-sm:overflow-auto">
+  <div
+    class="ds-workspace ds-theme-scope min-h-500px flex-col-stretch overflow-hidden lt-sm:overflow-auto"
+    :class="{ 'is-dark': themeStore.darkMode }"
+  >
     <!-- 主容器：冷静精密仪器风双栏工作区 -->
     <section
       class="min-h-0 flex flex-1 flex-col overflow-hidden rd-12px border border-[var(--ds-border)] bg-[var(--ds-surface)] shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.28)]"
@@ -1132,7 +1137,7 @@ onBeforeUnmount(() => {
               </button>
             </template>
 
-            <div class="ds-theme-scope w-296px flex flex-col gap-12px">
+            <div class="ds-theme-scope w-296px flex flex-col gap-12px" :class="{ 'is-dark': themeStore.darkMode }">
               <div>
                 <div class="mb-6px flex items-center justify-between">
                   <span class="text-12px text-[var(--ds-ink-secondary)] font-600">连接大类</span>
@@ -1906,7 +1911,7 @@ onBeforeUnmount(() => {
                       <span class="text-13.5px text-[var(--ds-ink-primary)] font-600">{{ item.dsName }}</span>
                       <NTag size="tiny" type="error" :bordered="false">源已删除</NTag>
                       <NTag v-if="item.activeTableCount > 0" size="tiny" type="warning" :bordered="false">
-                        ACTIVE 孤儿 {{ item.activeTableCount }} 张
+                        在用孤儿表 {{ item.activeTableCount }} 张
                       </NTag>
                       <NTag v-if="item.offlineTableCount > 0" size="tiny" :bordered="false">
                         已下线 {{ item.offlineTableCount }} 张
@@ -1962,7 +1967,7 @@ onBeforeUnmount(() => {
   --ds-muted-bar: #9ca3af;
 }
 
-:global(.dark .ds-theme-scope) {
+.ds-theme-scope.is-dark {
   --ds-canvas: #111318;
   --ds-surface: #181b22;
   --ds-surface-subtle: #14171e;
@@ -2004,7 +2009,7 @@ onBeforeUnmount(() => {
   --n-font-size: 12.5px;
 }
 
-:global(.dark) .ds-search-input {
+.ds-theme-scope.is-dark .ds-search-input {
   --n-color: rgba(255, 255, 255, 0.07);
   --n-color-focus: #222630;
 }
@@ -2033,13 +2038,13 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-:global(.dark) .ds-tool-btn {
+.ds-theme-scope.is-dark .ds-tool-btn {
   border-color: rgba(255, 255, 255, 0.12);
   background-color: rgba(255, 255, 255, 0.055);
   box-shadow: none;
 }
 
-:global(.dark) .ds-tool-btn:hover:not(:disabled) {
+.ds-theme-scope.is-dark .ds-tool-btn:hover:not(:disabled) {
   border-color: rgba(255, 255, 255, 0.2);
   background-color: rgba(255, 255, 255, 0.1);
 }
@@ -2048,7 +2053,7 @@ onBeforeUnmount(() => {
   background-color: rgba(15, 23, 42, 0.055);
 }
 
-:global(.dark) .ds-segmented {
+.ds-theme-scope.is-dark .ds-segmented {
   background-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -2072,7 +2077,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
 }
 
-:global(.dark) .ds-seg-btn.is-selected {
+.ds-theme-scope.is-dark .ds-seg-btn.is-selected {
   background-color: #2c313d;
   color: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -2126,13 +2131,13 @@ onBeforeUnmount(() => {
   color: var(--ds-ink-primary);
 }
 
-:global(.dark) :deep(.ds-row-action-btn) {
+.ds-theme-scope.is-dark :deep(.ds-row-action-btn) {
   border-color: rgba(255, 255, 255, 0.12);
   background-color: rgba(255, 255, 255, 0.055);
   box-shadow: none;
 }
 
-:global(.dark) :deep(.ds-row-action-btn:hover) {
+.ds-theme-scope.is-dark :deep(.ds-row-action-btn:hover) {
   border-color: rgb(var(--primary-color) / 0.45);
   background-color: var(--ds-accent-soft);
   color: var(--ds-accent);
@@ -2155,7 +2160,7 @@ onBeforeUnmount(() => {
   --n-border-color: rgba(15, 23, 42, 0.06);
 }
 
-:global(.dark) .ds-data-table {
+.ds-theme-scope.is-dark .ds-data-table {
   --n-th-color: #161920;
   --n-td-color: var(--ds-surface);
   --n-td-color-hover: rgba(255, 255, 255, 0.035);
@@ -2178,7 +2183,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 4px 16px -6px rgb(15 23 42 / 10%);
 }
 
-:global(.dark) .ds-card:hover {
+.ds-theme-scope.is-dark .ds-card:hover {
   box-shadow: 0 6px 20px -6px rgb(0 0 0 / 45%);
 }
 

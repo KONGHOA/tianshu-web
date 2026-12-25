@@ -1591,7 +1591,6 @@ onMounted(() => {
 :deep(.align-overview-table .n-data-table-th) {
   font-size: 12px;
   font-weight: 500;
-  color: rgb(100 116 139);
   background-color: transparent;
 }
 
@@ -1600,10 +1599,6 @@ onMounted(() => {
   vertical-align: middle;
   padding-top: 9px;
   padding-bottom: 9px;
-}
-
-.dark :deep(.align-overview-table .n-data-table-th) {
-  color: rgb(163 163 163);
 }
 
 :deep(.align-active-row td) {

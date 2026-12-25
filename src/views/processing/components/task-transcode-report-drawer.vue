@@ -30,6 +30,9 @@ const emit = defineEmits<{
 const router = useRouter();
 const { hasAuth } = useAuth();
 const canRun = computed(() => hasAuth('processing:task:run'));
+const canSample = computed(
+  () => hasAuth('processing:task:run') || hasAuth('processing:task:edit') || hasAuth('processing:ops:control')
+);
 const canMapping = computed(() => hasAuth('governance:standard:mapping'));
 const canSaveSource = computed(() => hasAuth(['governance:standard:mapping', 'governance:standard:add']));
 
@@ -266,7 +269,7 @@ watch(
                 </div>
 
                 <div class="flex flex-wrap items-center gap-8px">
-                  <NTooltip trigger="hover">
+                  <NTooltip v-if="canSample" trigger="hover">
                     <template #trigger>
                       <NButton size="small" secondary :loading="sampling" @click="handleSampleCheck">抽样快检</NButton>
                     </template>
@@ -517,7 +520,7 @@ watch(
                               {{ uv.count.toLocaleString('zh-CN') }}
                             </td>
                             <td class="dict-muted text-right font-mono text-12px tabular-nums">
-                              {{ (uv.ratio * 100).toFixed(1) }}%
+                              {{ (Number(uv.ratio ?? 0) * 100).toFixed(1) }}%
                             </td>
                           </tr>
                         </tbody>

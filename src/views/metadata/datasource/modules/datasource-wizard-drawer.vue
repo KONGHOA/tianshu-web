@@ -6,12 +6,14 @@ import {
   fetchGetDatasourceDetail,
   fetchPreviewDatasourceOrgCategoryChange,
   fetchTestDatasourceConnection,
+  fetchTriggerMetadataSync,
   fetchUpdateDatasource
 } from '@/service/api/metadata';
 import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
 import { useOrgCategoryTree } from '@/hooks/business/org-category';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
+import { useThemeStore } from '@/store/modules/theme';
 import DatasourceTypeIcon from '../../components/datasource-type-icon.vue';
 import DynamicConnForm from '../../components/dynamic-conn-form.vue';
 import StepTestPanel from '../../components/step-test-panel.vue';
@@ -41,7 +43,9 @@ const emit = defineEmits<Emits>();
 const visible = defineModel<boolean>('visible', { default: false });
 
 const { hasAuth } = useAuth();
+const themeStore = useThemeStore();
 const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode');
+const autoSyncAfterCreate = ref(true);
 
 const currentStep = ref(1);
 const loadingDetail = ref(false);
@@ -419,11 +423,22 @@ async function handleSubmit() {
         tableExcludes: parseLines(filterText.value.tableExcludes)
       }
     };
-    const { error } =
+    const { data: createdDsId, error } =
       props.operateType === 'add' ? await fetchCreateDatasource(payload) : await fetchUpdateDatasource(payload);
     if (!error) {
       deletedDuplicateHint.value = '';
-      window.$message?.success(props.operateType === 'add' ? '新增数据源成功' : '修改数据源成功');
+      if (
+        props.operateType === 'add' &&
+        autoSyncAfterCreate.value &&
+        createdDsId &&
+        typeof createdDsId !== 'boolean' &&
+        hasAuth('metadata:sync:execute')
+      ) {
+        await fetchTriggerMetadataSync({ dsId: createdDsId, syncMode: 'FULL', async: true });
+        window.$message?.success('数据源已保存并自动触发首次元数据同步');
+      } else {
+        window.$message?.success(props.operateType === 'add' ? '新增数据源成功' : '修改数据源成功');
+      }
       await refreshGlobalOrgTree();
       visible.value = false;
       emit('submitted');
@@ -634,7 +649,7 @@ watch(visible, val => {
       closable
       body-content-style="padding: 0; min-height: 100%; display: flex; flex-direction: column;"
     >
-      <div class="ds-wizard-scope flex flex-1 flex-col">
+      <div class="ds-wizard-scope flex flex-1 flex-col" :class="{ 'is-dark': themeStore.darkMode }">
         <!-- 顶部 Apple 分段式步骤轨道（吸顶常驻） -->
         <nav
           aria-label="配置步骤"
@@ -986,7 +1001,7 @@ watch(visible, val => {
                         type="textarea"
                         :rows="2"
                         class="font-mono"
-                        placeholder="如 t_hotel_*, sys_*"
+                        placeholder="如 t_hotel_*, biz_*"
                       />
                     </NFormItemGi>
                     <NFormItemGi label="排除表名">
@@ -1160,7 +1175,10 @@ watch(visible, val => {
       </div>
 
       <template #footer>
-        <div class="ds-wizard-scope w-full flex items-center justify-between gap-12px">
+        <div
+          class="ds-wizard-scope w-full flex flex-wrap items-center justify-between gap-12px"
+          :class="{ 'is-dark': themeStore.darkMode }"
+        >
           <div class="flex items-center gap-10px">
             <NButton v-if="currentStep > minStep" size="small" @click="currentStep--">
               <template #icon>
@@ -1173,13 +1191,26 @@ watch(visible, val => {
             </span>
           </div>
 
-          <NSpace :size="8">
-            <NButton size="small" quaternary @click="visible = false">取消</NButton>
-            <NButton v-if="currentStep < 4" size="small" type="primary" @click="handleNextStep">下一步</NButton>
-            <NButton v-if="currentStep === 4" size="small" type="primary" :loading="submitting" @click="handleSubmit">
-              保存数据源
-            </NButton>
-          </NSpace>
+          <div class="flex flex-wrap items-center gap-10px">
+            <NCheckbox
+              v-if="operateType === 'add' && currentStep === 4 && hasAuth('metadata:sync:execute')"
+              v-model:checked="autoSyncAfterCreate"
+              size="small"
+            >
+              保存后立即执行首次元数据同步
+            </NCheckbox>
+            <NSpace :size="8">
+              <NButton size="small" quaternary @click="visible = false">取消</NButton>
+              <NButton v-if="currentStep < 4" size="small" type="primary" @click="handleNextStep">下一步</NButton>
+              <NButton v-if="currentStep === 4" size="small" type="primary" :loading="submitting" @click="handleSubmit">
+                {{
+                  operateType === 'add' && autoSyncAfterCreate && hasAuth('metadata:sync:execute')
+                    ? '保存并同步'
+                    : '保存数据源'
+                }}
+              </NButton>
+            </NSpace>
+          </div>
         </div>
       </template>
     </NDrawerContent>
@@ -1211,7 +1242,7 @@ watch(visible, val => {
   --ds-err-bar: #e11d48;
 }
 
-:global(.dark .ds-wizard-scope) {
+.ds-wizard-scope.is-dark {
   --ds-canvas: #111318;
   --ds-surface: #181b22;
   --ds-surface-subtle: #14171e;

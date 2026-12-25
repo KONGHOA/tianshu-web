@@ -2,6 +2,7 @@
 import { computed, h, ref, watch } from 'vue';
 import { type DataTableColumns, NButton, NTag } from 'naive-ui';
 import { fetchAnalyzeLineageImpact, fetchExportLineageImpactCsv } from '@/service/api/governance';
+import { useAuth } from '@/hooks/business/auth';
 import DictTag from '@/components/custom/dict-tag.vue';
 import OrgCategoryBadge from '@/components/custom/org-category-badge.vue';
 
@@ -17,6 +18,11 @@ const props = defineProps<Props>();
 const emit = defineEmits<{
   (e: 'drillTable', tableId: CommonType.IdType): void;
 }>();
+
+const { hasAuth } = useAuth();
+const canExportCsv = computed(
+  () => hasAuth('governance:lineage:export') || hasAuth('governance:lineage:list') || hasAuth('metadata:catalog:list')
+);
 
 const direction = ref<'DOWNSTREAM' | 'UPSTREAM'>('DOWNSTREAM');
 const granularity = ref<'TABLE' | 'COLUMN'>('TABLE');
@@ -302,7 +308,14 @@ watch(
             项
           </template>
         </span>
-        <NButton size="small" type="primary" secondary :loading="exporting" @click="handleExportCsv">
+        <NButton
+          v-if="canExportCsv"
+          size="small"
+          type="primary"
+          secondary
+          :loading="exporting"
+          @click="handleExportCsv"
+        >
           <template #icon>
             <icon-carbon-download class="text-14px" />
           </template>
