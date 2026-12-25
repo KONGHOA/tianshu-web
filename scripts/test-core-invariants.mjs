@@ -552,6 +552,16 @@ function transpileAndRun(source, extraGlobals = {}) {
     false,
     'service/exchange 与 service/monitor 已彻底清零 :global(.dark)，禁止回归'
   );
+  const resetCssSrc = fs.readFileSync(path.join(rootDir, 'src/styles/css/reset.css'), 'utf8');
+  assert.ok(
+    resetCssSrc.includes(":where(button, [type='button'], [type='reset'], [type='submit'])") &&
+      resetCssSrc.includes('background-color: transparent;'),
+    'reset.css 必须保留零权重 :where(button, ...) 透明背景重置，防止深色模式原生按钮渗出灰底且不覆盖 Naive UI .n-button'
+  );
+  assert.ok(
+    studioSrc.includes('min-h-full') && studioSrc.includes('lg:h-full'),
+    'service/studio/index.vue 外层必须使用 min-h-full lg:h-full，防止窄视口单列堆叠时左右面板纵向重叠'
+  );
 }
 
 process.stdout.write(
