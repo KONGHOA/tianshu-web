@@ -1076,10 +1076,14 @@ function transpileAndRun(source, extraGlobals = {}) {
     editorSrc.includes('CJK_PUNCTUATION_MAP') && editorSrc.includes('toggleCase') && editorSrc.includes('cursorChange'),
     'sql-code-editor.vue 必须具备中文标点自动转半角、大小写切换与实时光标行列事件'
   );
+  assert.ok(
+    dbIconSrc.includes('DatasourceTypeIcon'),
+    'db-brand-icon.vue 必须复用数据源管理统一的 DatasourceTypeIcon，严禁另画不一致的数据库图标'
+  );
   assert.equal(
     /https?:\/\/|\bv-html\s*=|:global\(\.dark\)/.test(dbIconSrc),
     false,
-    'db-brand-icon.vue 必须为 100% 离线内联 SVG，严禁外链 CDN 或 v-html'
+    'db-brand-icon.vue 必须为 100% 离线资源，严禁外链 CDN 或 v-html'
   );
 }
 

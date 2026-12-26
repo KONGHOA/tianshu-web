@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
 
 defineOptions({
   name: 'DbBrandIcon'
@@ -25,119 +25,16 @@ interface Props {
   size?: number;
 }
 
-const props = withDefaults(defineProps<Props>(), {
+withDefaults(defineProps<Props>(), {
   kind: 'datasource',
   dsType: 'postgresql',
   size: 16
 });
-
-const normalizedType = computed(() => (props.dsType || 'postgresql').trim().toLowerCase());
-
-const brandBadge = computed(() => {
-  const t = normalizedType.value;
-  if (t.includes('postgre') || t === 'pg') {
-    return { key: 'pg', bg: '#336791', accent: '#60a5fa', label: 'PG' };
-  }
-  if (t.includes('mysql') || t.includes('mariadb')) {
-    return { key: 'mysql', bg: '#00758f', accent: '#f29111', label: 'My' };
-  }
-  if (t.includes('oracle')) {
-    return { key: 'oracle', bg: '#dc2626', accent: '#fca5a5', label: 'OR' };
-  }
-  if (t.includes('doris') || t.includes('starrocks')) {
-    return { key: 'doris', bg: '#059669', accent: '#34d399', label: 'Dr' };
-  }
-  if (t === 'dm' || t.includes('dameng')) {
-    return { key: 'dm', bg: '#2563eb', accent: '#f43f5e', label: 'DM' };
-  }
-  if (t.includes('kingbase')) {
-    return { key: 'kingbase', bg: '#b91c1c', accent: '#fbbf24', label: 'KB' };
-  }
-  if (t.includes('opengauss') || t.includes('gauss')) {
-    return { key: 'gauss', bg: '#4f46e5', accent: '#38bdf8', label: 'OG' };
-  }
-  if (t.includes('clickhouse')) {
-    return { key: 'ck', bg: '#d97706', accent: '#ef4444', label: 'CK' };
-  }
-  if (t.includes('redis')) {
-    return { key: 'redis', bg: '#dc2626', accent: '#fecaca', label: 'Rd' };
-  }
-  if (t.includes('sqlserver') || t.includes('mssql')) {
-    return { key: 'mssql', bg: '#0284c7', accent: '#f87171', label: 'MS' };
-  }
-  return { key: 'generic', bg: '#475569', accent: '#94a3b8', label: 'DB' };
-});
 </script>
 
 <template>
-  <!-- 1. 数据源专属彩色品牌图标（纯离线内联 SVG，零外链） -->
-  <svg
-    v-if="kind === 'datasource'"
-    :width="size"
-    :height="size"
-    viewBox="0 0 20 20"
-    fill="none"
-    class="shrink-0"
-    aria-hidden="true"
-  >
-    <rect x="1.5" y="1.5" width="17" height="17" rx="4.5" :fill="brandBadge.bg" />
-    <!-- PostgreSQL 几何大象轮廓 -->
-    <template v-if="brandBadge.key === 'pg'">
-      <path
-        d="M6.2 7.4C6.2 5.7 7.8 4.6 10 4.6C12.3 4.6 14 5.8 14 7.7C14 9.5 13.1 10.6 12.6 12.2C12.3 13.2 12.4 14.7 11.4 14.9C10.5 15.1 10.2 14.1 10.3 13.1C10.3 12.4 10.5 11.9 9.7 11.9C8.2 11.9 6.2 10.6 6.2 7.4Z"
-        fill="#ffffff"
-        fill-opacity="0.94"
-      />
-      <circle cx="8.6" cy="7.5" r="0.95" :fill="brandBadge.bg" />
-      <path d="M13.6 7.4C14.8 7.5 15.4 8.5 15.1 9.8" stroke="#93c5fd" stroke-width="1.3" stroke-linecap="round" />
-    </template>
-    <!-- MySQL 双波海豚曲线 -->
-    <template v-else-if="brandBadge.key === 'mysql'">
-      <path
-        d="M4.8 12.4C6.2 8.2 9.4 5.6 12.6 6.2C14.1 6.5 14.9 7.5 15.1 8.5C13.6 8.3 12.7 9.1 12.2 10.4C11.5 12.2 13.3 13.2 14.7 13.6C12.6 14.6 10.2 13.7 9.4 12.1C8.6 10.6 7 11.5 5.4 13.4Z"
-        fill="#ffffff"
-        fill-opacity="0.95"
-      />
-      <circle cx="12.2" cy="7.5" r="0.85" :fill="brandBadge.accent" />
-    </template>
-    <!-- Oracle 胶囊环标 -->
-    <template v-else-if="brandBadge.key === 'oracle'">
-      <rect x="4.2" y="6.8" width="11.6" height="6.4" rx="3.2" stroke="#ffffff" stroke-width="2" />
-    </template>
-    <!-- Doris 极速飞翼棱镜 -->
-    <template v-else-if="brandBadge.key === 'doris'">
-      <path d="M5 13.8L9.6 5.2L15.2 9.2L10.4 14.8L5 13.8Z" fill="#ffffff" fill-opacity="0.94" />
-      <path d="M9.6 5.2L10.4 14.8" :stroke="brandBadge.bg" stroke-width="1.2" />
-    </template>
-    <!-- 达梦 DM 双色菱盾 -->
-    <template v-else-if="brandBadge.key === 'dm'">
-      <path d="M10 4L15.6 10L10 16L4.4 10L10 4Z" fill="#ffffff" fill-opacity="0.94" />
-      <path d="M10 6.6L13 10L10 13.4L7 10L10 6.6Z" :fill="brandBadge.accent" />
-    </template>
-    <!-- ClickHouse 竖柱 -->
-    <template v-else-if="brandBadge.key === 'ck'">
-      <rect x="4.5" y="5.5" width="2" height="9" rx="0.8" fill="#ffffff" />
-      <rect x="7.8" y="5.5" width="2" height="9" rx="0.8" fill="#ffffff" />
-      <rect x="11.1" y="5.5" width="2" height="9" rx="0.8" fill="#ffffff" />
-      <rect x="14.4" y="8" width="1.8" height="4.2" rx="0.8" fill="#fef08a" />
-    </template>
-    <!-- Redis 多层立方 -->
-    <template v-else-if="brandBadge.key === 'redis'">
-      <path d="M10 4.8L15.2 7.5L10 10.2L4.8 7.5L10 4.8Z" fill="#ffffff" />
-      <path d="M4.8 10.4L10 13.1L15.2 10.4" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" />
-      <path d="M4.8 13.1L10 15.6L15.2 13.1" stroke="#fecaca" stroke-width="1.4" stroke-linecap="round" />
-    </template>
-    <!-- 其他数据库统一标识圆柱 -->
-    <template v-else>
-      <ellipse cx="10" cy="6.6" rx="4.8" ry="1.9" fill="#ffffff" fill-opacity="0.95" />
-      <path
-        d="M5.2 6.6V13.2C5.2 14.3 7.3 15.1 10 15.1C12.7 15.1 14.8 14.3 14.8 13.2V6.6"
-        stroke="#ffffff"
-        stroke-width="1.5"
-      />
-      <path d="M5.2 10C5.2 11 7.3 11.8 10 11.8C12.7 11.8 14.8 11 14.8 10" stroke="#ffffff" stroke-width="1.2" />
-    </template>
-  </svg>
+  <!-- 1. 数据源类型图标：直接复用数据源管理唯一真相源 DatasourceTypeIcon（离线官方品牌图，全平台风格一致） -->
+  <DatasourceTypeIcon v-if="kind === 'datasource'" :type="dsType" :size="Math.max(18, size + 2)" framed />
 
   <!-- 2. 数据库实例节点 -->
   <svg

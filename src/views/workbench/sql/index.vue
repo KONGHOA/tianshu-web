@@ -2,7 +2,7 @@
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NPopconfirm, NTag, useMessage } from 'naive-ui';
-import type { DropdownOption, TreeOption } from 'naive-ui';
+import type { DropdownOption, SelectOption, TreeOption } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import jsonLang from 'highlight.js/lib/languages/json';
 import sqlLang from 'highlight.js/lib/languages/sql';
@@ -239,6 +239,22 @@ const activeSchemaOptions = computed(() => {
   const uniq = Array.from(new Set((ctx?.tables || []).map(t => t.schemaName).filter(Boolean)));
   return uniq.map(s => ({ label: s, value: s }));
 });
+
+const datasourceSelectOptions = computed(() =>
+  datasources.value.map(d => ({
+    label: d.label,
+    value: d.id,
+    dsType: d.dsType || 'postgresql'
+  }))
+);
+
+function renderDatasourceSelectLabel(option: SelectOption) {
+  const dsType = String((option as { dsType?: string }).dsType || 'postgresql');
+  return h('div', { class: 'flex min-w-0 items-center gap-6px' }, [
+    h(DbBrandIcon, { kind: 'datasource', dsType, size: 16 }),
+    h('span', { class: 'truncate' }, String(option.label || ''))
+  ]);
+}
 
 const activeDialect = computed(() => getDatasourceTypeById(activeTab.value?.dsId));
 
@@ -2109,21 +2125,17 @@ onBeforeUnmount(() => {
             </template>
           </div>
 
-          <!-- 右侧：透明幽灵态级联选择器（对标 Chat2DB SelectBoundInfo，三栏同开亦完整展示库名与 Schema） -->
-          <div class="min-w-0 flex items-center gap-3px">
-            <span
-              class="inline-block h-7px w-7px shrink-0 rd-full"
-              :style="{ backgroundColor: activeAccentColor }"
-              title="当前数据源身份色"
-            />
+          <!-- 右侧：透明幽灵态级联选择器（复用数据源管理统一品牌图标） -->
+          <div class="min-w-0 flex items-center gap-4px">
             <NSelect
               v-model:value="activeTab.dsId"
               size="tiny"
               :bordered="false"
               filterable
               placeholder="选择数据源"
-              class="!min-w-120px !w-146px"
-              :options="datasources.map(d => ({ label: d.label, value: d.id }))"
+              class="!min-w-138px !w-164px"
+              :options="datasourceSelectOptions"
+              :render-label="renderDatasourceSelectLabel"
               @update:value="persistDrafts"
             />
             <span class="shrink-0 text-11px text-slate-300 dark:text-slate-600">/</span>
