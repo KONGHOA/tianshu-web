@@ -11,12 +11,14 @@ import IconCarbonChevronDown from '~icons/carbon/chevron-down';
 import IconCarbonChevronLeft from '~icons/carbon/chevron-left';
 import IconCarbonChevronRight from '~icons/carbon/chevron-right';
 import IconCarbonClose from '~icons/carbon/close';
+import IconCarbonColumn from '~icons/carbon/column';
 import IconCarbonCopy from '~icons/carbon/copy';
 import IconCarbonDownload from '~icons/carbon/download';
 import IconCarbonEdit from '~icons/carbon/edit';
 import IconCarbonPinFilled from '~icons/carbon/pin-filled';
 import IconCarbonPlayFilledAlt from '~icons/carbon/play-filled-alt';
 import IconCarbonRenew from '~icons/carbon/renew';
+import IconCarbonRotateClockwise from '~icons/carbon/rotate-clockwise';
 import IconCarbonSettings from '~icons/carbon/settings';
 import IconCarbonSql from '~icons/carbon/sql';
 import IconCarbonTerminal from '~icons/carbon/terminal';
@@ -99,9 +101,13 @@ const activeTab = ref('0');
 const filterKeyword = ref('');
 const selectedColName = ref<string | null>(null);
 
-// 表头元数据显隐开关
+// 表头元数据显隐、转置视图与列显隐控制（对标 DataGrip 宽表分析三件套）
 const showColTypes = ref(true);
 const showColComments = ref(false);
+const transposeMode = ref(false);
+const hiddenColumns = ref<string[]>([]);
+const colPickerKeyword = ref('');
+const TRANSPOSE_ROW_LIMIT = 30;
 
 // 结果集 Pin 固定
 const pinnedResults = ref<Api.Workbench.StatementResult[]>([]);
@@ -378,6 +384,85 @@ function sqlLiteral(v: any): string {
   return `'${String(v).replace(/'/g, "''")}'`;
 }
 
+function safeSqlIdent(name: string): string {
+  return /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
+}
+
+function appendWhereCondition(expr: string) {
+  const cur = localWhere.value.trim();
+  if (!cur) {
+    localWhere.value = expr;
+  } else {
+    const wrapped = /\s+or\s+/i.test(cur) ? `(${cur})` : cur;
+    localWhere.value = `${wrapped} AND ${expr}`;
+  }
+  triggerTableRefresh(1);
+  message.success(`已追加筛选条件：${expr}`);
+}
+
+const visibleResultColumns = computed<Api.Workbench.ColumnHeader[]>(() => {
+  const cols = activeResult.value?.columns || [];
+  if (hiddenColumns.value.length === 0) return cols;
+  const hiddenSet = new Set(hiddenColumns.value);
+  const kept = cols.filter(c => !hiddenSet.has(c.name));
+  return kept.length > 0 ? kept : cols;
+});
+
+const filteredPickerColumns = computed(() => {
+  const cols = activeResult.value?.columns || [];
+  const kw = colPickerKeyword.value.trim().toLowerCase();
+  if (!kw) return cols;
+  return cols.filter(c => c.name.toLowerCase().includes(kw) || (c.comment || '').toLowerCase().includes(kw));
+});
+
+watch(
+  () => activeResult.value?.columns,
+  cols => {
+    if (!cols || cols.length === 0) {
+      hiddenColumns.value = [];
+      return;
+    }
+    const validNames = new Set(cols.map(c => c.name));
+    hiddenColumns.value = hiddenColumns.value.filter(name => validNames.has(name));
+  }
+);
+
+function toggleColumnVisible(colName: string, visible: boolean) {
+  const allCols = activeResult.value?.columns || [];
+  if (visible) {
+    hiddenColumns.value = hiddenColumns.value.filter(n => n !== colName);
+    return;
+  }
+  if (allCols.length - hiddenColumns.value.length <= 1) {
+    message.warning('至少保留 1 个可见列');
+    return;
+  }
+  if (!hiddenColumns.value.includes(colName)) {
+    hiddenColumns.value = [...hiddenColumns.value, colName];
+  }
+}
+
+function showAllColumns() {
+  hiddenColumns.value = [];
+}
+
+function showFirstColumns(limit = 8) {
+  const cols = activeResult.value?.columns || [];
+  if (cols.length <= limit) {
+    hiddenColumns.value = [];
+    return;
+  }
+  hiddenColumns.value = cols.slice(limit).map(c => c.name);
+}
+
+function toggleTransposeMode() {
+  if (!transposeMode.value && editMode.value) {
+    resetEditState();
+    message.info('已退出受控编辑并切换为转置对比视图');
+  }
+  transposeMode.value = !transposeMode.value;
+}
+
 function formatRowsAs(rows: Record<string, any>[], cols: Api.Workbench.ColumnHeader[], formatKey: string): string {
   const tableName = activeResult.value?.hitTables?.[0] || props.tableName || 'target_table';
   const colNames = cols.map(c => c.name);
@@ -444,8 +529,39 @@ async function handleCopyFormat(key: string) {
 }
 
 const cellContextMenuOptions = computed<DropdownOption[]>(() => {
-  const opts: DropdownOption[] = [
-    { label: '查看行详情（右侧检视）', key: 'inspect_row' },
+  const val = ctxRow.value?.[ctxColName.value];
+  const isNull = val === null || val === undefined;
+  const rawStr = isNull ? 'NULL' : String(val);
+  const shortVal = rawStr.length > 18 ? `${rawStr.slice(0, 18)}…` : rawStr;
+
+  const opts: DropdownOption[] = [{ label: '查看行详情（右侧检视）', key: 'inspect_row' }];
+
+  if (props.mode === 'table') {
+    const filterChildren: DropdownOption[] = [];
+    if (!isNull) {
+      filterChildren.push(
+        { label: `等于 = ${shortVal}`, key: 'filter_eq' },
+        { label: `不等于 <> ${shortVal}`, key: 'filter_neq' }
+      );
+      if (rawStr.trim()) {
+        filterChildren.push({ label: `包含 ${shortVal} (LIKE)`, key: 'filter_like' });
+      }
+      filterChildren.push({ type: 'divider', key: 'div_filter_null' });
+    }
+    filterChildren.push(
+      { label: '为空 (IS NULL)', key: 'filter_is_null' },
+      { label: '非空 (IS NOT NULL)', key: 'filter_is_not_null' }
+    );
+    opts.push({
+      label: '以此值筛选 (WHERE)',
+      key: 'filter_by_val_group',
+      children: filterChildren
+    });
+  } else if (!isNull && rawStr.trim()) {
+    opts.push({ label: `仅看含「${shortVal}」的行（当前页）`, key: 'filter_quick' });
+  }
+
+  opts.push(
     { label: '复制单元格值', key: 'copy_cell' },
     {
       label: '复制当前行为',
@@ -460,8 +576,10 @@ const cellContextMenuOptions = computed<DropdownOption[]>(() => {
         { label: 'Markdown 表格', key: 'row_MARKDOWN' },
         { label: 'JSON 对象', key: 'row_JSON' }
       ]
-    }
-  ];
+    },
+    { type: 'divider', key: 'div_col_hide' },
+    { label: `隐藏列 [${ctxColName.value || ''}]`, key: 'hide_col' }
+  );
   if (editMode.value) {
     opts.push(
       { type: 'divider', key: 'div_edit' },
@@ -494,6 +612,36 @@ async function handleCellContextSelect(key: string) {
 
   if (key === 'inspect_row') {
     openCellInspector(row, col, idx);
+    return;
+  }
+  if (key === 'filter_eq') {
+    appendWhereCondition(`${safeSqlIdent(col)} = ${sqlLiteral(row[col])}`);
+    return;
+  }
+  if (key === 'filter_neq') {
+    appendWhereCondition(`${safeSqlIdent(col)} <> ${sqlLiteral(row[col])}`);
+    return;
+  }
+  if (key === 'filter_like') {
+    const escaped = String(row[col] ?? '').replace(/'/g, "''");
+    appendWhereCondition(`${safeSqlIdent(col)} LIKE '%${escaped}%'`);
+    return;
+  }
+  if (key === 'filter_is_null') {
+    appendWhereCondition(`${safeSqlIdent(col)} IS NULL`);
+    return;
+  }
+  if (key === 'filter_is_not_null') {
+    appendWhereCondition(`${safeSqlIdent(col)} IS NOT NULL`);
+    return;
+  }
+  if (key === 'filter_quick') {
+    filterKeyword.value = String(row[col] ?? '');
+    message.success(`已按当前页关键字筛选：${filterKeyword.value}`);
+    return;
+  }
+  if (key === 'hide_col') {
+    toggleColumnVisible(col, false);
     return;
   }
   if (key === 'copy_cell') {
@@ -612,7 +760,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
     });
   }
 
-  for (const col of res.columns) {
+  for (const col of visibleResultColumns.value) {
     const isSelected = selectedColName.value === col.name;
     cols.push({
       key: col.name,
@@ -709,6 +857,86 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
 });
 
 const tableScrollX = computed(() => Math.max(700, tableColumns.value.length * 145));
+
+// 转置对比视图：字段作为行、前 N 条记录作为列，专治公安 40-100 列宽表横向对比痛点
+const transposeSliceRows = computed(() => filteredRows.value.slice(0, TRANSPOSE_ROW_LIMIT));
+
+const transposeRows = computed<Record<string, any>[]>(() =>
+  visibleResultColumns.value.map(col => ({
+    wbCol: col,
+    wbColName: col.name
+  }))
+);
+
+const transposeColumns = computed<DataTableColumns<Record<string, any>>>(() => {
+  const res = activeResult.value;
+  if (!res) return [];
+  const cols: DataTableColumns<Record<string, any>> = [
+    {
+      key: 'wbColName',
+      width: 210,
+      fixed: 'left',
+      title: () =>
+        h('div', { class: 'flex items-center justify-between gap-6px text-12px font-600' }, [
+          h('span', '字段'),
+          h(
+            'span',
+            { class: 'text-11px text-slate-500 font-400 tabular-nums dark:text-slate-400' },
+            `${visibleResultColumns.value.length} 列`
+          )
+        ]),
+      render: tRow => {
+        const col = tRow.wbCol as Api.Workbench.ColumnHeader;
+        return h('div', { class: 'flex min-w-0 items-center gap-5px py-1px', title: col.comment || col.name }, [
+          col.primaryKey
+            ? h('span', { class: 'shrink-0 text-11px text-amber-700 font-700 dark:text-amber-400' }, 'PK')
+            : null,
+          h('span', { class: 'truncate text-12px text-slate-800 font-600 font-mono dark:text-slate-100' }, col.name),
+          col.comment
+            ? h('span', { class: 'truncate text-11px text-slate-500 dark:text-slate-400' }, col.comment)
+            : col.dataType
+              ? h(
+                  'span',
+                  { class: 'ml-auto shrink-0 text-10.5px text-slate-500 uppercase font-mono dark:text-slate-400' },
+                  col.dataType
+                )
+              : null
+        ]);
+      }
+    }
+  ];
+
+  transposeSliceRows.value.forEach((origRow, rIdx) => {
+    const seqNo = (res.pageNum - 1) * res.pageSize + rIdx + 1;
+    cols.push({
+      key: `wbRec_${rIdx}`,
+      width: 196,
+      title: () =>
+        h('span', { class: 'text-11.5px text-slate-600 font-600 tabular-nums dark:text-slate-300' }, `#${seqNo}`),
+      render: tRow => {
+        const col = tRow.wbCol as Api.Workbench.ColumnHeader;
+        const val = origRow[col.name];
+        const isNull = val === null || val === undefined;
+        const display = isNull ? 'NULL' : String(val);
+        return h(
+          'div',
+          {
+            class: `h-22px truncate font-mono text-12px leading-22px cursor-pointer ${
+              isNull ? 'italic text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-slate-200'
+            }`,
+            title: display.length > 28 ? display.slice(0, 400) : undefined,
+            onDblclick: () => openCellInspector(origRow, col.name, rIdx),
+            onContextmenu: (e: MouseEvent) => openCellContextMenu(e, origRow, col.name, rIdx)
+          },
+          display
+        );
+      }
+    });
+  });
+  return cols;
+});
+
+const transposeScrollX = computed(() => Math.max(640, 210 + transposeSliceRows.value.length * 196));
 
 function statusTagMeta(status: string): { label: string; type: 'success' | 'error' | 'warning' | 'default' } {
   if (status === 'SUCCESS') return { label: '成功', type: 'success' };
@@ -1018,7 +1246,13 @@ function copyAggregateSummary() {
               <span class="mx-2px h-14px w-1px bg-slate-200 dark:bg-white/10" />
             </template>
 
-            <NInput v-model:value="filterKeyword" size="tiny" clearable placeholder="快筛..." class="!w-74px" />
+            <NInput
+              v-model:value="filterKeyword"
+              size="tiny"
+              clearable
+              placeholder="快筛..."
+              class="!w-64px 2xl:!w-116px"
+            />
 
             <NPopover v-if="mode === 'table'" trigger="click" placement="bottom-start">
               <template #trigger>
@@ -1061,15 +1295,21 @@ function copyAggregateSummary() {
             </NPopover>
           </div>
 
-          <!-- 右侧：受控编辑 + BI + 复制 + 导出（图标化克制排布，确保窄屏三栏同开 0 裁剪） -->
+          <!-- 右侧：受控编辑 + 转置 + 列管理 + BI + 复制 + 导出（响应式克制排布，1366 三栏 0 裁切） -->
           <div class="flex shrink-0 items-center gap-2px">
             <template v-if="canStartInlineEdit">
-              <NButton v-if="!editMode" size="tiny" type="warning" quaternary @click="editMode = true">
-                <template #icon>
-                  <IconCarbonEdit class="h-13px w-13px" />
+              <NTooltip v-if="!editMode" trigger="hover">
+                <template #trigger>
+                  <NButton size="tiny" type="warning" quaternary :disabled="transposeMode" @click="editMode = true">
+                    <template #icon>
+                      <IconCarbonEdit class="h-13px w-13px" />
+                    </template>
+                    <span class="hidden 2xl:inline">受控</span>
+                    <span>编辑</span>
+                  </NButton>
                 </template>
-                受控编辑
-              </NButton>
+                {{ transposeMode ? '请先退出转置视图再开启受控编辑' : '开启受控行内编辑（变更经审批单留痕）' }}
+              </NTooltip>
               <template v-else>
                 <NButton size="tiny" type="primary" :disabled="pendingEditCount === 0" @click="handlePreviewInlineDml">
                   提交变更单 ({{ pendingEditCount }})
@@ -1079,6 +1319,91 @@ function copyAggregateSummary() {
             </template>
 
             <span class="mx-2px h-14px w-1px bg-slate-200 dark:bg-white/10" />
+
+            <NTooltip v-if="!activeResult.explain" trigger="hover">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="res-icon-btn"
+                  :class="transposeMode ? 'is-active' : ''"
+                  aria-label="切换转置视图（行列互换）"
+                  @click="toggleTransposeMode"
+                >
+                  <IconCarbonRotateClockwise class="h-15px w-15px" />
+                </button>
+              </template>
+              {{ transposeMode ? '退出转置视图，恢复标准行列网格' : '转置视图（行列互换，便于宽表多行字段对比）' }}
+            </NTooltip>
+
+            <NPopover v-if="!activeResult.explain" trigger="click" placement="bottom-end">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="res-icon-btn relative"
+                  :class="hiddenColumns.length > 0 ? 'is-active' : ''"
+                  title="列显隐与表头设置"
+                  aria-label="列显隐与表头设置"
+                >
+                  <IconCarbonColumn class="h-15px w-15px" />
+                  <span
+                    v-if="hiddenColumns.length > 0"
+                    class="absolute right-2px top-2px h-5px w-5px rd-full bg-blue-600 dark:bg-sky-400"
+                  />
+                </button>
+              </template>
+              <div class="w-248px flex flex-col gap-8px text-12px">
+                <div class="flex items-center justify-between gap-6px">
+                  <span class="text-12px text-slate-800 font-600 dark:text-slate-100">
+                    列显隐 ({{ visibleResultColumns.length }}/{{ activeResult.columns?.length || 0 }})
+                  </span>
+                  <div class="flex items-center gap-6px text-11px">
+                    <button
+                      type="button"
+                      class="cursor-pointer border-none bg-transparent p-0 text-blue-600 hover:underline dark:text-sky-400"
+                      @click="showAllColumns"
+                    >
+                      全选
+                    </button>
+                    <button
+                      type="button"
+                      class="cursor-pointer border-none bg-transparent p-0 text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-sky-400"
+                      @click="showFirstColumns(8)"
+                    >
+                      仅前 8 列
+                    </button>
+                  </div>
+                </div>
+                <NInput v-model:value="colPickerKeyword" size="tiny" clearable placeholder="搜索列名或中文注释..." />
+                <div class="wb-ide-scroll max-h-220px flex flex-col gap-4px overflow-y-auto pr-2px">
+                  <div
+                    v-for="col in filteredPickerColumns"
+                    :key="col.name"
+                    class="flex items-center justify-between gap-6px rd-5px px-4px py-2px hover:bg-slate-100/80 dark:hover:bg-white/6"
+                  >
+                    <NCheckbox
+                      :checked="!hiddenColumns.includes(col.name)"
+                      class="min-w-0 flex-1"
+                      @update:checked="v => toggleColumnVisible(col.name, v)"
+                    >
+                      <span class="font-mono text-12px">{{ col.name }}</span>
+                      <span v-if="col.comment" class="ml-5px text-11px text-slate-500 dark:text-slate-400">
+                        {{ col.comment }}
+                      </span>
+                    </NCheckbox>
+                    <span
+                      v-if="col.primaryKey"
+                      class="shrink-0 text-10.5px text-amber-700 font-700 dark:text-amber-400"
+                    >
+                      PK
+                    </span>
+                  </div>
+                </div>
+                <div class="flex flex-col gap-6px border-t border-slate-200/75 pt-8px dark:border-white/8">
+                  <NCheckbox v-model:checked="showColTypes">表头显示字段类型</NCheckbox>
+                  <NCheckbox v-model:checked="showColComments">表头显示字段注释</NCheckbox>
+                </div>
+              </div>
+            </NPopover>
 
             <NTooltip v-if="!activeResult.explain" trigger="hover">
               <template #trigger>
@@ -1148,7 +1473,7 @@ function copyAggregateSummary() {
           </NAlert>
         </div>
 
-        <!-- flex-height 28px 高密度虚拟结果网格（macOS 风格：极细横线 + 轻斑马纹，去掉数据区沉重竖格线） -->
+        <!-- flex-height 28px 高密度虚拟结果网格（支持标准视图与 DataGrip 风格转置视图） -->
         <div v-else class="wb-dense-grid min-h-0 flex-1 overflow-hidden">
           <NDataTable
             size="small"
@@ -1156,10 +1481,10 @@ function copyAggregateSummary() {
             flex-height
             :bordered="false"
             :single-line="true"
-            :columns="tableColumns"
-            :data="filteredRows"
-            :virtual-scroll="filteredRows.length > 80"
-            :scroll-x="tableScrollX"
+            :columns="transposeMode ? transposeColumns : tableColumns"
+            :data="transposeMode ? transposeRows : filteredRows"
+            :virtual-scroll="!transposeMode && filteredRows.length > 80"
+            :scroll-x="transposeMode ? transposeScrollX : tableScrollX"
             class="h-full"
           />
         </div>
@@ -1187,6 +1512,27 @@ function copyAggregateSummary() {
             </NTag>
             <NTag v-if="activeResult.prunedColumns?.length" size="tiny" :bordered="false" type="error" class="shrink-0">
               裁剪 {{ activeResult.prunedColumns.length }} 列
+            </NTag>
+            <NTag
+              v-if="transposeMode"
+              size="tiny"
+              :bordered="false"
+              type="info"
+              class="shrink-0 cursor-pointer"
+              @click="transposeMode = false"
+            >
+              转置对比（前 {{ transposeSliceRows.length }} 行）
+            </NTag>
+            <NTag
+              v-if="hiddenColumns.length > 0"
+              size="tiny"
+              :bordered="false"
+              type="warning"
+              class="shrink-0 cursor-pointer"
+              title="点击恢复显示全部列"
+              @click="showAllColumns"
+            >
+              已隐藏 {{ hiddenColumns.length }} 列
             </NTag>
             <span v-if="activeResult.watermarkApplied" class="shrink-0 text-emerald-700 dark:text-emerald-400">
               隐形水印
@@ -1320,6 +1666,11 @@ function copyAggregateSummary() {
 
 .res-icon-btn:hover:not(:disabled) {
   background-color: rgba(148, 163, 184, 0.16);
+  color: #0e42d2;
+}
+
+.res-icon-btn.is-active {
+  background-color: rgba(14, 66, 210, 0.12);
   color: #0e42d2;
 }
 

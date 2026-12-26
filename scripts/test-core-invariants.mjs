@@ -1074,8 +1074,11 @@ function transpileAndRun(source, extraGlobals = {}) {
     wbResultSrc.includes('flex-height') &&
       !wbResultSrc.includes(':max-height="310"') &&
       wbResultSrc.includes('cellContextMenuOptions') &&
-      wbResultSrc.includes('aiDiagnose'),
-    'workbench-result-panel.vue 必须使用 flex-height 自适应高度（禁写死 max-height=310）、具备 8 格式右键复制与报错 AI 诊断入口'
+      wbResultSrc.includes('aiDiagnose') &&
+      wbResultSrc.includes('transposeMode') &&
+      wbResultSrc.includes('hiddenColumns') &&
+      wbResultSrc.includes('appendWhereCondition'),
+    'workbench-result-panel.vue 必须使用 flex-height 自适应高度（禁写死 max-height=310）、具备 8 格式右键复制、按此值筛选、转置视图、列显隐与报错 AI 诊断入口'
   );
   assert.ok(
     editorSrc.includes('CJK_PUNCTUATION_MAP') &&
