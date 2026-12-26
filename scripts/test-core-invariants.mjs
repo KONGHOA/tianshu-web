@@ -1060,7 +1060,8 @@ function transpileAndRun(source, extraGlobals = {}) {
 
   assert.ok(
     wbSqlSrc.includes('rd-12px') &&
-      wbSqlSrc.includes('~icons/carbon/') &&
+      wbSqlSrc.includes('~icons/lucide/') &&
+      !wbSqlSrc.includes('~icons/carbon/') &&
       wbSqlSrc.includes('openTableDataTab') &&
       wbSqlSrc.includes('DbBrandIcon') &&
       wbSqlSrc.includes('resultPaneOpen') &&
@@ -1068,7 +1069,7 @@ function transpileAndRun(source, extraGlobals = {}) {
       wbSqlSrc.includes('treeDisplayPrefs') &&
       wbSqlSrc.includes('showTableComment') &&
       wbSqlSrc.includes('showColumnComment'),
-    'workbench/sql/index.vue 必须保持天枢统一 rd-12px 卡片外壳、Carbon 矢量图标体系、双击直开表数据 Tab、数据库品牌图标、结果自动折叠、右键菜单与对象树表/字段注释显示开关'
+    'workbench/sql/index.vue 必须保持天枢统一 rd-12px 卡片外壳、Lucide 圆润矢量图标体系、双击直开表数据 Tab、数据库品牌图标、结果自动折叠、右键菜单与对象树表/字段注释显示开关'
   );
   assert.ok(
     wbResultSrc.includes('flex-height') &&
@@ -1090,8 +1091,10 @@ function transpileAndRun(source, extraGlobals = {}) {
     'sql-code-editor.vue 必须具备中文标点自动转半角、大小写切换、光标行列事件，以及内置 Catppuccin/Tokyo Night/One Dark 完整 SQL 词法高亮'
   );
   assert.ok(
-    dbIconSrc.includes('DatasourceTypeIcon') && dbIconSrc.includes('~icons/carbon/'),
-    'db-brand-icon.vue 必须复用数据源管理统一的 DatasourceTypeIcon，并以 Carbon 单色矢量图标统一对象树/标签页图元'
+    dbIconSrc.includes('DatasourceTypeIcon') &&
+      dbIconSrc.includes('~icons/lucide/') &&
+      dbIconSrc.includes('columnSemantic'),
+    'db-brand-icon.vue 必须复用数据源管理统一的 DatasourceTypeIcon，并以 Lucide 圆润矢量图标按列数据类型智能区分图元'
   );
   const dsTypeIconSrc = fs.readFileSync(
     path.join(rootDir, 'src/views/metadata/components/datasource-type-icon.vue'),

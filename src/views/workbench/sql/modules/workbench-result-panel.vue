@@ -5,24 +5,24 @@ import type { DataTableColumns, DropdownOption } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import jsonLang from 'highlight.js/lib/languages/json';
 import sqlLang from 'highlight.js/lib/languages/sql';
-import IconCarbonAiLaunch from '~icons/carbon/ai-launch';
-import IconCarbonChartBar from '~icons/carbon/chart-bar';
-import IconCarbonChevronDown from '~icons/carbon/chevron-down';
-import IconCarbonChevronLeft from '~icons/carbon/chevron-left';
-import IconCarbonChevronRight from '~icons/carbon/chevron-right';
-import IconCarbonClose from '~icons/carbon/close';
-import IconCarbonColumn from '~icons/carbon/column';
-import IconCarbonCopy from '~icons/carbon/copy';
-import IconCarbonDownload from '~icons/carbon/download';
-import IconCarbonEdit from '~icons/carbon/edit';
-import IconCarbonPinFilled from '~icons/carbon/pin-filled';
-import IconCarbonPlayFilledAlt from '~icons/carbon/play-filled-alt';
-import IconCarbonRenew from '~icons/carbon/renew';
-import IconCarbonRotateClockwise from '~icons/carbon/rotate-clockwise';
-import IconCarbonSettings from '~icons/carbon/settings';
-import IconCarbonSql from '~icons/carbon/sql';
-import IconCarbonTerminal from '~icons/carbon/terminal';
-import IconCarbonWarningAlt from '~icons/carbon/warning-alt';
+import IconLucideArrowLeftRight from '~icons/lucide/arrow-left-right';
+import IconLucideBarChart3 from '~icons/lucide/bar-chart-3';
+import IconLucideChevronDown from '~icons/lucide/chevron-down';
+import IconLucideChevronLeft from '~icons/lucide/chevron-left';
+import IconLucideChevronRight from '~icons/lucide/chevron-right';
+import IconLucideColumns3 from '~icons/lucide/columns-3';
+import IconLucideCopy from '~icons/lucide/copy';
+import IconLucideDownload from '~icons/lucide/download';
+import IconLucideFileTerminal from '~icons/lucide/file-terminal';
+import IconLucidePencilLine from '~icons/lucide/pencil-line';
+import IconLucidePin from '~icons/lucide/pin';
+import IconLucidePlay from '~icons/lucide/play';
+import IconLucideRefreshCw from '~icons/lucide/refresh-cw';
+import IconLucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
+import IconLucideSparkles from '~icons/lucide/sparkles';
+import IconLucideTerminal from '~icons/lucide/terminal';
+import IconLucideTriangleAlert from '~icons/lucide/triangle-alert';
+import IconLucideX from '~icons/lucide/x';
 import { fetchPreviewInlineDml, fetchSubmitChangeTicket } from '@/service/api/workbench';
 import SqlCodeEditor from '@/components/custom/sql-code-editor.vue';
 
@@ -754,7 +754,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
             type: marked ? 'error' : 'default',
             onClick: () => toggleMarkRowDelete(idx)
           },
-          () => (marked ? '撤' : h(IconCarbonClose, { class: 'h-12px w-12px' }))
+          () => (marked ? '撤' : h(IconLucideX, { class: 'h-12px w-12px' }))
         );
       }
     });
@@ -1017,7 +1017,7 @@ function copyAggregateSummary() {
             @click="activeResult?.sql && emit('convertTableToSql', activeResult.sql)"
           >
             <template #icon>
-              <IconCarbonSql class="h-14px w-14px" />
+              <IconLucideFileTerminal class="h-14px w-14px" />
             </template>
             转 SQL
           </NButton>
@@ -1042,7 +1042,7 @@ function copyAggregateSummary() {
           "
           @click="activeTab = 'logs'"
         >
-          <IconCarbonTerminal class="h-13px w-13px" />
+          <IconLucideTerminal class="h-13px w-13px" />
           <span>输出日志</span>
           <span class="text-10.5px text-slate-400 tabular-nums">({{ results.length }})</span>
         </button>
@@ -1060,7 +1060,7 @@ function copyAggregateSummary() {
               @click="activeTab = entry.key"
               @contextmenu="e => openResultTabMenu(e, entry.key)"
             >
-              <IconCarbonPinFilled v-if="entry.pinned" class="h-12px w-12px text-amber-500" />
+              <IconLucidePin v-if="entry.pinned" class="h-12px w-12px fill-current text-amber-500" />
               <span>{{ entry.item.explain ? `计划 #${entry.item.index}` : `结果 #${entry.item.index}` }}</span>
               <span
                 class="rd-4px px-4px text-10px tabular-nums"
@@ -1086,7 +1086,7 @@ function copyAggregateSummary() {
         <NPopover trigger="click" placement="bottom-end">
           <template #trigger>
             <button type="button" class="res-icon-btn" title="结果网格列头设置" aria-label="结果网格设置">
-              <IconCarbonSettings class="h-14px w-14px" />
+              <IconLucideSlidersHorizontal class="h-14px w-14px" />
             </button>
           </template>
           <div class="flex flex-col gap-6px text-12px">
@@ -1105,7 +1105,7 @@ function copyAggregateSummary() {
       <div
         class="h-38px w-38px flex items-center justify-center rd-10px border border-slate-200/80 bg-slate-50 text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-400"
       >
-        <IconCarbonSql class="h-20px w-20px" />
+        <IconLucideFileTerminal class="h-20px w-20px" />
       </div>
       <div class="flex flex-col gap-4px">
         <div class="text-13px text-slate-700 font-600 dark:text-slate-200">尚未执行查询</div>
@@ -1125,7 +1125,7 @@ function copyAggregateSummary() {
         class="mt-2px h-28px inline-flex cursor-pointer items-center gap-5px rd-6px border-none bg-[#0e42d2] px-12px text-12px text-white font-500 transition-opacity hover:opacity-90 dark:bg-[#2563eb]"
         @click="emit('runCurrent')"
       >
-        <IconCarbonPlayFilledAlt class="h-12px w-12px" />
+        <IconLucidePlay class="h-12px w-12px fill-current" />
         <span>运行当前 SQL</span>
       </button>
     </div>
@@ -1167,7 +1167,7 @@ function copyAggregateSummary() {
                   @click="emit('aiDiagnose', item.sql, item.message)"
                 >
                   <template #icon>
-                    <IconCarbonAiLaunch class="h-13px w-13px" />
+                    <IconLucideSparkles class="h-13px w-13px" />
                   </template>
                   AI 诊断
                 </NButton>
@@ -1181,7 +1181,7 @@ function copyAggregateSummary() {
               class="mt-4px flex flex-col gap-2px text-11.5px text-amber-700 dark:text-amber-400"
             >
               <div v-for="(w, wIdx) in item.warnings" :key="wIdx" class="flex items-center gap-4px">
-                <IconCarbonWarningAlt class="h-13px w-13px shrink-0" />
+                <IconLucideTriangleAlert class="h-13px w-13px shrink-0" />
                 <span>{{ w }}</span>
               </div>
             </div>
@@ -1214,7 +1214,7 @@ function copyAggregateSummary() {
                     : emit('changePage', activeResult.index, activeResult.pageNum - 1)
                 "
               >
-                <IconCarbonChevronLeft class="h-14px w-14px" />
+                <IconLucideChevronLeft class="h-14px w-14px" />
               </button>
               <span class="px-2px text-11.5px text-slate-600 tabular-nums dark:text-slate-300">
                 {{ activeResult.pageNum }}页
@@ -1231,7 +1231,7 @@ function copyAggregateSummary() {
                     : emit('changePage', activeResult.index, activeResult.pageNum + 1)
                 "
               >
-                <IconCarbonChevronRight class="h-14px w-14px" />
+                <IconLucideChevronRight class="h-14px w-14px" />
               </button>
               <button
                 v-if="mode === 'table'"
@@ -1241,7 +1241,7 @@ function copyAggregateSummary() {
                 aria-label="刷新当前页"
                 @click="triggerTableRefresh(activeResult.pageNum)"
               >
-                <IconCarbonRenew class="h-13px w-13px" />
+                <IconLucideRefreshCw class="h-13px w-13px" />
               </button>
               <span class="mx-2px h-14px w-1px bg-slate-200 dark:bg-white/10" />
             </template>
@@ -1263,7 +1263,7 @@ function copyAggregateSummary() {
                   <span>{{ pageSize }}行</span>
                   <span class="text-slate-400">·</span>
                   <span>{{ codeMode === '1' ? '中文名' : codeMode === '2' ? '原码/中文' : '原码' }}</span>
-                  <IconCarbonChevronDown class="h-12px w-12px text-slate-400" />
+                  <IconLucideChevronDown class="h-12px w-12px text-slate-400" />
                 </button>
               </template>
               <div class="w-190px flex flex-col gap-8px text-12px">
@@ -1302,7 +1302,7 @@ function copyAggregateSummary() {
                 <template #trigger>
                   <NButton size="tiny" type="warning" quaternary :disabled="transposeMode" @click="editMode = true">
                     <template #icon>
-                      <IconCarbonEdit class="h-13px w-13px" />
+                      <IconLucidePencilLine class="h-13px w-13px" />
                     </template>
                     <span class="hidden 2xl:inline">受控</span>
                     <span>编辑</span>
@@ -1329,7 +1329,7 @@ function copyAggregateSummary() {
                   aria-label="切换转置视图（行列互换）"
                   @click="toggleTransposeMode"
                 >
-                  <IconCarbonRotateClockwise class="h-15px w-15px" />
+                  <IconLucideArrowLeftRight class="h-15px w-15px" />
                 </button>
               </template>
               {{ transposeMode ? '退出转置视图，恢复标准行列网格' : '转置视图（行列互换，便于宽表多行字段对比）' }}
@@ -1344,7 +1344,7 @@ function copyAggregateSummary() {
                   title="列显隐与表头设置"
                   aria-label="列显隐与表头设置"
                 >
-                  <IconCarbonColumn class="h-15px w-15px" />
+                  <IconLucideColumns3 class="h-15px w-15px" />
                   <span
                     v-if="hiddenColumns.length > 0"
                     class="absolute right-2px top-2px h-5px w-5px rd-full bg-blue-600 dark:bg-sky-400"
@@ -1413,7 +1413,7 @@ function copyAggregateSummary() {
                   aria-label="前往自助 BI 看板可视化"
                   @click="emit('openBi', activeResult.sql)"
                 >
-                  <IconCarbonChartBar class="h-15px w-15px" />
+                  <IconLucideBarChart3 class="h-15px w-15px" />
                 </button>
               </template>
               携带当前 SQL 前往自助 BI 看板可视化分析
@@ -1426,7 +1426,7 @@ function copyAggregateSummary() {
                 title="多格式复制结果（TSV / JSON / INSERT / Markdown / IN）"
                 aria-label="多格式复制结果"
               >
-                <IconCarbonCopy class="h-15px w-15px" />
+                <IconLucideCopy class="h-15px w-15px" />
               </button>
             </NDropdown>
 
@@ -1443,7 +1443,7 @@ function copyAggregateSummary() {
                 title="离线合规导出（CSV / XLSX / JSON / SQL / Markdown / BCP）"
                 aria-label="离线合规导出"
               >
-                <IconCarbonDownload class="h-15px w-15px" />
+                <IconLucideDownload class="h-15px w-15px" />
               </button>
             </NDropdown>
           </div>
@@ -1465,7 +1465,7 @@ function copyAggregateSummary() {
                 @click="emit('aiDiagnose', activeResult.sql, activeResult.message)"
               >
                 <template #icon>
-                  <IconCarbonAiLaunch class="h-13px w-13px" />
+                  <IconLucideSparkles class="h-13px w-13px" />
                 </template>
                 AI 报错诊断
               </NButton>

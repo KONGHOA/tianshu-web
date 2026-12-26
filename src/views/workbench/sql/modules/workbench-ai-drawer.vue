@@ -3,12 +3,12 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useMessage } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import sqlLang from 'highlight.js/lib/languages/sql';
-import IconCarbonAdd from '~icons/carbon/add';
-import IconCarbonAiLaunch from '~icons/carbon/ai-launch';
-import IconCarbonArrowUp from '~icons/carbon/arrow-up';
-import IconCarbonClose from '~icons/carbon/close';
-import IconCarbonCopy from '~icons/carbon/copy';
-import IconCarbonSettings from '~icons/carbon/settings';
+import IconLucideArrowUp from '~icons/lucide/arrow-up';
+import IconLucideCopy from '~icons/lucide/copy';
+import IconLucidePlus from '~icons/lucide/plus';
+import IconLucideSettings from '~icons/lucide/settings';
+import IconLucideSparkles from '~icons/lucide/sparkles';
+import IconLucideX from '~icons/lucide/x';
 import {
   fetchDeleteWorkbenchAiModel,
   fetchSaveWorkbenchAiModel,
@@ -422,7 +422,7 @@ watch(
       class="h-40px flex shrink-0 items-center justify-between gap-6px border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
     >
       <div class="min-w-0 flex items-center gap-6px">
-        <IconCarbonAiLaunch class="h-15px w-15px shrink-0 text-blue-600 dark:text-sky-400" />
+        <IconLucideSparkles class="h-15px w-15px shrink-0 text-blue-600 dark:text-sky-400" />
         <span class="truncate text-13px text-slate-800 font-600 dark:text-slate-100">内网 AI 副驾</span>
         <NTooltip trigger="hover">
           <template #trigger>
@@ -436,7 +436,7 @@ watch(
         <NTooltip v-if="canManageModels" trigger="hover">
           <template #trigger>
             <button type="button" class="ai-header-btn" aria-label="内网模型管理" @click="openModelModal">
-              <IconCarbonSettings class="h-15px w-15px" />
+              <IconLucideSettings class="h-15px w-15px" />
             </button>
           </template>
           内网模型纳管与连通测试
@@ -444,7 +444,7 @@ watch(
         <NTooltip v-if="turns.length > 0" trigger="hover">
           <template #trigger>
             <button type="button" class="ai-header-btn" aria-label="开启新对话" @click="clearConversation">
-              <IconCarbonAdd class="h-15px w-15px" />
+              <IconLucidePlus class="h-15px w-15px" />
             </button>
           </template>
           清空当前会话并开启新对话
@@ -452,7 +452,7 @@ watch(
         <NTooltip trigger="hover">
           <template #trigger>
             <button type="button" class="ai-header-btn" aria-label="收起 AI 副驾" @click="drawerShow = false">
-              <IconCarbonClose class="h-15px w-15px" />
+              <IconLucideX class="h-15px w-15px" />
             </button>
           </template>
           收起面板
@@ -511,7 +511,7 @@ watch(
               class="mt-2px h-24px w-24px flex shrink-0 items-center justify-center rd-full border border-blue-200/80 bg-blue-50 text-blue-600 dark:border-sky-500/25 dark:bg-sky-500/15 dark:text-sky-300"
               :class="turn.loading ? 'animate-pulse' : ''"
             >
-              <IconCarbonAiLaunch class="h-13px w-13px" />
+              <IconLucideSparkles class="h-13px w-13px" />
             </div>
 
             <div class="min-w-0 flex-1 flex flex-col gap-8px">
@@ -572,7 +572,7 @@ watch(
                     <div class="flex items-center gap-4px">
                       <NButton size="tiny" quaternary @click="copySql(turn.response.generatedSql)">
                         <template #icon>
-                          <IconCarbonCopy class="h-12px w-12px" />
+                          <IconLucideCopy class="h-12px w-12px" />
                         </template>
                         复制
                       </NButton>
@@ -706,7 +706,7 @@ watch(
             @click="handleRunAi()"
           >
             <template #icon>
-              <IconCarbonArrowUp class="h-14px w-14px" />
+              <IconLucideArrowUp class="h-14px w-14px" />
             </template>
           </NButton>
         </div>
@@ -723,7 +723,7 @@ watch(
       <template #header>
         <div class="flex items-center justify-between gap-8px pr-12px">
           <div class="flex items-center gap-6px">
-            <IconCarbonAiLaunch class="h-16px w-16px text-blue-600 dark:text-sky-400" />
+            <IconLucideSparkles class="h-16px w-16px text-blue-600 dark:text-sky-400" />
             <span class="text-14px font-600">纯内网 AI SQL 副驾</span>
             <NTag size="tiny" :bordered="false" type="success">零公网 · 0样本</NTag>
           </div>

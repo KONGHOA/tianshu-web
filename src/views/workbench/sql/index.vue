@@ -6,32 +6,33 @@ import type { DropdownOption, SelectOption, TreeOption } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import jsonLang from 'highlight.js/lib/languages/json';
 import sqlLang from 'highlight.js/lib/languages/sql';
-import IconCarbonAdd from '~icons/carbon/add';
-import IconCarbonAiLaunch from '~icons/carbon/ai-launch';
-import IconCarbonCenterToFit from '~icons/carbon/center-to-fit';
-import IconCarbonChevronDown from '~icons/carbon/chevron-down';
-import IconCarbonChevronUp from '~icons/carbon/chevron-up';
-import IconCarbonClose from '~icons/carbon/close';
-import IconCarbonCode from '~icons/carbon/code';
-import IconCarbonCopy from '~icons/carbon/copy';
-import IconCarbonDocumentView from '~icons/carbon/document-view';
-import IconCarbonFlash from '~icons/carbon/flash';
-import IconCarbonFlowModeler from '~icons/carbon/flow-modeler';
-import IconCarbonLaunch from '~icons/carbon/launch';
-import IconCarbonMaximize from '~icons/carbon/maximize';
-import IconCarbonPin from '~icons/carbon/pin';
-import IconCarbonPinFilled from '~icons/carbon/pin-filled';
-import IconCarbonPlayFilledAlt from '~icons/carbon/play-filled-alt';
-import IconCarbonRenew from '~icons/carbon/renew';
-import IconCarbonSave from '~icons/carbon/save';
-import IconCarbonSearch from '~icons/carbon/search';
-import IconCarbonSettings from '~icons/carbon/settings';
-import IconCarbonSidePanelClose from '~icons/carbon/side-panel-close';
-import IconCarbonSidePanelOpen from '~icons/carbon/side-panel-open';
-import IconCarbonStopFilledAlt from '~icons/carbon/stop-filled-alt';
-import IconCarbonTable from '~icons/carbon/table';
-import IconCarbonTextAlignLeft from '~icons/carbon/text-align-left';
-import IconCarbonTime from '~icons/carbon/time';
+import IconLucideBraces from '~icons/lucide/braces';
+import IconLucideChevronDown from '~icons/lucide/chevron-down';
+import IconLucideChevronUp from '~icons/lucide/chevron-up';
+import IconLucideCompass from '~icons/lucide/compass';
+import IconLucideCopy from '~icons/lucide/copy';
+import IconLucideFileCode2 from '~icons/lucide/file-code-2';
+import IconLucideHistory from '~icons/lucide/history';
+import IconLucideLocateFixed from '~icons/lucide/locate-fixed';
+import IconLucideMaximize2 from '~icons/lucide/maximize-2';
+import IconLucidePanelLeftClose from '~icons/lucide/panel-left-close';
+import IconLucidePanelLeftOpen from '~icons/lucide/panel-left-open';
+import IconLucidePin from '~icons/lucide/pin';
+import IconLucidePlay from '~icons/lucide/play';
+import IconLucidePlus from '~icons/lucide/plus';
+import IconLucideRefreshCw from '~icons/lucide/refresh-cw';
+import IconLucideRoute from '~icons/lucide/route';
+import IconLucideSave from '~icons/lucide/save';
+import IconLucideSearch from '~icons/lucide/search';
+import IconLucideSettings from '~icons/lucide/settings';
+import IconLucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
+import IconLucideSparkles from '~icons/lucide/sparkles';
+import IconLucideSquare from '~icons/lucide/square';
+import IconLucideTable2 from '~icons/lucide/table-2';
+import IconLucideWandSparkles from '~icons/lucide/wand-sparkles';
+import IconLucideWaypoints from '~icons/lucide/waypoints';
+import IconLucideWrench from '~icons/lucide/wrench';
+import IconLucideX from '~icons/lucide/x';
 import {
   fetchGetTableDdl,
   fetchTreeDatabases,
@@ -1152,7 +1153,7 @@ function locateActiveTabInTree() {
   message.success(`已定位数据源：${activeDatasourceMeta.value?.label || tab.dsId}`);
 }
 
-/** 极简克制树图标：去掉花哨彩色竖条，直接使用 DatasourceTypeIcon + Carbon 线性矢量图标 */
+/** 极简克制树图标：数据源沿用 DatasourceTypeIcon，库/模式/表/列统一 Lucide 圆润线性图标并按列数据类型智能区分 */
 function renderTreePrefix({ option }: { option: TreeOption }) {
   const raw = option.raw as { nodeType?: string } | undefined;
   const meta = option.meta as TreeNodeMeta | undefined;
@@ -1161,11 +1162,20 @@ function renderTreePrefix({ option }: { option: TreeOption }) {
   let iconKind: DbIconKind = 'folder';
   if (nt === 'DATASOURCE') iconKind = 'datasource';
   else if (nt === 'DATABASE') iconKind = 'database';
-  else if (nt === 'SCHEMA') iconKind = 'schema';
-  else if (nt === 'TABLE') iconKind = isTablePinned(meta?.dsId, String(option.label || '')) ? 'table-pin' : 'table';
-  else if (nt === 'COLUMN') iconKind = meta?.isPk ? 'pk' : 'column';
+  else if (nt === 'SCHEMA') {
+    iconKind = treeExpandedKeys.value.includes(String(option.key || '')) ? 'folder-open' : 'schema';
+  } else if (nt === 'TABLE') {
+    iconKind = isTablePinned(meta?.dsId, String(option.label || '')) ? 'table-pin' : 'table';
+  } else if (nt === 'COLUMN') {
+    iconKind = meta?.isPk ? 'pk' : 'column';
+  }
 
-  return h(DbBrandIcon, { kind: iconKind, dsType: meta?.dsType || 'postgresql', size: 15 });
+  return h(DbBrandIcon, {
+    kind: iconKind,
+    dsType: meta?.dsType || 'postgresql',
+    colType: meta?.colType || '',
+    size: nt === 'COLUMN' ? 14 : 15
+  });
 }
 
 function renderTreeLabel({ option }: { option: TreeOption }) {
@@ -1266,7 +1276,7 @@ function renderTreeSuffix({ option }: { option: TreeOption }) {
           title: '打开表数据（直看/直编）',
           onClick: () => openTableDataTab(meta.dsId!, raw.label, meta.dbName || '', meta.schemaName || '', raw.id)
         },
-        [h(IconCarbonTable, { class: 'h-13px w-13px' })]
+        [h(IconLucideTable2, { class: 'h-13px w-13px' })]
       ),
       h(
         'button',
@@ -1284,7 +1294,7 @@ function renderTreeSuffix({ option }: { option: TreeOption }) {
               tableId: raw.id
             })
         },
-        [h(pinned ? IconCarbonPinFilled : IconCarbonPin, { class: 'h-13px w-13px' })]
+        [h(IconLucidePin, { class: pinned ? 'h-13px w-13px fill-amber-500/25' : 'h-13px w-13px' })]
       )
     ]
   );
@@ -1732,7 +1742,7 @@ onBeforeUnmount(() => {
                 class="inline-flex cursor-pointer items-center gap-4px rd-6px border-none bg-transparent px-4px py-3px text-13px text-slate-800 font-600 transition-colors hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/6"
               >
                 <span>{{ leftPanelLabel }}</span>
-                <IconCarbonChevronDown class="h-13px w-13px text-slate-400" />
+                <IconLucideChevronDown class="h-13px w-13px text-slate-400" />
               </button>
             </NDropdown>
 
@@ -1762,8 +1772,8 @@ onBeforeUnmount(() => {
                   if (!treeSearchOpen) treeSearch = '';
                 "
               >
-                <IconCarbonClose v-if="treeSearchOpen" class="h-15px w-15px" />
-                <IconCarbonSearch v-else class="h-15px w-15px" />
+                <IconLucideX v-if="treeSearchOpen" class="h-15px w-15px" />
+                <IconLucideSearch v-else class="h-15px w-15px" />
               </button>
               <button
                 type="button"
@@ -1772,7 +1782,7 @@ onBeforeUnmount(() => {
                 aria-label="收起左侧栏"
                 @click="leftVisible = false"
               >
-                <IconCarbonSidePanelClose class="h-15px w-15px" />
+                <IconLucidePanelLeftClose class="h-15px w-15px" />
               </button>
             </div>
           </div>
@@ -1785,7 +1795,7 @@ onBeforeUnmount(() => {
               <NTooltip v-if="leftPanel === 'assets'" trigger="hover">
                 <template #trigger>
                   <button type="button" class="wb-icon-btn" aria-label="刷新对象树" @click="loadDatasourcesAndTree">
-                    <IconCarbonRenew class="h-14px w-14px" />
+                    <IconLucideRefreshCw class="h-14px w-14px" />
                   </button>
                 </template>
                 刷新数据源与对象树
@@ -1793,7 +1803,7 @@ onBeforeUnmount(() => {
               <NTooltip v-if="leftPanel === 'assets'" trigger="hover">
                 <template #trigger>
                   <button type="button" class="wb-icon-btn" aria-label="定位当前数据源" @click="locateActiveTabInTree">
-                    <IconCarbonCenterToFit class="h-14px w-14px" />
+                    <IconLucideLocateFixed class="h-14px w-14px" />
                   </button>
                 </template>
                 定位当前激活标签页所属数据源
@@ -1806,7 +1816,7 @@ onBeforeUnmount(() => {
                     title="树结构显示设置（表注释 / 字段注释 / 字段类型）"
                     aria-label="树结构显示设置"
                   >
-                    <IconCarbonSettings class="h-14px w-14px" />
+                    <IconLucideSlidersHorizontal class="h-14px w-14px" />
                   </button>
                 </template>
                 <div class="w-184px flex flex-col gap-8px text-12px">
@@ -1844,13 +1854,13 @@ onBeforeUnmount(() => {
                 @click="folderModalVisible = true"
               >
                 <template #icon>
-                  <IconCarbonAdd class="h-13px w-13px" />
+                  <IconLucidePlus class="h-13px w-13px" />
                 </template>
                 新建目录
               </NButton>
               <NButton v-if="leftPanel === 'history'" size="tiny" quaternary @click="loadHistory">
                 <template #icon>
-                  <IconCarbonRenew class="h-13px w-13px" />
+                  <IconLucideRefreshCw class="h-13px w-13px" />
                 </template>
                 刷新
               </NButton>
@@ -2082,7 +2092,7 @@ onBeforeUnmount(() => {
               aria-label="展开左侧对象树"
               @click="leftVisible = true"
             >
-              <IconCarbonSidePanelOpen class="h-15px w-15px" />
+              <IconLucidePanelLeftOpen class="h-15px w-15px" />
             </button>
 
             <div
@@ -2106,7 +2116,7 @@ onBeforeUnmount(() => {
                 :ds-type="getDatasourceTypeById(tab.dsId)"
                 :size="14"
               />
-              <IconCarbonPinFilled v-if="tab.pinned" class="h-12px w-12px text-amber-500" />
+              <IconLucidePin v-if="tab.pinned" class="h-12px w-12px fill-amber-500/25 text-amber-500" />
               <input
                 v-if="renamingTabId === tab.id"
                 v-model="renamingTitle"
@@ -2126,7 +2136,7 @@ onBeforeUnmount(() => {
                 aria-label="关闭标签页"
                 @click.stop="closeTab(tab.id)"
               >
-                <IconCarbonClose class="h-12px w-12px" />
+                <IconLucideX class="h-12px w-12px" />
               </button>
               <span
                 v-if="tab.id === activeTabId"
@@ -2141,7 +2151,7 @@ onBeforeUnmount(() => {
               aria-label="新建 SQL 查询标签"
               @click="createTab({ kind: 'SQL' })"
             >
-              <IconCarbonAdd class="h-15px w-15px" />
+              <IconLucidePlus class="h-15px w-15px" />
             </button>
           </div>
 
@@ -2153,7 +2163,7 @@ onBeforeUnmount(() => {
                 title="搜索全部已打开标签页"
                 aria-label="搜索全部已打开标签页"
               >
-                <IconCarbonChevronDown class="h-14px w-14px" />
+                <IconLucideChevronDown class="h-14px w-14px" />
               </button>
             </template>
             <div class="w-230px flex flex-col gap-6px">
@@ -2175,7 +2185,7 @@ onBeforeUnmount(() => {
                     class="inline-flex cursor-pointer border-none bg-transparent p-0 text-slate-400 hover:text-rose-500"
                     @click.stop="closeTab(t.id)"
                   >
-                    <IconCarbonClose class="h-12px w-12px" />
+                    <IconLucideX class="h-12px w-12px" />
                   </button>
                 </div>
               </div>
@@ -2189,7 +2199,7 @@ onBeforeUnmount(() => {
           <div
             class="h-38px flex shrink-0 items-center justify-between gap-8px border-b border-slate-200/75 bg-white px-10px dark:border-white/8 dark:bg-[#1c1c1e]"
           >
-            <!-- 左侧：执行 + 编辑工具组（统一 Carbon 线性图标） -->
+            <!-- 左侧：执行 + 编辑工具组（统一 Lucide 圆润线性图标） -->
             <div class="flex shrink-0 items-center gap-3px">
               <NTooltip v-if="canExecute && !running" trigger="hover">
                 <template #trigger>
@@ -2198,7 +2208,7 @@ onBeforeUnmount(() => {
                     class="h-26px inline-flex cursor-pointer items-center gap-5px rd-6px border-none bg-[#0e42d2] px-10px text-12px text-white font-500 transition-opacity hover:opacity-90 dark:bg-[#2563eb]"
                     @click="runSql(undefined, false, 1)"
                   >
-                    <IconCarbonPlayFilledAlt class="h-12px w-12px" />
+                    <IconLucidePlay class="h-12px w-12px fill-current" />
                     <span>运行</span>
                   </button>
                 </template>
@@ -2212,7 +2222,7 @@ onBeforeUnmount(() => {
                     class="h-26px inline-flex cursor-pointer items-center gap-5px rd-6px border-none bg-rose-600 px-10px text-12px text-white font-500 hover:opacity-90"
                     @click="handleCancelRunning"
                   >
-                    <IconCarbonStopFilledAlt class="h-12px w-12px" />
+                    <IconLucideSquare class="h-11px w-11px fill-current" />
                     <span>中止</span>
                   </button>
                 </template>
@@ -2228,7 +2238,7 @@ onBeforeUnmount(() => {
                     aria-label="执行计划"
                     @click="runSql(undefined, true, 1)"
                   >
-                    <IconCarbonFlash class="h-15px w-15px" />
+                    <IconLucideRoute class="h-15px w-15px" />
                   </button>
                 </template>
                 查看执行计划 (EXPLAIN)
@@ -2245,7 +2255,7 @@ onBeforeUnmount(() => {
                     aria-label="格式化 SQL"
                     @click="handleFormatSql"
                   >
-                    <IconCarbonTextAlignLeft class="h-15px w-15px" />
+                    <IconLucideWandSparkles class="h-15px w-15px" />
                   </button>
                 </template>
                 格式化 SQL (Ctrl + Shift + F)
@@ -2258,7 +2268,7 @@ onBeforeUnmount(() => {
                   title="代码辅助（大小写切换 / 行注释 / 粘贴 IN 列表）"
                   aria-label="代码辅助工具"
                 >
-                  <IconCarbonCode class="h-15px w-15px" />
+                  <IconLucideWrench class="h-15px w-15px" />
                 </button>
               </NDropdown>
 
@@ -2271,7 +2281,7 @@ onBeforeUnmount(() => {
                     aria-label="保存脚本"
                     @click="openSaveModal"
                   >
-                    <IconCarbonSave class="h-15px w-15px" />
+                    <IconLucideSave class="h-15px w-15px" />
                   </button>
                 </template>
                 保存脚本至云端脚本库 (Ctrl + S)
@@ -2287,7 +2297,7 @@ onBeforeUnmount(() => {
                       aria-label="AI 副驾分析"
                       @click="handleAiOptimizeToolbar"
                     >
-                      <IconCarbonAiLaunch class="h-15px w-15px" />
+                      <IconLucideSparkles class="h-15px w-15px" />
                     </button>
                   </template>
                   唤起右侧内网 AI 副驾分析或优化当前 SQL（0 样本外泄）
@@ -2342,7 +2352,7 @@ onBeforeUnmount(() => {
                     :title="`查询设置：${activeTab.pageSize}行 · ${codeModeOptions.find(o => o.value === activeTab.codeMode)?.label || '原码'}`"
                     aria-label="查询每页上限与码值设置"
                   >
-                    <IconCarbonSettings class="h-15px w-15px" />
+                    <IconLucideSettings class="h-15px w-15px" />
                   </button>
                 </template>
                 <div class="w-236px flex flex-col gap-8px text-12px">
@@ -2426,7 +2436,7 @@ onBeforeUnmount(() => {
                       title="收起结果面板，让 SQL 编辑器全高显示"
                       @click="resultPaneOpen = false"
                     >
-                      <IconCarbonChevronDown class="h-12px w-12px" />
+                      <IconLucideChevronDown class="h-12px w-12px" />
                       <span>收起结果</span>
                     </button>
                     <div class="flex items-center gap-8px">
@@ -2500,7 +2510,7 @@ onBeforeUnmount(() => {
                   title="展开结果面板"
                   @click="resultPaneOpen = true"
                 >
-                  <IconCarbonChevronUp class="h-12px w-12px" />
+                  <IconLucideChevronUp class="h-12px w-12px" />
                   <span>展开结果面板{{ activeTab.results.length ? ` (${activeTab.results.length})` : '' }}</span>
                 </button>
                 <div class="flex items-center gap-8px">
@@ -2589,7 +2599,7 @@ onBeforeUnmount(() => {
                 "
               >
                 <template #icon>
-                  <IconCarbonFlowModeler class="h-13px w-13px" />
+                  <IconLucideWaypoints class="h-13px w-13px" />
                 </template>
                 查看 ER 图
               </NButton>
@@ -2681,7 +2691,7 @@ onBeforeUnmount(() => {
               class="h-40px flex shrink-0 items-center justify-between border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
             >
               <div class="min-w-0 flex items-center gap-6px">
-                <IconCarbonDocumentView class="h-15px w-15px shrink-0 text-slate-500 dark:text-slate-400" />
+                <IconLucideBraces class="h-15px w-15px shrink-0 text-slate-500 dark:text-slate-400" />
                 <span class="truncate text-13px font-600">
                   行详情检视{{ inspectedPayload ? ` · ${inspectedPayload.colName}` : '' }}
                 </span>
@@ -2695,10 +2705,10 @@ onBeforeUnmount(() => {
                   aria-label="弹窗放大查看"
                   @click="inspectorModalOpen = true"
                 >
-                  <IconCarbonMaximize class="h-14px w-14px" />
+                  <IconLucideMaximize2 class="h-14px w-14px" />
                 </button>
                 <button type="button" class="wb-icon-btn" aria-label="收起行详情" @click="rightPanel = 'none'">
-                  <IconCarbonClose class="h-15px w-15px" />
+                  <IconLucideX class="h-15px w-15px" />
                 </button>
               </div>
             </div>
@@ -2710,7 +2720,7 @@ onBeforeUnmount(() => {
                     <span>当前字段值（{{ inspectedPayload.colName }}）</span>
                     <NButton size="tiny" quaternary @click="copyTextWithToast(formattedInspectorVal, '字段值')">
                       <template #icon>
-                        <IconCarbonCopy class="h-12px w-12px" />
+                        <IconLucideCopy class="h-12px w-12px" />
                       </template>
                       复制
                     </NButton>
@@ -2753,7 +2763,7 @@ onBeforeUnmount(() => {
               class="h-40px flex shrink-0 items-center justify-between border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
             >
               <div class="min-w-0 flex items-center gap-6px">
-                <IconCarbonCode class="h-15px w-15px shrink-0 text-slate-500 dark:text-slate-400" />
+                <IconLucideFileCode2 class="h-15px w-15px shrink-0 text-slate-500 dark:text-slate-400" />
                 <span class="truncate text-13px font-600">{{ ddlTitle || '对象 DDL 速览' }}</span>
               </div>
               <div class="flex shrink-0 items-center gap-2px">
@@ -2765,10 +2775,10 @@ onBeforeUnmount(() => {
                   aria-label="复制 DDL"
                   @click="copyTextWithToast(ddlContent, 'DDL')"
                 >
-                  <IconCarbonCopy class="h-14px w-14px" />
+                  <IconLucideCopy class="h-14px w-14px" />
                 </button>
                 <button type="button" class="wb-icon-btn" aria-label="收起 DDL" @click="rightPanel = 'none'">
-                  <IconCarbonClose class="h-15px w-15px" />
+                  <IconLucideX class="h-15px w-15px" />
                 </button>
               </div>
             </div>
@@ -2795,15 +2805,15 @@ onBeforeUnmount(() => {
               class="h-40px flex shrink-0 items-center justify-between border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
             >
               <div class="flex items-center gap-6px">
-                <IconCarbonTime class="h-15px w-15px text-slate-500 dark:text-slate-400" />
+                <IconLucideHistory class="h-15px w-15px text-slate-500 dark:text-slate-400" />
                 <span class="text-13px font-600">最近执行历史</span>
               </div>
               <div class="flex items-center gap-2px">
                 <button type="button" class="wb-icon-btn" title="刷新历史" aria-label="刷新历史" @click="loadHistory">
-                  <IconCarbonRenew class="h-14px w-14px" />
+                  <IconLucideRefreshCw class="h-14px w-14px" />
                 </button>
                 <button type="button" class="wb-icon-btn" aria-label="收起历史" @click="rightPanel = 'none'">
-                  <IconCarbonClose class="h-15px w-15px" />
+                  <IconLucideX class="h-15px w-15px" />
                 </button>
               </div>
             </div>
@@ -2859,7 +2869,7 @@ onBeforeUnmount(() => {
         @open-table="handleOpenTableFromAi"
       />
 
-      <!-- ==================== 最右 40px 竖向停靠栏（统一 Carbon 线性图标 + 28×28 舒适热区） ==================== -->
+      <!-- ==================== 最右 40px 竖向停靠栏（统一 Lucide 圆润线性图标 + 28×28 舒适热区） ==================== -->
       <div
         class="w-40px flex shrink-0 flex-col items-center gap-6px border-l border-slate-200/75 bg-slate-50/70 py-8px dark:border-white/8 dark:bg-[#18191d]"
       >
@@ -2872,7 +2882,7 @@ onBeforeUnmount(() => {
               aria-label="纯内网 AI SQL 副驾"
               @click="toggleRightPanel('ai')"
             >
-              <IconCarbonAiLaunch class="h-16px w-16px" />
+              <IconLucideSparkles class="h-16px w-16px" />
             </button>
           </template>
           纯内网 AI SQL 副驾
@@ -2887,7 +2897,7 @@ onBeforeUnmount(() => {
               aria-label="行详情检视器"
               @click="toggleRightPanel('inspector')"
             >
-              <IconCarbonDocumentView class="h-16px w-16px" />
+              <IconLucideBraces class="h-16px w-16px" />
             </button>
           </template>
           行详情 / JSON 检视器
@@ -2902,7 +2912,7 @@ onBeforeUnmount(() => {
               aria-label="对象 DDL 速览"
               @click="toggleRightPanel('ddl')"
             >
-              <IconCarbonCode class="h-16px w-16px" />
+              <IconLucideFileCode2 class="h-16px w-16px" />
             </button>
           </template>
           对象 DDL 速览
@@ -2917,7 +2927,7 @@ onBeforeUnmount(() => {
               aria-label="个人执行历史"
               @click="toggleRightPanel('history')"
             >
-              <IconCarbonTime class="h-16px w-16px" />
+              <IconLucideHistory class="h-16px w-16px" />
             </button>
           </template>
           个人执行历史
@@ -2941,7 +2951,7 @@ onBeforeUnmount(() => {
                 })
               "
             >
-              <IconCarbonFlowModeler class="h-16px w-16px" />
+              <IconLucideWaypoints class="h-16px w-16px" />
             </button>
           </template>
           打开当前数据源 ER 实体关系图
@@ -2955,7 +2965,7 @@ onBeforeUnmount(() => {
               aria-label="前往元数据探索"
               @click="router.push({ path: '/metadata/explorer', query: { dsId: String(activeTab.dsId) } })"
             >
-              <IconCarbonLaunch class="h-16px w-16px" />
+              <IconLucideCompass class="h-16px w-16px" />
             </button>
           </template>
           前往元数据探索
@@ -2993,7 +3003,7 @@ onBeforeUnmount(() => {
           <span>当前字段（{{ inspectedPayload.colName }}）</span>
           <NButton size="tiny" quaternary @click="copyTextWithToast(formattedInspectorVal, '字段值')">
             <template #icon>
-              <IconCarbonCopy class="h-12px w-12px" />
+              <IconLucideCopy class="h-12px w-12px" />
             </template>
             复制
           </NButton>
