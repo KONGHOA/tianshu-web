@@ -1009,6 +1009,47 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 16. Phase 4 纯内网 AI SQL 副驾与零样本安全审计守卫 ----------
+{
+  const aiDrawerSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/workbench/sql/modules/workbench-ai-drawer.vue'),
+    'utf8'
+  );
+  const wbSqlSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/index.vue'), 'utf8');
+  const wbAuditSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/audit/index.vue'), 'utf8');
+
+  assert.ok(
+    aiDrawerSrc.includes("hasAuth('workbench:ai:chat')") &&
+      aiDrawerSrc.includes("hasAuth('workbench:ai:model:manage')") &&
+      aiDrawerSrc.includes("emit('applySql'") &&
+      aiDrawerSrc.includes('sqlReadonlyPassed') &&
+      aiDrawerSrc.includes('NPopconfirm'),
+    'workbench-ai-drawer.vue 必须具备对话/模型管理双权门控、人工回填 apply-sql、只读 AST 状态校验与删除二次确认'
+  );
+  assert.ok(
+    wbSqlSrc.includes('WorkbenchAiDrawer') &&
+      wbSqlSrc.includes("hasAuth('workbench:ai:chat')") &&
+      wbSqlSrc.includes('handleApplyAiSql'),
+    'workbench/sql/index.vue 必须接入 WorkbenchAiDrawer 并仅人工回填候选 SQL（绝不自动执行）'
+  );
+  assert.ok(
+    wbAuditSrc.includes('fetchWorkbenchAiAuditPage') && wbAuditSrc.includes("hasAuth('workbench:ai:audit:list')"),
+    'workbench/audit/index.vue 必须集成受权限门控的内网 AI 副驾审计台账'
+  );
+  assert.equal(
+    /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.deepseek\.com|dashscope\.aliyuncs\.com/i.test(
+      aiDrawerSrc
+    ),
+    false,
+    'workbench-ai-drawer.vue 严禁内置或暗示任何公网云端大模型域名'
+  );
+  assert.equal(
+    /\bv-html\s*=|:global\(\.dark\)|GA\/T|GA\/DSJ|GADSJ/i.test(aiDrawerSrc),
+    false,
+    'Phase 4 内网 AI 副驾抽屉禁止使用 v-html、:global(.dark) 或暴露裸 GA/DSJ 标准编号'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3 智能数据工作台守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫）\n'
 );

@@ -565,5 +565,120 @@ declare namespace Api {
       columns: ColumnHeader[];
       rows: Record<string, any>[];
     }
+
+    // ==================== Phase 4: 纯内网 AI SQL 副驾、模型纳管与安全审计 ====================
+
+    type AiProviderType = 'VLLM' | 'OLLAMA' | 'OPENAI_COMPAT' | 'LOCAL_RULE';
+    type AiTaskMode = 'NL2SQL' | 'EXPLAIN' | 'OPTIMIZE' | 'FIX' | 'CONVERT';
+
+    interface AiModelCfg {
+      modelId: CommonType.IdType;
+      modelName: string;
+      providerType: AiProviderType | string;
+      endpointUrl: string;
+      modelCode: string;
+      temperature: number;
+      maxTokens: number;
+      timeoutMs: number;
+      isDefault: '0' | '1' | string;
+      status: '0' | '1' | string;
+      remark?: string;
+      hasApiKey?: boolean;
+      apiKeyMasked?: string;
+      updateTime?: string;
+    }
+
+    interface AiModelSaveParams {
+      modelId?: CommonType.IdType | null;
+      modelName: string;
+      providerType: AiProviderType | string;
+      endpointUrl?: string;
+      modelCode?: string;
+      apiKey?: string;
+      temperature?: number;
+      maxTokens?: number;
+      timeoutMs?: number;
+      isDefault?: '0' | '1';
+      status?: '0' | '1';
+      remark?: string;
+    }
+
+    interface AiModelTestResp {
+      reachable: boolean;
+      providerType: string;
+      endpointUrl: string;
+      latencyMs: number;
+      message: string;
+    }
+
+    interface AiChatParams {
+      modelId?: CommonType.IdType | null;
+      dsId?: CommonType.IdType | null;
+      dbName?: string;
+      schemaName?: string;
+      taskMode: AiTaskMode;
+      targetDialect?: string;
+      prompt?: string;
+      currentSql?: string;
+      errorMessage?: string;
+      selectedTables?: string[];
+    }
+
+    interface AiChatResp {
+      aiAuditId?: CommonType.IdType | null;
+      taskMode: AiTaskMode | string;
+      modelId?: CommonType.IdType | null;
+      modelName: string;
+      execMode: 'REMOTE_LLM' | 'OFFLINE_HEURISTIC' | string;
+      promptMasked: string;
+      piiMaskedInPrompt: boolean;
+      zeroSampleRowsGuaranteed: boolean;
+      authorizedTableCount: number;
+      authorizedTableNames: string[];
+      generatedSql: string;
+      sqlReadonlyPassed: boolean;
+      sqlSecurityMessage: string;
+      explanation: string;
+      optimizationHints: string[];
+      promptTokens: number;
+      completionTokens: number;
+      durationMs: number;
+    }
+
+    interface AiAuditLog {
+      aiAuditId: CommonType.IdType;
+      operatorId?: CommonType.IdType;
+      operatorName?: string;
+      deptName?: string;
+      clientIp?: string;
+      dsId?: CommonType.IdType | null;
+      dsName?: string;
+      modelId?: CommonType.IdType | null;
+      modelName?: string;
+      taskMode: AiTaskMode | string;
+      promptMasked?: string;
+      schemaSummary?: string;
+      generatedSql?: string;
+      explanation?: string;
+      sqlReadonlyPassed: '0' | '1' | string;
+      execMode: 'REMOTE_LLM' | 'OFFLINE_HEURISTIC' | string;
+      promptTokens: number;
+      completionTokens: number;
+      durationMs: number;
+      execStatus: 'SUCCESS' | 'BLOCKED' | 'FAILED' | string;
+      errorMsg?: string;
+      createTime?: string;
+    }
+
+    interface AiAuditPageResp {
+      totalCount: number;
+      successCount: number;
+      blockedCount: number;
+      failedCount: number;
+      remoteLlmCount: number;
+      offlineEngineCount: number;
+      total: number;
+      rows: AiAuditLog[];
+    }
   }
 }
