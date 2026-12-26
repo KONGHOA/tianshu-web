@@ -40,7 +40,7 @@ export const WORKBENCH_SNAPSHOT_KEY_PREFIX = 'tianshu_wb_res_snap_v1:';
 export const WORKBENCH_DRAFT_STORAGE_KEY = 'tianshu_workbench_sql_tabs_v1';
 export const WORKBENCH_SNAPSHOT_TTL_MS = 30 * 60 * 1000;
 export const WORKBENCH_SNAPSHOT_MAX_BYTES = 2_500_000;
-export const WORKBENCH_SNAPSHOT_MAX_ROWS_PER_STMT = 250;
+export const WORKBENCH_SNAPSHOT_MAX_ROWS_PER_STMT = 1000;
 
 const BLOCKED_SENSITIVITY_LEVELS = new Set(['L4', 'L5']);
 

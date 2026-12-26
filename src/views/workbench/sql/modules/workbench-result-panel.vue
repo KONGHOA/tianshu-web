@@ -1087,7 +1087,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
         h(
           'div',
           {
-            class: `cursor-pointer select-none leading-tight ${isSelected ? 'text-blue-600 dark:text-sky-400' : ''}`,
+            class: `cursor-pointer select-none leading-normal ${isSelected ? 'text-blue-600 dark:text-sky-400' : ''}`,
             onClick: () => {
               selectedColName.value = selectedColName.value === col.name ? null : col.name;
             }
@@ -1098,14 +1098,17 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                 col.primaryKey
                   ? h(
                       'span',
-                      { class: 'shrink-0 text-11px text-amber-700 font-700 dark:text-amber-400', title: '主键' },
+                      {
+                        class: 'shrink-0 text-11px text-amber-700 font-700 leading-18px dark:text-amber-400',
+                        title: '主键'
+                      },
                       'PK'
                     )
                   : null,
                 h(
                   'span',
                   {
-                    class: 'truncate text-12px font-600 text-slate-800 dark:text-slate-100',
+                    class: 'truncate py-1px text-12px font-600 leading-18px text-slate-800 dark:text-slate-100',
                     title: hdrDisplay.tooltip
                   },
                   hdrDisplay.primaryText
@@ -1120,7 +1123,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                             'span',
                             {
                               class:
-                                'shrink-0 whitespace-nowrap rd-3px bg-amber-500/15 px-4px py-0.5px text-10.5px leading-tight text-amber-700 dark:text-amber-400'
+                                'shrink-0 whitespace-nowrap rd-3px bg-amber-500/15 px-4px py-0.5px text-10.5px leading-15px text-amber-700 dark:text-amber-400'
                             },
                             '已脱敏'
                           ),
@@ -1171,14 +1174,14 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
             hdrDisplay.commentLine
               ? h(
                   'div',
-                  { class: 'mt-1px truncate text-11px text-slate-600 font-400 dark:text-slate-300' },
+                  { class: 'truncate text-11px leading-16px text-slate-600 font-400 dark:text-slate-300' },
                   hdrDisplay.commentLine
                 )
               : null,
             hdrDisplay.typeLine
               ? h(
                   'div',
-                  { class: 'mt-1px truncate text-11px text-slate-500 uppercase font-mono dark:text-slate-400' },
+                  { class: 'truncate text-11px leading-16px text-slate-500 uppercase font-mono dark:text-slate-400' },
                   hdrDisplay.typeLine
                 )
               : null
@@ -1364,7 +1367,7 @@ function copyAggregateSummary() {
           v-model:value="localWhere"
           size="tiny"
           clearable
-          placeholder="status = '1'（回车）"
+          placeholder=""
           class="min-w-0 flex-1"
           @keyup.enter="handleManualTableFilterSubmit"
         />
@@ -1375,7 +1378,7 @@ function copyAggregateSummary() {
           v-model:value="localOrderBy"
           size="tiny"
           clearable
-          placeholder="create_time DESC"
+          placeholder=""
           class="min-w-0 flex-1"
           @keyup.enter="handleManualTableFilterSubmit"
         />
@@ -1901,6 +1904,7 @@ function copyAggregateSummary() {
             <span class="shrink-0 text-slate-600 dark:text-slate-300">{{ activeResult.durationMs }} ms</span>
             <span class="shrink-0 text-slate-600 dark:text-slate-300">
               {{ filteredRows.length }} / {{ activeResult.returnedRows }} 行
+              <template v-if="!activeResult.explain">· {{ activeResult.hasMore ? '还有更多' : '已加载全部' }}</template>
             </span>
             <NTag v-if="activeResult.maxSensitivityLevel" size="tiny" :bordered="false" type="info" class="shrink-0">
               密级 {{ activeResult.maxSensitivityLevel }}

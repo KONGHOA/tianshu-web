@@ -838,6 +838,14 @@ function handleTableRefresh(whereClause: string, orderByClause: string, pageNum:
   runSql(tab.sql, false, pageNum, tab);
 }
 
+function handleSqlQueryOptionChange() {
+  persistDrafts();
+  const tab = activeTab.value;
+  if (tab && tab.kind === 'SQL' && tab.results.length > 0 && canExecute.value && !running.value) {
+    runSql(undefined, false, 1, tab);
+  }
+}
+
 function handleConvertTableToSql(sql: string) {
   const tab = activeTab.value;
   if (!tab) return;
@@ -2491,7 +2499,7 @@ onBeforeUnmount(() => {
                       size="tiny"
                       class="!w-148px"
                       :options="pageSizeOptions"
-                      @update:value="persistDrafts"
+                      @update:value="handleSqlQueryOptionChange"
                     />
                   </div>
                   <div class="flex items-center justify-between gap-8px">
@@ -2501,7 +2509,7 @@ onBeforeUnmount(() => {
                       size="tiny"
                       class="!w-148px"
                       :options="codeModeOptions"
-                      @update:value="persistDrafts"
+                      @update:value="handleSqlQueryOptionChange"
                     />
                   </div>
                   <div class="flex items-center justify-between gap-8px">
