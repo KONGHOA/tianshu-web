@@ -340,6 +340,8 @@ const local: App.I18n.Schema = {
     processing_wizard: '数据处理标准化向导',
     workbench: '数据工作台',
     workbench_sql: 'SQL 查询工作台',
+    workbench_designer: '贯标建表与比对',
+    workbench_changes: '写变更审批单',
     workbench_audit: 'SQL 执行审计',
     ops: '任务运维中心',
     ops_instances: '运行实例',

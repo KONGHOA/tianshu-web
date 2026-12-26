@@ -344,6 +344,8 @@ const local: App.I18n.Schema = {
     processing_wizard: 'Processing Wizard',
     workbench: 'Data Workbench',
     workbench_sql: 'SQL Studio',
+    workbench_designer: 'Schema Designer & Diff',
+    workbench_changes: 'Change Approvals',
     workbench_audit: 'SQL Security Audit',
     ops: 'Task Ops Center',
     ops_instances: 'Execution Instances',

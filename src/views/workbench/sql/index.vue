@@ -73,6 +73,7 @@ const leftVisible = ref(true);
 const leftPanel = ref<'assets' | 'scripts' | 'history'>('assets');
 const datasources = ref<Api.Metadata.CatalogTreeNode[]>([]);
 const subjectProfile = ref<Api.Workbench.SubjectBrief | null>(null);
+const canInlineEdit = computed(() => hasAuth('workbench:dml:submit') && !subjectProfile.value?.vendorRestricted);
 const treeData = ref<TreeOption[]>([]);
 const treeLoading = ref(false);
 const treeSearch = ref('');
@@ -1139,8 +1140,14 @@ onMounted(async () => {
                     :loading="running"
                     :can-export="effectiveCanExport"
                     :exporting="exporting"
+                    :can-edit="canInlineEdit"
+                    :ds-id="activeTab.dsId"
+                    :db-name="activeTab.dbName"
+                    :schema-name="activeTab.schemaName"
+                    :dialect="activeDialect"
                     @change-page="handleChangeResultPage"
                     @export="handleExportStatement"
+                    @open-changes="router.push('/workbench/changes')"
                   />
                 </template>
               </NSplit>
