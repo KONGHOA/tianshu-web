@@ -58,8 +58,8 @@ import {
   fetchWorkbenchSubjectProfile
 } from '@/service/api/workbench';
 import { useAuth } from '@/hooks/business/auth';
-import SqlCodeEditor from '@/components/custom/sql-code-editor.vue';
-import type { SqlCursorMetrics, SqlSchemaTableMeta } from '@/components/custom/sql-code-editor.vue';
+import SqlCodeEditor, { SQL_EDITOR_THEME_OPTIONS } from '@/components/custom/sql-code-editor.vue';
+import type { SqlCursorMetrics, SqlEditorThemeKey, SqlSchemaTableMeta } from '@/components/custom/sql-code-editor.vue';
 import DbBrandIcon from './components/db-brand-icon.vue';
 import type { DbIconKind } from './components/db-brand-icon.vue';
 import WorkbenchResultPanel from './modules/workbench-result-panel.vue';
@@ -162,6 +162,27 @@ const activeQueryId = ref('');
 const formatting = ref(false);
 const exporting = ref(false);
 const cursorMetrics = ref<SqlCursorMetrics>({ line: 1, col: 1, selectedChars: 0, totalLines: 1 });
+
+const EDITOR_THEME_STORAGE_KEY = 'tianshu_wb_sql_editor_theme_v1';
+
+function loadSavedEditorTheme(): SqlEditorThemeKey {
+  try {
+    const saved = window.localStorage.getItem(EDITOR_THEME_STORAGE_KEY);
+    if (saved === 'catppuccin' || saved === 'tokyo-night' || saved === 'one-dark' || saved === 'classic') {
+      return saved;
+    }
+  } catch {}
+  return 'catppuccin';
+}
+
+const editorTheme = ref<SqlEditorThemeKey>(loadSavedEditorTheme());
+
+function handleEditorThemeChange(val: SqlEditorThemeKey) {
+  editorTheme.value = val;
+  try {
+    window.localStorage.setItem(EDITOR_THEME_STORAGE_KEY, val);
+  } catch {}
+}
 
 const resultPaneOpen = ref(false);
 const verticalSplitSize = ref(0.48);
@@ -2206,13 +2227,13 @@ onBeforeUnmount(() => {
                     <IconCarbonSettings class="h-15px w-15px" />
                   </button>
                 </template>
-                <div class="w-196px flex flex-col gap-8px text-12px">
+                <div class="w-236px flex flex-col gap-8px text-12px">
                   <div class="flex items-center justify-between gap-8px">
                     <span class="shrink-0 text-slate-500">每页上限</span>
                     <NSelect
                       v-model:value="activeTab.pageSize"
                       size="tiny"
-                      class="!w-116px"
+                      class="!w-148px"
                       :options="pageSizeOptions"
                       @update:value="persistDrafts"
                     />
@@ -2222,9 +2243,20 @@ onBeforeUnmount(() => {
                     <NSelect
                       v-model:value="activeTab.codeMode"
                       size="tiny"
-                      class="!w-116px"
+                      class="!w-148px"
                       :options="codeModeOptions"
                       @update:value="persistDrafts"
+                    />
+                  </div>
+                  <div class="flex items-center justify-between gap-8px">
+                    <span class="shrink-0 text-slate-500">代码配色</span>
+                    <NSelect
+                      :value="editorTheme"
+                      size="tiny"
+                      :consistent-menu-width="false"
+                      class="!w-148px"
+                      :options="SQL_EDITOR_THEME_OPTIONS"
+                      @update:value="handleEditorThemeChange"
                     />
                   </div>
                 </div>
@@ -2249,6 +2281,7 @@ onBeforeUnmount(() => {
                       ref="editorRef"
                       v-model="activeTab.sql"
                       borderless
+                      :theme="editorTheme"
                       :dialect="activeDialect"
                       :tables="activeSchemaTables"
                       @update:model-value="
@@ -2322,6 +2355,7 @@ onBeforeUnmount(() => {
                   ref="editorRef"
                   v-model="activeTab.sql"
                   borderless
+                  :theme="editorTheme"
                   :dialect="activeDialect"
                   :tables="activeSchemaTables"
                   @update:model-value="

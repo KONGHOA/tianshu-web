@@ -1075,8 +1075,13 @@ function transpileAndRun(source, extraGlobals = {}) {
     'workbench-result-panel.vue 必须使用 flex-height 自适应高度（禁写死 max-height=310）、具备 8 格式右键复制与报错 AI 诊断入口'
   );
   assert.ok(
-    editorSrc.includes('CJK_PUNCTUATION_MAP') && editorSrc.includes('toggleCase') && editorSrc.includes('cursorChange'),
-    'sql-code-editor.vue 必须具备中文标点自动转半角、大小写切换与实时光标行列事件'
+    editorSrc.includes('CJK_PUNCTUATION_MAP') &&
+      editorSrc.includes('toggleCase') &&
+      editorSrc.includes('cursorChange') &&
+      editorSrc.includes('SQL_THEME_PALETTES') &&
+      editorSrc.includes('catppuccin') &&
+      editorSrc.includes('t.standard(t.name)'),
+    'sql-code-editor.vue 必须具备中文标点自动转半角、大小写切换、光标行列事件，以及内置 Catppuccin/Tokyo Night/One Dark 完整 SQL 词法高亮'
   );
   assert.ok(
     dbIconSrc.includes('DatasourceTypeIcon') && dbIconSrc.includes('~icons/carbon/'),
