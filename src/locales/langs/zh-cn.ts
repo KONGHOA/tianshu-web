@@ -342,6 +342,8 @@ const local: App.I18n.Schema = {
     workbench_sql: 'SQL 查询工作台',
     workbench_designer: '贯标建表与比对',
     workbench_changes: '写变更审批单',
+    workbench_er: 'ER 实体关系图',
+    workbench_bi: '自助 BI 看板',
     workbench_audit: 'SQL 执行审计',
     ops: '任务运维中心',
     ops_instances: '运行实例',

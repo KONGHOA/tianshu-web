@@ -444,5 +444,126 @@ declare namespace Api {
       durationMs: number;
       createTime?: string;
     }
+
+    // ==================== Phase 3: ER 实体关系图谱与观者隔离自助 BI 看板 ====================
+
+    interface ErColumn {
+      columnName: string;
+      dataType: string;
+      dataLength?: number | null;
+      primaryKey: boolean;
+      nullable: boolean;
+      foreignKey: boolean;
+      comment?: string;
+    }
+
+    interface ErTableNode {
+      tableId: CommonType.IdType;
+      tableName: string;
+      displayName?: string;
+      schemaName?: string;
+      orgLayerCode?: string;
+      sensitivityLevel?: string;
+      columns: ErColumn[];
+    }
+
+    interface ErEdge {
+      id: string;
+      sourceTable: string;
+      sourceColumn: string;
+      targetTable: string;
+      targetColumn: string;
+      edgeType: 'PHYSICAL' | 'VIRTUAL' | 'INFERRED' | string;
+      constraintName?: string;
+      relationType?: string;
+    }
+
+    interface ErGraphResp {
+      diagramId?: CommonType.IdType | null;
+      diagramName: string;
+      dsId: CommonType.IdType;
+      dsName: string;
+      dsType: string;
+      schemaName: string;
+      fkSourceMode: string;
+      elapsedMs: number;
+      tableCount: number;
+      physicalFkCount: number;
+      virtualEdgeCount: number;
+      inferredEdgeCount: number;
+      nodes: ErTableNode[];
+      edges: ErEdge[];
+      savedPositions?: Record<string, { x: number; y: number }>;
+    }
+
+    interface ErDiagramItem {
+      diagramId: CommonType.IdType;
+      diagramName: string;
+      dsId: CommonType.IdType;
+      dbName?: string;
+      schemaName?: string;
+      scopeType: ScopeType;
+      ownerUserId?: CommonType.IdType;
+      ownerName?: string;
+      positionsJson?: string;
+      virtualEdgesJson?: string;
+      updateTime?: string;
+    }
+
+    type BiChartType =
+      | 'KPI'
+      | 'BAR'
+      | 'LINE'
+      | 'AREA'
+      | 'PIE'
+      | 'DONUT'
+      | 'HORIZONTAL_BAR'
+      | 'SCATTER'
+      | 'FUNNEL'
+      | 'TABLE';
+
+    interface BiDashboard {
+      dashboardId: CommonType.IdType;
+      title: string;
+      description?: string;
+      scopeType: ScopeType;
+      refreshIntervalSec: number;
+      ownerUserId?: CommonType.IdType;
+      ownerName?: string;
+      layoutJson?: string;
+      updateTime?: string;
+    }
+
+    interface BiChart {
+      chartId: CommonType.IdType;
+      dashboardId: CommonType.IdType;
+      title: string;
+      chartType: BiChartType | string;
+      dsId: CommonType.IdType;
+      dbName?: string;
+      schemaName?: string;
+      sqlText: string;
+      xField: string;
+      yFieldsJson: string;
+      seriesField?: string;
+      colSpan: number;
+      heightPx: number;
+      sortOrder: number;
+      optionsJson?: string;
+    }
+
+    interface BiChartQueryResp {
+      allowed: boolean;
+      message?: string;
+      durationMs: number;
+      returnedRows: number;
+      maxSensitivityLevel?: string;
+      maskedColumns?: string[];
+      prunedColumns?: string[];
+      watermarkApplied: boolean;
+      viewerWatermark: string;
+      columns: ColumnHeader[];
+      rows: Record<string, any>[];
+    }
   }
 }

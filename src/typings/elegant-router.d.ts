@@ -98,8 +98,10 @@ declare module "@elegant-router/types" {
     "user-center": "/user-center";
     "workbench": "/workbench";
     "workbench_audit": "/workbench/audit";
+    "workbench_bi": "/workbench/bi";
     "workbench_changes": "/workbench/changes";
     "workbench_designer": "/workbench/designer";
+    "workbench_er": "/workbench/er";
     "workbench_sql": "/workbench/sql";
     "workflow": "/workflow";
     "workflow_category": "/workflow/category";
@@ -251,8 +253,10 @@ declare module "@elegant-router/types" {
     | "system_tenant"
     | "system_user"
     | "workbench_audit"
+    | "workbench_bi"
     | "workbench_changes"
     | "workbench_designer"
+    | "workbench_er"
     | "workbench_sql"
     | "workflow_category"
     | "workflow_design"

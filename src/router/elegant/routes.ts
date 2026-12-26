@@ -746,6 +746,15 @@ export const generatedRoutes: GeneratedRoute[] = [
         }
       },
       {
+        name: 'workbench_bi',
+        path: '/workbench/bi',
+        component: 'view.workbench_bi',
+        meta: {
+          title: 'workbench_bi',
+          i18nKey: 'route.workbench_bi'
+        }
+      },
+      {
         name: 'workbench_changes',
         path: '/workbench/changes',
         component: 'view.workbench_changes',
@@ -761,6 +770,15 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'workbench_designer',
           i18nKey: 'route.workbench_designer'
+        }
+      },
+      {
+        name: 'workbench_er',
+        path: '/workbench/er',
+        component: 'view.workbench_er',
+        meta: {
+          title: 'workbench_er',
+          i18nKey: 'route.workbench_er'
         }
       },
       {
