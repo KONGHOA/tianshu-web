@@ -273,3 +273,173 @@ export async function downloadWorkbenchAuditFile(
   document.body.removeChild(a);
   window.URL.revokeObjectURL(blobUrl);
 }
+
+// ==================== 4. Phase 2：行内受控编辑与写变更审批单 ====================
+
+export function fetchPreviewInlineDml(data: Api.Workbench.DmlEditPreviewParams) {
+  return request<Api.Workbench.DmlEditPreviewResp>({
+    url: '/workbench/change/dml/preview',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchSubmitChangeTicket(data: Api.Workbench.ChangeTicketSubmitParams) {
+  return request<Api.Workbench.ChangeTicket>({
+    url: '/workbench/change/tickets',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchWorkbenchChangeTickets(params?: {
+  status?: string | null;
+  ticketType?: string | null;
+  dsId?: CommonType.IdType | null;
+  keyword?: string;
+  pageNum?: number;
+  pageSize?: number;
+}) {
+  return request<Api.Workbench.ChangeTicketPageResp>({
+    url: '/workbench/change/tickets',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchReviewChangeTicket(
+  ticketId: CommonType.IdType,
+  data: { approved: boolean; reviewComment?: string }
+) {
+  return request<Api.Workbench.ChangeTicket>({
+    url: `/workbench/change/tickets/${ticketId}/review`,
+    method: 'post',
+    data
+  });
+}
+
+export function fetchCancelChangeTicket(ticketId: CommonType.IdType) {
+  return request<Api.Workbench.ChangeTicket>({
+    url: `/workbench/change/tickets/${ticketId}/cancel`,
+    method: 'post'
+  });
+}
+
+export function fetchExecuteChangeTicket(ticketId: CommonType.IdType) {
+  return request<Api.Workbench.ChangeTicket>({
+    url: `/workbench/change/tickets/${ticketId}/execute`,
+    method: 'post',
+    timeout: 65000
+  });
+}
+
+// ==================== 5. Phase 2：贯标可视化建表与 Schema 结构比对 ====================
+
+export function fetchSuggestDataElements(keyword?: string) {
+  return request<Api.Workbench.DataElementSuggest[]>({
+    url: '/workbench/design/elements/suggest',
+    method: 'get',
+    params: keyword ? { keyword } : undefined
+  });
+}
+
+export function fetchRecommendedPublicFields(orgLayerCode?: string) {
+  return request<Api.Workbench.ColumnDesignItem[]>({
+    url: '/workbench/design/public-fields',
+    method: 'get',
+    params: orgLayerCode ? { orgLayerCode } : undefined
+  });
+}
+
+export function fetchPreviewTableDdl(data: Api.Workbench.TableDesignParams) {
+  return request<Api.Workbench.TableDdlPreviewResp>({
+    url: '/workbench/design/ddl/preview',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchCompareSchemas(data: Api.Workbench.SchemaDiffParams) {
+  return request<Api.Workbench.SchemaDiffResp>({
+    url: '/workbench/design/schema-diff',
+    method: 'post',
+    data
+  });
+}
+
+// ==================== 6. Phase 2：6 维质检批量导入与 SHA-256 对账 ====================
+
+async function postWorkbenchImportMultipart<T>(
+  endpoint: string,
+  params: {
+    dsId: CommonType.IdType;
+    dbName?: string;
+    schemaName?: string;
+    tableName: string;
+    mappingJson?: string;
+    file: File;
+  }
+): Promise<T> {
+  const isHttpProxy = import.meta.env.DEV && import.meta.env.VITE_HTTP_PROXY === 'Y';
+  const { baseURL } = getServiceBaseURL(import.meta.env, isHttpProxy);
+  const fd = new FormData();
+  fd.append('dsId', String(params.dsId));
+  if (params.dbName) fd.append('dbName', params.dbName);
+  if (params.schemaName) fd.append('schemaName', params.schemaName);
+  fd.append('tableName', params.tableName);
+  if (params.mappingJson) fd.append('mappingJson', params.mappingJson);
+  fd.append('file', params.file);
+
+  const resp = await fetch(`${baseURL}${endpoint}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${localStg.get('token') || ''}`,
+      Clientid: import.meta.env.VITE_APP_CLIENT_ID || ''
+    },
+    body: fd
+  });
+  if (resp.status === 401) {
+    await notifySessionExpired();
+    throw new Error('登录状态已过期，请重新登录');
+  }
+  const json = await resp.json().catch(() => null);
+  if (!resp.ok || (json && json.code !== 200)) {
+    throw new Error(json?.msg || `批量导入请求失败 (HTTP ${resp.status})`);
+  }
+  return json?.data as T;
+}
+
+export function fetchPreviewBatchImport(params: {
+  dsId: CommonType.IdType;
+  dbName?: string;
+  schemaName?: string;
+  tableName: string;
+  mappingJson?: string;
+  file: File;
+}) {
+  return postWorkbenchImportMultipart<Api.Workbench.ImportPreviewResp>('/workbench/import/preview', params);
+}
+
+export function fetchCommitBatchImport(params: {
+  dsId: CommonType.IdType;
+  dbName?: string;
+  schemaName?: string;
+  tableName: string;
+  mappingJson?: string;
+  file: File;
+}) {
+  return postWorkbenchImportMultipart<Api.Workbench.ImportJob>('/workbench/import/commit', params);
+}
+
+export function fetchWorkbenchImportJobs(params?: {
+  dsId?: CommonType.IdType | null;
+  keyword?: string;
+  pageNum?: number;
+  pageSize?: number;
+}) {
+  return request<Api.Common.PaginatingQueryRecord<Api.Workbench.ImportJob>>({
+    url: '/workbench/import/jobs',
+    method: 'get',
+    params
+  });
+}

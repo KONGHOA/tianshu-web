@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from 'vue';
-import { NTag, NTooltip, useMessage } from 'naive-ui';
+import { NButton, NInput, NTag, NTooltip, useMessage } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import jsonLang from 'highlight.js/lib/languages/json';
 import sqlLang from 'highlight.js/lib/languages/sql';
+import { fetchPreviewInlineDml, fetchSubmitChangeTicket } from '@/service/api/workbench';
+import SqlCodeEditor from '@/components/custom/sql-code-editor.vue';
 
 defineOptions({
   name: 'WorkbenchResultPanel'
@@ -18,13 +20,25 @@ interface Props {
   loading: boolean;
   canExport: boolean;
   exporting: boolean;
+  canEdit?: boolean;
+  dsId?: CommonType.IdType | null;
+  dbName?: string;
+  schemaName?: string;
+  dialect?: string;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  canEdit: false,
+  dsId: null,
+  dbName: '',
+  schemaName: '',
+  dialect: 'postgresql'
+});
 
 const emit = defineEmits<{
   (e: 'changePage', statementIndex: number, pageNum: number): void;
   (e: 'export', statement: Api.Workbench.StatementResult, format: Api.Workbench.ExportFormat): void;
+  (e: 'openChanges'): void;
 }>();
 
 const message = useMessage();
@@ -38,6 +52,23 @@ const inspectedRow = ref<Record<string, any> | null>(null);
 const inspectedCol = ref('');
 const inspectedVal = ref<any>(null);
 
+// Phase 2：行内受控数据编辑与 DML 变更单预览
+const editMode = ref(false);
+const dirtyCells = ref<Record<number, Record<string, string>>>({});
+const deletedRowIndices = ref<number[]>([]);
+const dmlPreviewVisible = ref(false);
+const dmlPreviewLoading = ref(false);
+const dmlSubmitting = ref(false);
+const dmlPreview = ref<Api.Workbench.DmlEditPreviewResp | null>(null);
+const dmlSubmitReason = ref('');
+
+function resetEditState() {
+  editMode.value = false;
+  dirtyCells.value = {};
+  deletedRowIndices.value = [];
+  dmlPreview.value = null;
+}
+
 watch(
   () => props.results,
   list => {
@@ -46,6 +77,7 @@ watch(
       filterKeyword.value = '';
       selectedColName.value = null;
     }
+    resetEditState();
   }
 );
 
@@ -136,6 +168,134 @@ function openCellInspector(row: Record<string, any>, colName: string) {
   inspectorVisible.value = true;
 }
 
+const activePkCols = computed(() => {
+  const res = activeResult.value;
+  if (!res || !res.columns) return [];
+  return res.columns.filter(c => c.primaryKey).map(c => c.name);
+});
+
+const activeSingleTable = computed(() => {
+  const res = activeResult.value;
+  if (!res || res.explain || res.status !== 'SUCCESS' || !res.hitTables?.length) return '';
+  const bareNames = Array.from(
+    new Set(res.hitTables.map(t => (t || '').trim().toLowerCase().split('.').pop() || '').filter(Boolean))
+  );
+  return bareNames.length === 1 ? bareNames[0] : '';
+});
+
+const canStartInlineEdit = computed(() =>
+  Boolean(props.canEdit && props.dsId && activeSingleTable.value && activePkCols.value.length > 0)
+);
+
+const pendingEditCount = computed(() => {
+  const updatedCount = Object.values(dirtyCells.value).filter(m => Object.keys(m).length > 0).length;
+  return updatedCount + deletedRowIndices.value.length;
+});
+
+function toggleMarkRowDelete(rowIdx: number) {
+  if (deletedRowIndices.value.includes(rowIdx)) {
+    deletedRowIndices.value = deletedRowIndices.value.filter(i => i !== rowIdx);
+  } else {
+    deletedRowIndices.value = [...deletedRowIndices.value, rowIdx];
+  }
+}
+
+function updateDirtyCell(rowIdx: number, colName: string, originalVal: any, nextVal: string) {
+  const origStr = originalVal === null || originalVal === undefined ? '' : String(originalVal);
+  const existingRow = dirtyCells.value[rowIdx];
+  const nextMap: Record<string, string> =
+    nextVal === origStr
+      ? Object.fromEntries(Object.entries(existingRow || {}).filter(([k]) => k !== colName))
+      : { ...existingRow, [colName]: nextVal };
+
+  if (Object.keys(nextMap).length === 0) {
+    dirtyCells.value = Object.fromEntries(
+      Object.entries(dirtyCells.value).filter(([k]) => Number(k) !== rowIdx)
+    ) as Record<number, Record<string, string>>;
+  } else {
+    dirtyCells.value = { ...dirtyCells.value, [rowIdx]: nextMap };
+  }
+}
+
+async function handlePreviewInlineDml() {
+  const res = activeResult.value;
+  if (!res || !props.dsId || !activeSingleTable.value) return;
+  if (pendingEditCount.value === 0) {
+    message.warning('尚未产生任何行内修改或删除标记');
+    return;
+  }
+  const updates: Api.Workbench.DmlRowUpdateItem[] = [];
+  const deletes: Record<string, any>[] = [];
+  const delSet = new Set(deletedRowIndices.value);
+
+  for (const rowIdx of delSet) {
+    const row = filteredRows.value[rowIdx];
+    if (!row) continue;
+    const pk: Record<string, any> = {};
+    for (const pkCol of activePkCols.value) pk[pkCol] = row[pkCol];
+    deletes.push(pk);
+  }
+
+  for (const [idxStr, changes] of Object.entries(dirtyCells.value)) {
+    const rowIdx = Number(idxStr);
+    if (delSet.has(rowIdx) || !Object.keys(changes).length) continue;
+    const row = filteredRows.value[rowIdx];
+    if (!row) continue;
+    const pk: Record<string, any> = {};
+    for (const pkCol of activePkCols.value) pk[pkCol] = row[pkCol];
+    const beforeValues: Record<string, any> = {};
+    for (const k of Object.keys(changes)) beforeValues[k] = row[k];
+    updates.push({ pkValues: pk, beforeValues, afterValues: changes });
+  }
+
+  dmlPreviewLoading.value = true;
+  dmlPreviewVisible.value = true;
+  dmlPreview.value = null;
+  dmlSubmitReason.value = '';
+  try {
+    const { data, error } = await fetchPreviewInlineDml({
+      dsId: props.dsId,
+      dbName: props.dbName || undefined,
+      schemaName: props.schemaName || undefined,
+      tableName: activeSingleTable.value,
+      updates,
+      deletes
+    });
+    if (!error && data) {
+      dmlPreview.value = data;
+    }
+  } finally {
+    dmlPreviewLoading.value = false;
+  }
+}
+
+async function handleSubmitDmlTicket() {
+  if (!dmlPreview.value?.allowed || !dmlPreview.value.generatedSql || !props.dsId) return;
+  dmlSubmitting.value = true;
+  try {
+    const { data, error } = await fetchSubmitChangeTicket({
+      ticketType: 'DML_EDIT',
+      title: `行内受控编辑 · ${activeSingleTable.value} (${dmlPreview.value.updateCount}改/${dmlPreview.value.deleteCount}删)`,
+      dsId: props.dsId,
+      dbName: props.dbName || undefined,
+      schemaName: props.schemaName || undefined,
+      tableName: activeSingleTable.value,
+      orgLayerCode: dmlPreview.value.orgLayerCode,
+      sqlScript: dmlPreview.value.generatedSql,
+      beforeAfterDiffJson: JSON.stringify(dmlPreview.value.diffRows || []),
+      submitReason: dmlSubmitReason.value.trim() || '工作台行内受控数据更正'
+    });
+    if (!error && data) {
+      message.success(`已提交写变更审批单 ${data.ticketNo}，审核通过后可原子执行`);
+      dmlPreviewVisible.value = false;
+      resetEditState();
+      emit('openChanges');
+    }
+  } finally {
+    dmlSubmitting.value = false;
+  }
+}
+
 const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
   const res = activeResult.value;
   if (!res || !res.columns?.length) return [];
@@ -143,22 +303,38 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
   const rowIdxCol: DataTableColumns<Record<string, any>>[number] = {
     title: '#',
     key: '__row_idx',
-    width: 52,
+    width: editMode.value ? 78 : 52,
     fixed: 'left',
     align: 'right',
-    render: (_row, idx) =>
-      h(
+    render: (_row, idx) => {
+      const numEl = h(
         'span',
         { class: 'text-11px text-slate-500 tabular-nums dark:text-slate-400' },
         String((res.pageNum - 1) * res.pageSize + idx + 1)
-      )
+      );
+      if (!editMode.value) return numEl;
+      const markedDel = deletedRowIndices.value.includes(idx);
+      return h('div', { class: 'flex items-center justify-end gap-4px' }, [
+        numEl,
+        h(
+          NButton,
+          {
+            size: 'tiny',
+            quaternary: true,
+            type: markedDel ? 'warning' : 'error',
+            onClick: () => toggleMarkRowDelete(idx)
+          },
+          () => (markedDel ? '撤删' : '删')
+        )
+      ]);
+    }
   };
 
   const dataCols: DataTableColumns<Record<string, any>> = res.columns.map(col => ({
     key: col.name,
     minWidth: Math.min(260, Math.max(120, col.name.length * 10 + 48)),
     resizable: true,
-    ellipsis: { tooltip: true },
+    ellipsis: editMode.value ? false : { tooltip: true },
     title: () =>
       h(
         'div',
@@ -192,16 +368,34 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
           )
         ]
       ),
-    render: row => {
+    render: (row, rowIdx) => {
       const val = row[col.name];
+      const markedDel = deletedRowIndices.value.includes(rowIdx);
+      if (editMode.value && !col.primaryKey && !col.masked && !markedDel) {
+        const editedVal = dirtyCells.value[rowIdx]?.[col.name];
+        const isDirty = editedVal !== undefined;
+        return h(NInput, {
+          size: 'tiny',
+          value: isDirty ? editedVal : val === null || val === undefined ? '' : String(val),
+          placeholder: 'NULL',
+          class: isDirty ? 'font-mono !bg-amber-50/80 dark:!bg-amber-500/15' : 'font-mono',
+          'onUpdate:value': (next: string) => updateDirtyCell(rowIdx, col.name, val, next)
+        });
+      }
       if (val === null || val === undefined) {
-        return h('span', { class: 'italic text-slate-400 dark:text-slate-500' }, 'NULL');
+        return h(
+          'span',
+          { class: markedDel ? 'line-through text-rose-400 italic' : 'italic text-slate-400 dark:text-slate-500' },
+          'NULL'
+        );
       }
       const text = String(val);
       return h(
         'span',
         {
-          class: 'cursor-pointer font-mono text-12px hover:text-blue-600 dark:hover:text-sky-400',
+          class: markedDel
+            ? 'line-through font-mono text-12px text-rose-500 dark:text-rose-400'
+            : 'cursor-pointer font-mono text-12px hover:text-blue-600 dark:hover:text-sky-400',
           title: '双击查看完整单元格与行详情',
           onDblclick: () => openCellInspector(row, col.name)
         },
@@ -372,6 +566,15 @@ function copyInspectorValue() {
             placeholder="结果内即时筛选..."
             class="!w-150px"
           />
+          <template v-if="canStartInlineEdit">
+            <NButton v-if="!editMode" size="tiny" type="warning" secondary @click="editMode = true">受控编辑</NButton>
+            <template v-else>
+              <NButton size="tiny" type="primary" :disabled="pendingEditCount === 0" @click="handlePreviewInlineDml">
+                提交变更单 ({{ pendingEditCount }})
+              </NButton>
+              <NButton size="tiny" quaternary @click="resetEditState">退出编辑</NButton>
+            </template>
+          </template>
           <NDropdown trigger="click" :options="copyOptions" @select="handleCopyFormat">
             <NButton size="tiny" secondary>复制</NButton>
           </NDropdown>
@@ -544,5 +747,69 @@ function copyInspectorValue() {
         </div>
       </NDrawerContent>
     </NDrawer>
+
+    <!-- Phase 2：行内受控 DML Diff 预览与写变更单提交弹窗 -->
+    <NModal v-model:show="dmlPreviewVisible" preset="card" title="行内受控数据变更预览（审批提交）" class="w-760px">
+      <NSpin :show="dmlPreviewLoading">
+        <div v-if="dmlPreview && !dmlPreview.allowed">
+          <NAlert type="error" title="安全门禁拦截">{{ dmlPreview.denyReason }}</NAlert>
+        </div>
+        <div v-else-if="dmlPreview" class="flex flex-col gap-12px">
+          <div class="flex flex-wrap items-center gap-8px text-12px">
+            <NTag size="small" :bordered="false" type="info">目标表：{{ activeSingleTable }}</NTag>
+            <NTag size="small" :bordered="false" type="warning">修改 {{ dmlPreview.updateCount }} 行</NTag>
+            <NTag size="small" :bordered="false" type="error">删除 {{ dmlPreview.deleteCount }} 行</NTag>
+            <NTag
+              size="small"
+              :bordered="false"
+              :type="
+                dmlPreview.riskLevel === 'HIGH' ? 'error' : dmlPreview.riskLevel === 'MEDIUM' ? 'warning' : 'success'
+              "
+            >
+              风险等级：{{
+                dmlPreview.riskLevel === 'HIGH' ? '高风险' : dmlPreview.riskLevel === 'MEDIUM' ? '中风险' : '低风险'
+              }}
+            </NTag>
+            <NTag v-if="dmlPreview.lineageImpactCount > 0" size="small" :bordered="false" type="warning">
+              血缘下游影响 {{ dmlPreview.lineageImpactCount }} 表
+            </NTag>
+          </div>
+
+          <NAlert v-for="(w, i) in dmlPreview.warnings || []" :key="i" type="warning" :show-icon="false">
+            {{ w }}
+          </NAlert>
+
+          <div class="overflow-hidden rd-8px border border-slate-200/80 dark:border-white/10">
+            <SqlCodeEditor
+              :model-value="dmlPreview.generatedSql || ''"
+              :dialect="props.dialect"
+              readonly
+              min-height="150px"
+              max-height="260px"
+            />
+          </div>
+
+          <NInput
+            v-model:value="dmlSubmitReason"
+            size="small"
+            placeholder="填写数据变更原因与依据（将随审批单永久留痕）..."
+          />
+        </div>
+      </NSpin>
+      <template #footer>
+        <div class="flex justify-end gap-8px">
+          <NButton size="small" @click="dmlPreviewVisible = false">取消</NButton>
+          <NButton
+            size="small"
+            type="primary"
+            :disabled="!dmlPreview?.allowed"
+            :loading="dmlSubmitting"
+            @click="handleSubmitDmlTicket"
+          >
+            确认提交写变更审批单
+          </NButton>
+        </div>
+      </template>
+    </NModal>
   </div>
 </template>

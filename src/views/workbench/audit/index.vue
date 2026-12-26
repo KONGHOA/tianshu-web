@@ -34,7 +34,10 @@ const detailRow = ref<Api.Workbench.SqlAuditLog | null>(null);
 const actionLabelMap: Record<string, string> = {
   QUERY: '即席查询',
   EXPLAIN: '执行计划',
-  EXPORT: '离线导出'
+  EXPORT: '离线导出',
+  DDL_EXEC: '贯标建表/改表',
+  DML_EXEC: '受控行内改数',
+  IMPORT_EXEC: '批量质检导入'
 };
 
 const statusMetaMap: Record<string, { label: string; type: 'success' | 'error' | 'warning' }> = {

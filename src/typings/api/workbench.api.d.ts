@@ -181,5 +181,268 @@ declare namespace Api {
       total: number;
       rows: SqlAuditLog[];
     }
+
+    // ==================== Phase 2: 受控写变更审批、贯标建表比对与批量质检导入 ====================
+
+    type TicketType = 'DDL_CREATE' | 'DDL_ALTER' | 'DDL_DIFF' | 'DML_EDIT';
+    type TicketStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXECUTED' | 'FAILED' | 'CANCELLED';
+
+    interface DmlRowUpdateItem {
+      pkValues: Record<string, any>;
+      beforeValues?: Record<string, any>;
+      afterValues: Record<string, any>;
+    }
+
+    interface DmlEditPreviewParams {
+      dsId: CommonType.IdType;
+      dbName?: string;
+      schemaName?: string;
+      tableName: string;
+      inserts?: Record<string, any>[];
+      updates?: DmlRowUpdateItem[];
+      deletes?: Record<string, any>[];
+    }
+
+    interface DmlEditPreviewResp {
+      allowed: boolean;
+      denyReason?: string;
+      dsName?: string;
+      orgLayerCode?: string;
+      riskLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | string;
+      insertCount: number;
+      updateCount: number;
+      deleteCount: number;
+      lineageImpactCount: number;
+      generatedSql?: string;
+      diffRows?: Record<string, any>[];
+      warnings?: string[];
+    }
+
+    interface ChangeTicketSubmitParams {
+      ticketType: TicketType | string;
+      title: string;
+      dsId: CommonType.IdType;
+      dbName?: string;
+      schemaName?: string;
+      tableName?: string;
+      tableId?: CommonType.IdType | null;
+      orgLayerCode?: string;
+      sqlScript: string;
+      beforeAfterDiffJson?: string;
+      stdComplianceScore?: number;
+      submitReason?: string;
+    }
+
+    interface ChangeTicket {
+      ticketId: CommonType.IdType;
+      ticketNo: string;
+      ticketType: TicketType | string;
+      title: string;
+      dsId: CommonType.IdType;
+      dsName: string;
+      dbName?: string;
+      schemaName?: string;
+      tableName?: string;
+      orgLayerCode?: string;
+      sqlScript: string;
+      beforeAfterDiffJson?: string;
+      stdComplianceScore: number;
+      lineageImpactCount: number;
+      lineageImpactJson?: string;
+      riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | string;
+      status: TicketStatus | string;
+      submitterId: CommonType.IdType;
+      submitterName: string;
+      submitReason?: string;
+      reviewerId?: CommonType.IdType | null;
+      reviewerName?: string;
+      reviewComment?: string;
+      reviewTime?: string;
+      execTime?: string;
+      affectedRows: number;
+      execDurationMs: number;
+      execError?: string;
+      createTime?: string;
+    }
+
+    interface ChangeTicketPageResp {
+      totalCount: number;
+      pendingCount: number;
+      approvedCount: number;
+      executedCount: number;
+      rejectedOrFailedCount: number;
+      total: number;
+      rows: ChangeTicket[];
+    }
+
+    interface DataElementSuggest {
+      sourceType: 'ELEMENT' | 'PUBLIC_ITEM' | string;
+      code: string;
+      cnName: string;
+      suggestedColumnName: string;
+      dataType: string;
+      length?: number | null;
+      scale?: number | null;
+      defaultNotNull?: boolean;
+      fieldCategoryCode?: string;
+      sensitivityCategoryCode?: string;
+      maskStrategy?: string;
+      description?: string;
+    }
+
+    interface ColumnDesignItem {
+      columnName: string;
+      originalColumnName?: string;
+      dataType: string;
+      length?: number | null;
+      scale?: number | null;
+      primaryKey?: boolean;
+      nullable?: boolean;
+      defaultValue?: string;
+      comment?: string;
+      stdDeCode?: string;
+      fieldCategoryCode?: string;
+      sensitivityCategoryCode?: string;
+    }
+
+    interface IndexDesignItem {
+      indexName: string;
+      unique?: boolean;
+      columns: string[];
+    }
+
+    interface TableDesignParams {
+      dsId: CommonType.IdType;
+      dbName?: string;
+      schemaName?: string;
+      existingTableId?: CommonType.IdType | null;
+      tableName: string;
+      tableComment?: string;
+      orgLayerCode?: string;
+      columns: ColumnDesignItem[];
+      indexes?: IndexDesignItem[];
+    }
+
+    interface ComplianceCheckItem {
+      ruleName: string;
+      passed: boolean;
+      score: number;
+      maxScore: number;
+      detail: string;
+    }
+
+    interface LineageImpactBrief {
+      hop: number;
+      tableName: string;
+      displayName?: string;
+      dsName?: string;
+      orgLayerLabel?: string;
+      recordSensitivityLevel?: string;
+    }
+
+    interface TableDdlPreviewResp {
+      mode: 'CREATE' | 'ALTER' | string;
+      dialect: string;
+      writeBlocked: boolean;
+      blockReason?: string;
+      ddlSql: string;
+      complianceScore: number;
+      complianceChecks: ComplianceCheckItem[];
+      lineageImpactCount: number;
+      lineageImpacts: LineageImpactBrief[];
+      riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | string;
+    }
+
+    interface SchemaDiffParams {
+      sourceDsId: CommonType.IdType;
+      sourceSchemaName?: string;
+      sourceTableName?: string;
+      targetDsId: CommonType.IdType;
+      targetSchemaName?: string;
+      targetTableName?: string;
+    }
+
+    interface ColumnDiffItem {
+      columnName: string;
+      diffType: 'ADDED' | 'REMOVED' | 'MODIFIED' | string;
+      sourceSpec: string;
+      targetSpec: string;
+      detail: string;
+    }
+
+    interface TableDiffItem {
+      tableName: string;
+      diffType: 'ADDED' | 'REMOVED' | 'MODIFIED' | 'IDENTICAL' | string;
+      summary: string;
+      columnDiffs: ColumnDiffItem[];
+    }
+
+    interface SchemaDiffResp {
+      sourceLabel: string;
+      targetLabel: string;
+      targetDialect: string;
+      addedTableCount: number;
+      removedTableCount: number;
+      modifiedTableCount: number;
+      identicalTableCount: number;
+      tableDiffs: TableDiffItem[];
+      migrationDdl: string;
+    }
+
+    interface ImportColumnMapping {
+      sourceHeader: string;
+      targetColumn: string;
+      targetDataType?: string;
+      targetNotNull?: boolean;
+      targetPk?: boolean;
+      autoMatched?: boolean;
+    }
+
+    interface DirtyRowIssue {
+      rowIndex: number;
+      columnName: string;
+      dimension: string;
+      reason: string;
+    }
+
+    interface ImportPreviewResp {
+      writeBlocked: boolean;
+      blockReason?: string;
+      fileName: string;
+      fileFormat: string;
+      fileSizeBytes: number;
+      fileSha256: string;
+      totalRows: number;
+      validRows: number;
+      dirtyRows: number;
+      sourceHeaders: string[];
+      columnMappings: ImportColumnMapping[];
+      dirtyIssues: DirtyRowIssue[];
+      sampleRows: Record<string, any>[];
+    }
+
+    interface ImportJob {
+      jobId: CommonType.IdType;
+      dsId: CommonType.IdType;
+      dsName: string;
+      dbName?: string;
+      schemaName?: string;
+      tableName: string;
+      fileName: string;
+      fileFormat: string;
+      fileSizeBytes: number;
+      fileSha256: string;
+      totalRows: number;
+      validRows: number;
+      dirtyRows: number;
+      importedRows: number;
+      columnMappingJson?: string;
+      dirtyReportJson?: string;
+      status: 'COMPLETED' | 'PARTIAL_DIRTY' | 'BLOCKED' | 'FAILED' | string;
+      errorMsg?: string;
+      operatorName: string;
+      durationMs: number;
+      createTime?: string;
+    }
   }
 }

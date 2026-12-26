@@ -244,6 +244,8 @@ const routeMap: RouteMap = {
   "user-center": "/user-center",
   "workbench": "/workbench",
   "workbench_audit": "/workbench/audit",
+  "workbench_changes": "/workbench/changes",
+  "workbench_designer": "/workbench/designer",
   "workbench_sql": "/workbench/sql",
   "workflow": "/workflow",
   "workflow_category": "/workflow/category",

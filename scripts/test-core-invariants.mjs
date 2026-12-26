@@ -932,6 +932,50 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 14. Phase 2 贯标建表比对、批量质检导入、行内受控编辑与写变更审批单守卫 ----------
+{
+  const designerSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/designer/index.vue'), 'utf8');
+  const changesSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/changes/index.vue'), 'utf8');
+  const wbResultSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/workbench/sql/modules/workbench-result-panel.vue'),
+    'utf8'
+  );
+  const wbApiSrc = fs.readFileSync(path.join(rootDir, 'src/service/api/workbench/index.ts'), 'utf8');
+
+  assert.ok(
+    designerSrc.includes('SqlCodeEditor') &&
+      designerSrc.includes('fetchSuggestDataElements') &&
+      designerSrc.includes('fetchCompareSchemas') &&
+      designerSrc.includes('fetchPreviewBatchImport') &&
+      designerSrc.includes('NPopconfirm') &&
+      designerSrc.includes("hasAuth('workbench:ddl:submit')"),
+    'workbench/designer/index.vue 必须具备数据元联想、结构比对、6 维质检导入、NPopconfirm 确认与权限门控'
+  );
+  assert.ok(
+    changesSrc.includes('SqlCodeEditor') &&
+      changesSrc.includes("hasAuth('workbench:change:approve')") &&
+      changesSrc.includes("hasAuth('workbench:change:execute')") &&
+      changesSrc.includes('NPopconfirm') &&
+      changesSrc.includes('parsedLineageImpacts'),
+    'workbench/changes/index.vue 必须具备审批与执行双权门控、原子执行 NPopconfirm 二次确认及血缘影响展示'
+  );
+  assert.ok(
+    wbResultSrc.includes('fetchPreviewInlineDml') &&
+      wbResultSrc.includes('fetchSubmitChangeTicket') &&
+      wbResultSrc.includes("split('.').pop()"),
+    'workbench-result-panel.vue 行内受控编辑必须按裸表名去重识别带 Schema 前缀的单表并走审批单闭环'
+  );
+  assert.ok(
+    wbApiSrc.includes('postWorkbenchImportMultipart') && wbApiSrc.includes('notifySessionExpired'),
+    'service/api/workbench/index.ts 批量导入 multipart 请求必须拦截 401 触发会话过期提醒'
+  );
+  assert.equal(
+    /\bv-html\s*=|:global\(\.dark\)|GA\/T|GA\/DSJ|GADSJ/i.test(designerSrc + changesSrc),
+    false,
+    'Phase 2 工作台页面禁止使用 v-html、:global(.dark) 或暴露裸 GA/DSJ 标准编号'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1 智能数据工作台守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2 智能数据工作台守卫）\n'
 );
