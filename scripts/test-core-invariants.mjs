@@ -1064,8 +1064,11 @@ function transpileAndRun(source, extraGlobals = {}) {
       wbSqlSrc.includes('openTableDataTab') &&
       wbSqlSrc.includes('DbBrandIcon') &&
       wbSqlSrc.includes('resultPaneOpen') &&
-      wbSqlSrc.includes('treeContextOptions'),
-    'workbench/sql/index.vue 必须保持天枢统一 rd-12px 卡片外壳、Carbon 矢量图标体系、双击直开表数据 Tab、数据库品牌图标、结果自动折叠与右键菜单'
+      wbSqlSrc.includes('treeContextOptions') &&
+      wbSqlSrc.includes('treeDisplayPrefs') &&
+      wbSqlSrc.includes('showTableComment') &&
+      wbSqlSrc.includes('showColumnComment'),
+    'workbench/sql/index.vue 必须保持天枢统一 rd-12px 卡片外壳、Carbon 矢量图标体系、双击直开表数据 Tab、数据库品牌图标、结果自动折叠、右键菜单与对象树表/字段注释显示开关'
   );
   assert.ok(
     wbResultSrc.includes('flex-height') &&

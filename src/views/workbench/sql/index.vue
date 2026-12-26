@@ -121,7 +121,7 @@ function handleWindowResize() {
 
 // 左侧栏状态（独立像素宽度 + 拖拽调宽）
 const leftVisible = ref(true);
-const leftPanelWidth = ref(typeof window !== 'undefined' && window.innerWidth < 1480 ? 224 : 252);
+const leftPanelWidth = ref(typeof window !== 'undefined' && window.innerWidth < 1480 ? 224 : 268);
 const resizingLeft = ref(false);
 const leftPanel = ref<'assets' | 'scripts' | 'history'>('assets');
 const treeSearchOpen = ref(false);
@@ -164,6 +164,42 @@ const exporting = ref(false);
 const cursorMetrics = ref<SqlCursorMetrics>({ line: 1, col: 1, selectedChars: 0, totalLines: 1 });
 
 const EDITOR_THEME_STORAGE_KEY = 'tianshu_wb_sql_editor_theme_v1';
+const TREE_DISPLAY_STORAGE_KEY = 'tianshu_wb_sql_tree_display_v1';
+
+interface TreeDisplayPrefs {
+  showTableComment: boolean;
+  showColumnComment: boolean;
+  showColumnType: boolean;
+}
+
+function loadSavedTreeDisplayPrefs(): TreeDisplayPrefs {
+  const defaults: TreeDisplayPrefs = {
+    showTableComment: true,
+    showColumnComment: true,
+    showColumnType: false
+  };
+  try {
+    const raw = window.localStorage.getItem(TREE_DISPLAY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<TreeDisplayPrefs>;
+      return {
+        showTableComment: typeof parsed.showTableComment === 'boolean' ? parsed.showTableComment : true,
+        showColumnComment: typeof parsed.showColumnComment === 'boolean' ? parsed.showColumnComment : true,
+        showColumnType: typeof parsed.showColumnType === 'boolean' ? parsed.showColumnType : false
+      };
+    }
+  } catch {}
+  return defaults;
+}
+
+const treeDisplayPrefs = ref<TreeDisplayPrefs>(loadSavedTreeDisplayPrefs());
+
+function updateTreeDisplayPref(key: keyof TreeDisplayPrefs, val: boolean) {
+  treeDisplayPrefs.value = { ...treeDisplayPrefs.value, [key]: val };
+  try {
+    window.localStorage.setItem(TREE_DISPLAY_STORAGE_KEY, JSON.stringify(treeDisplayPrefs.value));
+  } catch {}
+}
 
 function loadSavedEditorTheme(): SqlEditorThemeKey {
   try {
@@ -950,7 +986,7 @@ function startResizeLeft(e: MouseEvent) {
       leftVisible.value = false;
       return;
     }
-    leftPanelWidth.value = Math.min(360, Math.max(180, next));
+    leftPanelWidth.value = Math.min(440, Math.max(180, next));
   };
   const onUp = () => {
     resizingLeft.value = false;
@@ -988,6 +1024,7 @@ interface TreeNodeMeta {
   dbName?: string;
   schemaName?: string;
   tableName?: string;
+  tableComment?: string;
   tableId?: CommonType.IdType;
   colType?: string;
   colComment?: string;
@@ -1004,6 +1041,7 @@ function toTreeOption(node: Api.Metadata.CatalogTreeNode, parentMeta?: TreeNodeM
     dbName: node.nodeType === 'DATABASE' ? node.label : parentMeta?.dbName,
     schemaName: node.nodeType === 'SCHEMA' ? node.label : parentMeta?.schemaName,
     tableName: isTable ? node.label : parentMeta?.tableName,
+    tableComment: isTable ? node.subLabel || '' : parentMeta?.tableComment,
     tableId: isTable ? node.id : parentMeta?.tableId
   };
   return {
@@ -1131,24 +1169,64 @@ function renderTreePrefix({ option }: { option: TreeOption }) {
 }
 
 function renderTreeLabel({ option }: { option: TreeOption }) {
-  const raw = option.raw as { nodeType?: string } | undefined;
+  const raw = option.raw as Api.Metadata.CatalogTreeNode | { nodeType?: string; subLabel?: string } | undefined;
   const meta = option.meta as TreeNodeMeta | undefined;
   const nt = raw?.nodeType || '';
   const count = Array.isArray(option.children) ? option.children.length : null;
+  const prefs = treeDisplayPrefs.value;
 
   if (nt === 'COLUMN') {
     const colLabel = String(option.label || '');
-    const colTitle = [colLabel, meta?.colType ? `(${meta.colType})` : '', meta?.colComment || '']
-      .filter(Boolean)
-      .join(' ');
-    return h('div', { class: 'flex min-w-0 w-full items-center justify-between gap-6px text-12px', title: colTitle }, [
-      h('span', { class: 'min-w-0 flex-1 truncate font-mono text-slate-700 dark:text-slate-200' }, colLabel),
-      meta?.colType
+    const colComment = (meta?.colComment || '').trim();
+    const showComment = prefs.showColumnComment && Boolean(colComment);
+    const showType = prefs.showColumnType && Boolean(meta?.colType);
+    const colTitle = [colLabel, meta?.colType ? `(${meta.colType})` : '', colComment].filter(Boolean).join(' · ');
+    return h('div', { class: 'flex min-w-0 w-full items-center gap-6px text-12px', title: colTitle }, [
+      h(
+        'span',
+        {
+          class:
+            showComment || showType
+              ? 'shrink-0 max-w-132px truncate font-mono text-slate-700 dark:text-slate-200'
+              : 'min-w-0 flex-1 truncate font-mono text-slate-700 dark:text-slate-200'
+        },
+        colLabel
+      ),
+      showComment
+        ? h('span', { class: 'min-w-0 flex-1 truncate text-11.5px text-slate-500 dark:text-slate-400' }, colComment)
+        : null,
+      showType
         ? h(
             'span',
-            { class: 'shrink-0 max-w-72px truncate text-11px text-slate-500 uppercase font-mono dark:text-slate-400' },
-            meta.colType
+            {
+              class: `${showComment ? 'shrink-0' : 'ml-auto shrink-0'} max-w-68px truncate text-11px text-slate-500 uppercase font-mono dark:text-slate-400`
+            },
+            meta?.colType
           )
+        : null
+    ]);
+  }
+
+  if (nt === 'TABLE') {
+    const tblLabel = String(option.label || '');
+    const tblComment = (meta?.tableComment || raw?.subLabel || '').trim();
+    const showComment = prefs.showTableComment && Boolean(tblComment) && tblComment !== tblLabel;
+    const tblTitle = [tblLabel, tblComment && tblComment !== tblLabel ? tblComment : ''].filter(Boolean).join(' · ');
+    return h('div', { class: 'flex min-w-0 w-full items-center gap-6px text-12.5px', title: tblTitle }, [
+      h(
+        'span',
+        {
+          class: showComment
+            ? 'shrink-0 max-w-132px truncate text-slate-700 dark:text-slate-200'
+            : 'min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200'
+        },
+        tblLabel
+      ),
+      showComment
+        ? h('span', { class: 'min-w-0 flex-1 truncate text-11.5px text-slate-500 dark:text-slate-400' }, tblComment)
+        : null,
+      count !== null
+        ? h('span', { class: 'shrink-0 text-11px text-slate-500 tabular-nums dark:text-slate-400' }, String(count))
         : null
     ]);
   }
@@ -1358,9 +1436,11 @@ const filteredTreeState = computed(() => {
     const out: TreeOption[] = [];
     for (const n of nodes) {
       const children = Array.isArray(n.children) ? filterNodes(n.children) : undefined;
-      const hit = String(n.label || '')
-        .toLowerCase()
-        .includes(kw);
+      const meta = n.meta as TreeNodeMeta | undefined;
+      const raw = n.raw as { subLabel?: string } | undefined;
+      const hit = [n.label, meta?.tableComment, meta?.colComment, raw?.subLabel]
+        .filter(Boolean)
+        .some(text => String(text).toLowerCase().includes(kw));
       if (hit) hits += 1;
       if (hit || (children && children.length > 0)) {
         out.push({ ...n, children });
@@ -1718,6 +1798,44 @@ onBeforeUnmount(() => {
                 </template>
                 定位当前激活标签页所属数据源
               </NTooltip>
+              <NPopover v-if="leftPanel === 'assets'" trigger="click" placement="bottom-start">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="wb-icon-btn"
+                    title="树结构显示设置（表注释 / 字段注释 / 字段类型）"
+                    aria-label="树结构显示设置"
+                  >
+                    <IconCarbonSettings class="h-14px w-14px" />
+                  </button>
+                </template>
+                <div class="w-184px flex flex-col gap-8px text-12px">
+                  <div class="text-12px text-slate-800 font-600 dark:text-slate-100">树结构显示设置</div>
+                  <NCheckbox
+                    :checked="treeDisplayPrefs.showTableComment"
+                    @update:checked="v => updateTreeDisplayPref('showTableComment', v)"
+                  >
+                    显示表注释
+                  </NCheckbox>
+                  <NCheckbox
+                    :checked="treeDisplayPrefs.showColumnComment"
+                    @update:checked="v => updateTreeDisplayPref('showColumnComment', v)"
+                  >
+                    显示字段注释
+                  </NCheckbox>
+                  <NCheckbox
+                    :checked="treeDisplayPrefs.showColumnType"
+                    @update:checked="v => updateTreeDisplayPref('showColumnType', v)"
+                  >
+                    显示字段类型
+                  </NCheckbox>
+                  <div
+                    class="border-t border-slate-200/75 pt-6px text-11px text-slate-500 dark:border-white/8 dark:text-slate-400"
+                  >
+                    支持拖拽右侧边界加宽对象树
+                  </div>
+                </div>
+              </NPopover>
               <NButton
                 v-if="leftPanel === 'scripts' && canManageScript"
                 size="tiny"
