@@ -120,6 +120,10 @@ export const INT_TERM_GLOSSARY = {
   p75_latency: {
     title: '通道健康检测延迟',
     desc: '周期性检测源库与引擎连通耗时；P75 表示 75% 的检测耗时低于该值，更能反映常态响应速度。'
+  },
+  lob_to_oss: {
+    title: '大字段转存对象存储',
+    desc: '将源表 BLOB/CLOB/二进制大字段自动上传至对象存储并按 SHA-256 去重，仅把解耦链接回写至目标库，批同步与实时流统一生效。'
   }
 } as const satisfies Record<string, IntTermEntry>;
 
@@ -220,6 +224,35 @@ export const CONNECTOR_TYPE_OPTIONS = [
   { label: 'HTTP / REST 接口', value: 'HTTP' },
   { label: 'S3 对象存储', value: 'S3' }
 ];
+
+export const LOB_LINK_FORMAT_OPTIONS = [
+  { label: '标准解耦链接（oss://配置/桶/路径，推荐）', value: 'OSS_URI' },
+  { label: '仅对象相对路径（ObjectKey）', value: 'OBJECT_KEY' },
+  { label: '完整 HTTP 访问地址', value: 'HTTP_URL' }
+];
+
+export const LOB_KEY_STRATEGY_OPTIONS = [
+  { label: '内容指纹去重（SHA-256 两级散列，推荐）', value: 'CAS_HASH' },
+  { label: '主键分层路径（按主键目录归档）', value: 'PK_BASED' }
+];
+
+export const LOB_OVERSIZE_POLICY_OPTIONS = [
+  { label: '超限报错阻断（FAIL）', value: 'FAIL' },
+  { label: '跳过卸载保留原值（SKIP）', value: 'SKIP' },
+  { label: '超限置空继续（NULL）', value: 'NULL' }
+];
+
+export const LOB_TOAST_POLICY_OPTIONS = [
+  { label: '未变更大字段置空防误传（推荐）', value: 'KEEP_NULL' },
+  { label: '透传原始占位符', value: 'PASSTHROUGH' }
+];
+
+const LIKELY_LOB_TYPE_RE =
+  /(?:^|[^a-z])(blob|longblob|mediumblob|tinyblob|clob|nclob|bytea|binary|varbinary|longvarbinary|image|longtext|mediumtext|raw|bfile|bytes)(?:$|[^a-z])/i;
+
+export function isLikelyLobType(dataType?: string): boolean {
+  return Boolean(dataType && LIKELY_LOB_TYPE_RE.test(dataType.trim()));
+}
 
 export const FORMAT_TYPE_OPTIONS = [
   { label: 'JSON', value: 'json' },
@@ -419,6 +452,33 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         role: 'transform',
         desc: '从 JSON 报文抽取嵌套属性列',
         defaultConfig: { columns: [] }
+      },
+      {
+        type: 'LobToOss',
+        label: '大字段转存对象存储',
+        role: 'transform',
+        desc: 'BLOB/CLOB/二进制卸载至对象存储并回写链接（批流同源）',
+        defaultConfig: {
+          ossConfigId: null,
+          ossConfigKey: '',
+          bucket: '',
+          prefix: 'tianshu-lob',
+          fields: [],
+          linkFormat: 'OSS_URI',
+          keyStrategy: 'CAS_HASH',
+          pkField: '',
+          minBytes: 0,
+          maxBytes: 52428800,
+          oversizePolicy: 'FAIL',
+          compressClob: false,
+          decodeBase64: false,
+          checkRemoteHead: false,
+          uploadThreads: 4,
+          emitSizeCol: false,
+          emitHashCol: false,
+          emitMimeCol: false,
+          toastUnchangedPolicy: 'KEEP_NULL'
+        }
       }
     ]
   },

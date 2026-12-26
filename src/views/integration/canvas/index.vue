@@ -25,6 +25,7 @@ import {
   fetchDryRunIntJob,
   fetchIntJobDetail,
   fetchIntJobTemplates,
+  fetchIntOssConfigs,
   fetchIntPreviewCron,
   fetchIntVirtualTableList,
   fetchIntZetaOptionRules,
@@ -43,6 +44,10 @@ import {
   FORMAT_TYPE_OPTIONS,
   JOB_MODE_LABEL,
   JOB_MODE_OPTIONS,
+  LOB_KEY_STRATEGY_OPTIONS,
+  LOB_LINK_FORMAT_OPTIONS,
+  LOB_OVERSIZE_POLICY_OPTIONS,
+  LOB_TOAST_POLICY_OPTIONS,
   MISSED_FIRE_OPTIONS,
   PIPELINE_STAGE_OPTIONS,
   type PaletteOperator,
@@ -52,7 +57,8 @@ import {
   SUBMIT_CHANNEL_SHORT,
   SYNC_TYPE_OPTIONS,
   formatOrgLayerLabel,
-  getOperatorLabel
+  getOperatorLabel,
+  isLikelyLobType
 } from '../components/int-constants';
 import IntTermHelp from '../components/int-term-help.vue';
 import StFlowNode, { type StNodeCardData } from '../components/st-flow-node.vue';
@@ -97,6 +103,7 @@ function startEditTitle() {
 // 渐进披露与交互辅助状态
 const showAdvancedRead = ref(false);
 const showModelDdl = ref(false);
+const showLobAdvanced = ref(false);
 const paletteOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >= 1360);
 const showCanvasHints = ref(false);
 const codeSplitMode = ref<'split' | 'hocon' | 'ds'>('split');
@@ -140,6 +147,7 @@ const codeSets = ref<Api.GovernanceStandard.StdCodeSet[]>([]);
 const dataElements = ref<Api.GovernanceStandard.StdDataElement[]>([]);
 const zetaClusters = ref<Api.MonitorEngine.SelectableEngineCluster[]>([]);
 const dsClusters = ref<Api.MonitorEngine.SelectableEngineCluster[]>([]);
+const ossConfigs = ref<Api.Integration.OssConfigOption[]>([]);
 const tablesByDs = ref<Record<string, Api.Metadata.MetaTableListItem[]>>({});
 const referencesLoaded = ref(false);
 let lastRouteInitKey = '';
@@ -218,6 +226,27 @@ const form = reactive({
 });
 
 const fieldMappings = ref<FieldMappingRow[]>([]);
+const lobOffloadForm = reactive({
+  enabled: false,
+  ossConfigId: null as CommonType.IdType | null,
+  ossConfigKey: '',
+  bucket: '',
+  prefix: 'tianshu-lob',
+  fields: [] as string[],
+  linkFormat: 'OSS_URI',
+  keyStrategy: 'CAS_HASH',
+  pkField: '',
+  minBytes: 0,
+  maxBytes: 52428800,
+  oversizePolicy: 'FAIL',
+  compressClob: false,
+  decodeBase64: false,
+  checkRemoteHead: false,
+  emitSizeCol: false,
+  emitHashCol: false,
+  emitMimeCol: false,
+  toastUnchangedPolicy: 'KEEP_NULL'
+});
 const dagNodes = ref<Api.Integration.DagNode[]>([]);
 const dagEdges = ref<Api.Integration.DagEdge[]>([]);
 const selectedNodeId = ref<string | null>(null);
@@ -325,6 +354,26 @@ const dsClusterOptions = computed(() =>
   dsClusters.value.map(c => ({ label: `${c.clusterName} [${c.healthStatus}]`, value: c.clusterId }))
 );
 
+const ossConfigOptions = computed(() =>
+  ossConfigs.value.map(c => ({
+    label: `${c.configKey} · ${c.bucketName} (${c.endpoint})${c.isDefault ? ' [默认]' : ''}`,
+    value: c.ossConfigId
+  }))
+);
+
+const detectedWizardLobFields = computed(() =>
+  fieldMappings.value.filter(f => f.sourceField.trim() && isLikelyLobType(f.sourceType)).map(f => f.sourceField.trim())
+);
+
+const wizardFieldSelectOptions = computed(() =>
+  fieldMappings.value
+    .filter(f => f.sourceField.trim())
+    .map(f => ({
+      label: f.sourceType ? `${f.sourceField} (${f.sourceType})` : f.sourceField,
+      value: f.sourceField.trim()
+    }))
+);
+
 const ROLE_MAP: Record<string, StNodeCardData['role']> = {};
 SEATUNNEL_OPERATOR_GROUPS.forEach(g => {
   g.items.forEach(item => {
@@ -343,6 +392,11 @@ function inferRole(type: string): StNodeCardData['role'] {
 
 function summarizeNodeConfig(n: Api.Integration.DagNode): string {
   const c = n.config || {};
+  if (n.type === 'LobToOss') {
+    const fList = Array.isArray(c.fields) ? c.fields.filter(Boolean) : [];
+    const targetTag = c.ossConfigKey || c.bucket || '对象存储';
+    return `${targetTag} · ${fList.length ? `${fList.length}列` : '自动识别'} [${c.linkFormat || 'OSS_URI'}]`;
+  }
   if (c.tableName) return String(c.tableName);
   if (c.topic) return `topic: ${c.topic}`;
   if (c.index) return `index: ${c.index}`;
@@ -411,6 +465,70 @@ const selectedNodeSchema = computed<Api.Integration.NodeSchemaState | null>(() =
   return compileResult.value.schemas[selectedNodeId.value] || null;
 });
 
+const selectedLobUpstreamFieldOptions = computed(() => {
+  const cols = selectedNodeSchema.value?.inputColumns || [];
+  if (cols.length) {
+    return cols.map(c => ({ label: `${c.name} (${c.type})`, value: c.name }));
+  }
+  return wizardFieldSelectOptions.value;
+});
+
+function handleWizardOssConfigSelect(ossConfigId: CommonType.IdType | null) {
+  lobOffloadForm.ossConfigId = ossConfigId;
+  const hit = ossConfigs.value.find(c => String(c.ossConfigId) === String(ossConfigId));
+  if (hit) {
+    lobOffloadForm.ossConfigKey = hit.configKey;
+    lobOffloadForm.bucket = hit.bucketName;
+    if (hit.prefix) lobOffloadForm.prefix = hit.prefix;
+  }
+}
+
+function handleWizardLobToggle(val: boolean) {
+  lobOffloadForm.enabled = val;
+  if (val && !lobOffloadForm.ossConfigId && ossConfigs.value.length) {
+    const def = ossConfigs.value.find(c => c.isDefault) || ossConfigs.value[0];
+    if (def) handleWizardOssConfigSelect(def.ossConfigId);
+  }
+  if (val && !lobOffloadForm.fields.length && detectedWizardLobFields.value.length) {
+    lobOffloadForm.fields = [...detectedWizardLobFields.value];
+  }
+}
+
+function autoDetectWizardLobFields() {
+  if (!detectedWizardLobFields.value.length) {
+    window.$message?.info('当前源表未检测到 BLOB/CLOB/二进制类型列，可手工下拉勾选任意文本/大字段');
+    return;
+  }
+  lobOffloadForm.fields = [...detectedWizardLobFields.value];
+  handleWizardLobToggle(true);
+  window.$message?.success(`已自动勾选 ${detectedWizardLobFields.value.length} 个大字段并启用对象存储转存`);
+}
+
+function handleNodeOssConfigSelect(ossConfigId: CommonType.IdType | null) {
+  if (!selectedNode.value) return;
+  selectedNode.value.config.ossConfigId = ossConfigId;
+  const hit = ossConfigs.value.find(c => String(c.ossConfigId) === String(ossConfigId));
+  if (hit) {
+    selectedNode.value.config.ossConfigKey = hit.configKey;
+    selectedNode.value.config.bucket = hit.bucketName;
+    if (hit.prefix) selectedNode.value.config.prefix = hit.prefix;
+  }
+}
+
+function autoDetectNodeLobFields() {
+  if (!selectedNode.value) return;
+  const cols = selectedNodeSchema.value?.inputColumns || [];
+  const detected = cols.length
+    ? cols.filter(c => isLikelyLobType(c.type)).map(c => c.name)
+    : detectedWizardLobFields.value;
+  if (!detected.length) {
+    window.$message?.info('上游列中未检测到 BLOB/CLOB/二进制列，可手动添加或留空由运行时自动识别');
+    return;
+  }
+  selectedNode.value.config.fields = [...detected];
+  window.$message?.success(`已自动识别并填入 ${detected.length} 个大字段`);
+}
+
 const selectedNodeSnippet = computed<string>(() => {
   if (!selectedNodeId.value || !compileResult.value?.nodeSnippets) return '';
   return compileResult.value.nodeSnippets[selectedNodeId.value] || '';
@@ -435,20 +553,29 @@ const filteredPaletteGroups = computed(() => {
 });
 
 function originTagColor(tag: string): 'default' | 'info' | 'success' | 'warning' | 'error' {
-  if (tag === 'GA240') return 'warning';
-  if (tag === 'GA_DICT' || tag === 'GA201') return 'success';
-  if (tag === 'DIRTY_META') return 'error';
-  if (tag === 'SOURCE') return 'info';
+  if (tag === 'GA240' || tag === 'OFFLOADED') return 'warning';
+  if (tag === 'GA_DICT' || tag === 'GA201' || tag === 'ADDED' || tag === 'TRANSCODED') return 'success';
+  if (tag === 'DIRTY_META' || tag === 'DIRTY') return 'error';
+  if (tag === 'SOURCE' || tag === 'ENCRYPTED' || tag === 'MASKED') return 'info';
   return 'default';
 }
 
 function originTagLabel(tag: string): string {
   const map: Record<string, string> = {
     SOURCE: '源表透传',
+    INHERITED: '上游继承',
+    ADDED: '伴生衍生列',
+    RENAMED: '映射改名',
+    CLEANED: '清洗列',
+    ENCRYPTED: '加密列',
+    MASKED: '脱敏列',
+    TRANSCODED: '标准落码',
+    OFFLOADED: '对象存储外链',
     GA240: '管理公共列',
     GA201: '双轨归一化',
     GA_DICT: '标准落码',
     DIRTY_META: '异常诊断列',
+    DIRTY: '异常诊断列',
     TRANSFORM: '变换衍生',
     VIRTUAL: '虚拟表定义'
   };
@@ -751,7 +878,7 @@ async function handlePreviewCron() {
 
 async function loadReferences() {
   if (referencesLoaded.value) return;
-  const [tplRes, dsRes, vtRes, modelRes, csRes, deRes, zRes, dRes] = await Promise.all([
+  const [tplRes, dsRes, vtRes, modelRes, csRes, deRes, zRes, dRes, ossRes] = await Promise.all([
     fetchIntJobTemplates(),
     fetchGetDatasourceList({ pageNum: 1, pageSize: 200 }),
     fetchIntVirtualTableList(),
@@ -759,7 +886,8 @@ async function loadReferences() {
     fetchStdCodeSetPage({ pageNum: 1, pageSize: 100 }),
     fetchStdDataElementPage({ pageNum: 1, pageSize: 100 }),
     fetchSelectableEngineClusters('SEATUNNEL_ZETA'),
-    fetchSelectableEngineClusters('DOLPHINSCHEDULER')
+    fetchSelectableEngineClusters('DOLPHINSCHEDULER'),
+    fetchIntOssConfigs()
   ]);
   if (!tplRes.error && tplRes.data) templates.value = tplRes.data || [];
   if (!dsRes.error && dsRes.data) datasources.value = dsRes.data.rows || [];
@@ -769,6 +897,7 @@ async function loadReferences() {
   if (!deRes.error && deRes.data) dataElements.value = deRes.data.rows || [];
   if (!zRes.error && zRes.data) zetaClusters.value = zRes.data || [];
   if (!dRes.error && dRes.data) dsClusters.value = dRes.data || [];
+  if (!ossRes.error && ossRes.data) ossConfigs.value = ossRes.data || [];
   referencesLoaded.value = true;
 }
 
@@ -865,7 +994,8 @@ function buildPayload(forceSynthesizeFromForm = false) {
       cdcServerId: form.cdcServerId,
       cdcDatabaseNames: form.cdcDatabaseNames,
       cdcSchemaNames: form.cdcSchemaNames,
-      ignoreTmpFile: form.ignoreTmpFile
+      ignoreTmpFile: form.ignoreTmpFile,
+      ...(lobOffloadForm.enabled ? { lobOffload: { ...lobOffloadForm, fields: [...lobOffloadForm.fields] } } : {})
     },
     fieldMappingsJson: fieldMappings.value.filter(f => f.sourceField.trim()),
     dagNodesJson: useCanvasDag ? dagNodes.value : [],
@@ -1220,6 +1350,27 @@ function resetNewJobForm() {
   sourceMode.value = 'TABLE';
   ddlPreview.value = null;
   fieldMappings.value = [];
+  Object.assign(lobOffloadForm, {
+    enabled: false,
+    ossConfigId: null,
+    ossConfigKey: '',
+    bucket: '',
+    prefix: 'tianshu-lob',
+    fields: [],
+    linkFormat: 'OSS_URI',
+    keyStrategy: 'CAS_HASH',
+    pkField: '',
+    minBytes: 0,
+    maxBytes: 52428800,
+    oversizePolicy: 'FAIL',
+    compressClob: false,
+    decodeBase64: false,
+    checkRemoteHead: false,
+    emitSizeCol: false,
+    emitHashCol: false,
+    emitMimeCol: false,
+    toastUnchangedPolicy: 'KEEP_NULL'
+  });
   dagNodes.value = [];
   dagEdges.value = [];
   selectedNodeId.value = null;
@@ -1290,6 +1441,28 @@ async function loadExistingJob(jobId: CommonType.IdType) {
     form.cdcDatabaseNames = String(wiz.cdcDatabaseNames ?? strategy.databaseNames ?? '');
     form.cdcSchemaNames = String(wiz.cdcSchemaNames ?? strategy.schemaNames ?? '');
     form.ignoreTmpFile = wiz.ignoreTmpFile !== false;
+    const savedLob = wiz.lobOffload as Record<string, any> | undefined;
+    Object.assign(lobOffloadForm, {
+      enabled: Boolean(savedLob?.enabled),
+      ossConfigId: savedLob?.ossConfigId ?? null,
+      ossConfigKey: String(savedLob?.ossConfigKey || ''),
+      bucket: String(savedLob?.bucket || ''),
+      prefix: String(savedLob?.prefix || 'tianshu-lob'),
+      fields: Array.isArray(savedLob?.fields) ? savedLob.fields.map(String) : [],
+      linkFormat: String(savedLob?.linkFormat || 'OSS_URI'),
+      keyStrategy: String(savedLob?.keyStrategy || 'CAS_HASH'),
+      pkField: String(savedLob?.pkField || ''),
+      minBytes: Number(savedLob?.minBytes ?? 0),
+      maxBytes: Number(savedLob?.maxBytes ?? 52428800),
+      oversizePolicy: String(savedLob?.oversizePolicy || 'FAIL'),
+      compressClob: Boolean(savedLob?.compressClob),
+      decodeBase64: Boolean(savedLob?.decodeBase64),
+      checkRemoteHead: Boolean(savedLob?.checkRemoteHead),
+      emitSizeCol: Boolean(savedLob?.emitSizeCol),
+      emitHashCol: Boolean(savedLob?.emitHashCol),
+      emitMimeCol: Boolean(savedLob?.emitMimeCol),
+      toastUnchangedPolicy: String(savedLob?.toastUnchangedPolicy || 'KEEP_NULL')
+    });
 
     fieldMappings.value = (data.latestVersion?.fieldMappingsJson || []).map(item => ({
       sourceField: String(item.sourceField || ''),
@@ -2498,6 +2671,180 @@ onActivated(() => {
                     </div>
                   </div>
                 </section>
+
+                <!-- 大字段（BLOB / CLOB / 二进制）对象存储卸载配置卡片（批同步与实时流统一生效） -->
+                <section class="ts-card flex flex-col">
+                  <div class="ts-card-header">
+                    <div class="flex flex-wrap items-center gap-8px">
+                      <icon-carbon-cloud-upload class="text-16px text-[#2563EB] dark:text-blue-400" />
+                      <h3 class="m-0 text-14px text-[#0F172A] font-600 leading-tight dark:text-[#F1F5F9]">
+                        大字段转存对象存储
+                      </h3>
+                      <IntTermHelp term="lob_to_oss" />
+                      <NTag v-if="detectedWizardLobFields.length" size="small" :bordered="false" type="warning">
+                        检测到 {{ detectedWizardLobFields.length }} 个大字段
+                      </NTag>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-8px">
+                      <NButton
+                        v-if="detectedWizardLobFields.length && !lobOffloadForm.enabled"
+                        size="tiny"
+                        type="primary"
+                        secondary
+                        :disabled="isAdvancedTopology"
+                        @click="autoDetectWizardLobFields"
+                      >
+                        一键开启并勾选
+                      </NButton>
+                      <NSwitch
+                        :value="lobOffloadForm.enabled"
+                        size="small"
+                        :disabled="isAdvancedTopology"
+                        @update:value="handleWizardLobToggle"
+                      />
+                    </div>
+                  </div>
+
+                  <div v-if="lobOffloadForm.enabled" class="p-14px">
+                    <NForm label-placement="top" size="small" :show-feedback="false">
+                      <NGrid :cols="2" :x-gap="14" :y-gap="10">
+                        <NFormItemGi label="目标对象存储配置">
+                          <NSelect
+                            :value="lobOffloadForm.ossConfigId"
+                            :options="ossConfigOptions"
+                            clearable
+                            filterable
+                            :disabled="isAdvancedTopology"
+                            placeholder="选择平台已登记的对象存储（MinIO / S3 / OSS）"
+                            @update:value="handleWizardOssConfigSelect"
+                          />
+                        </NFormItemGi>
+                        <NFormItemGi label="待转存大字段（留空自动识别二进制列）">
+                          <div class="w-full flex items-center gap-6px">
+                            <NSelect
+                              v-model:value="lobOffloadForm.fields"
+                              multiple
+                              filterable
+                              tag
+                              clearable
+                              :disabled="isAdvancedTopology"
+                              :options="wizardFieldSelectOptions"
+                              placeholder="勾选或输入 BLOB/CLOB 列名"
+                              class="flex-1"
+                            />
+                            <NButton
+                              size="small"
+                              secondary
+                              :disabled="isAdvancedTopology"
+                              @click="autoDetectWizardLobFields"
+                            >
+                              自动识别
+                            </NButton>
+                          </div>
+                        </NFormItemGi>
+                        <NFormItemGi label="回写数据库链接格式">
+                          <NSelect
+                            v-model:value="lobOffloadForm.linkFormat"
+                            :disabled="isAdvancedTopology"
+                            :options="LOB_LINK_FORMAT_OPTIONS"
+                          />
+                        </NFormItemGi>
+                        <NFormItemGi label="对象路径命名与去重策略">
+                          <NSelect
+                            v-model:value="lobOffloadForm.keyStrategy"
+                            :disabled="isAdvancedTopology"
+                            :options="LOB_KEY_STRATEGY_OPTIONS"
+                          />
+                        </NFormItemGi>
+                      </NGrid>
+
+                      <div class="mt-10px flex flex-wrap items-center justify-between gap-10px">
+                        <div
+                          class="flex flex-wrap items-center gap-14px text-12.5px text-[#334155] dark:text-[#CBD5E1]"
+                        >
+                          <span class="text-12px text-[#64748B] font-600 dark:text-[#94A3B8]">伴生元数据列：</span>
+                          <NCheckbox v-model:checked="lobOffloadForm.emitSizeCol" :disabled="isAdvancedTopology">
+                            文件大小（_size）
+                          </NCheckbox>
+                          <NCheckbox v-model:checked="lobOffloadForm.emitHashCol" :disabled="isAdvancedTopology">
+                            SHA-256 指纹（_hash）
+                          </NCheckbox>
+                          <NCheckbox v-model:checked="lobOffloadForm.emitMimeCol" :disabled="isAdvancedTopology">
+                            媒体类型（_mime）
+                          </NCheckbox>
+                        </div>
+                        <NButton size="tiny" quaternary @click="showLobAdvanced = !showLobAdvanced">
+                          {{ showLobAdvanced ? '收起高级阈值与流式选项' : '展开高级阈值与流式选项' }}
+                        </NButton>
+                      </div>
+
+                      <div
+                        v-if="showLobAdvanced"
+                        class="mt-10px rd-8px border border-[#0F172A]/[0.07] bg-[#F8FAFC] p-12px dark:border-white/10 dark:bg-white/[0.02]"
+                      >
+                        <NGrid :cols="3" :x-gap="12" :y-gap="10">
+                          <NFormItemGi label="目标存储桶（可选覆盖）">
+                            <NInput
+                              v-model:value="lobOffloadForm.bucket"
+                              :disabled="isAdvancedTopology"
+                              placeholder="默认沿用对象存储配置"
+                            />
+                          </NFormItemGi>
+                          <NFormItemGi label="路径根前缀">
+                            <NInput
+                              v-model:value="lobOffloadForm.prefix"
+                              :disabled="isAdvancedTopology"
+                              placeholder="tianshu-lob"
+                            />
+                          </NFormItemGi>
+                          <NFormItemGi label="超限处理策略">
+                            <NSelect
+                              v-model:value="lobOffloadForm.oversizePolicy"
+                              :disabled="isAdvancedTopology"
+                              :options="LOB_OVERSIZE_POLICY_OPTIONS"
+                            />
+                          </NFormItemGi>
+                          <NFormItemGi label="最小转存阈值（字节）">
+                            <NInputNumber
+                              v-model:value="lobOffloadForm.minBytes"
+                              :min="0"
+                              :step="1024"
+                              :disabled="isAdvancedTopology"
+                              class="w-full"
+                            />
+                          </NFormItemGi>
+                          <NFormItemGi label="单对象上限（字节）">
+                            <NInputNumber
+                              v-model:value="lobOffloadForm.maxBytes"
+                              :min="1024"
+                              :step="1048576"
+                              :disabled="isAdvancedTopology"
+                              class="w-full"
+                            />
+                          </NFormItemGi>
+                          <NFormItemGi label="实时流未变更大字段保护">
+                            <NSelect
+                              v-model:value="lobOffloadForm.toastUnchangedPolicy"
+                              :disabled="isAdvancedTopology"
+                              :options="LOB_TOAST_POLICY_OPTIONS"
+                            />
+                          </NFormItemGi>
+                        </NGrid>
+                        <div class="mt-8px flex flex-wrap items-center gap-16px">
+                          <NCheckbox v-model:checked="lobOffloadForm.compressClob" :disabled="isAdvancedTopology">
+                            CLOB 大文本先 GZIP 压缩
+                          </NCheckbox>
+                          <NCheckbox v-model:checked="lobOffloadForm.decodeBase64" :disabled="isAdvancedTopology">
+                            Base64 字符串解码后上传
+                          </NCheckbox>
+                          <NCheckbox v-model:checked="lobOffloadForm.checkRemoteHead" :disabled="isAdvancedTopology">
+                            跨批次远端 HEAD 去重
+                          </NCheckbox>
+                        </div>
+                      </div>
+                    </NForm>
+                  </div>
+                </section>
               </div>
 
               <!-- ===== 视图 ②：全幅沉浸式拓扑画布（可折叠停靠算子库 + 缩放控件固定左下角，永不压盖节点） ===== -->
@@ -3301,6 +3648,108 @@ onActivated(() => {
                         <NInput v-model:value="selectedNode.config.sjmgjb" />
                       </NFormItem>
                       <NFormItem label="备注标识"><NInput v-model:value="selectedNode.config.bz" /></NFormItem>
+                    </template>
+
+                    <template v-if="selectedNode.type === 'LobToOss'">
+                      <NFormItem>
+                        <template #label>
+                          <IntTermHelp term="lob_to_oss" label="目标对象存储配置" />
+                        </template>
+                        <NSelect
+                          :value="selectedNode.config.ossConfigId"
+                          :options="ossConfigOptions"
+                          clearable
+                          filterable
+                          placeholder="选择已登记对象存储（MinIO / S3 / OSS）"
+                          @update:value="handleNodeOssConfigSelect"
+                        />
+                      </NFormItem>
+                      <NFormItem label="待转存大字段（留空自动识别二进制列）">
+                        <div class="w-full flex items-center gap-6px">
+                          <NSelect
+                            v-model:value="selectedNode.config.fields"
+                            multiple
+                            filterable
+                            tag
+                            clearable
+                            :options="selectedLobUpstreamFieldOptions"
+                            placeholder="勾选或输入 BLOB/CLOB 列名"
+                            class="flex-1"
+                          />
+                          <NButton size="small" secondary @click="autoDetectNodeLobFields">自动识别</NButton>
+                        </div>
+                      </NFormItem>
+                      <NGrid :cols="2" :x-gap="10">
+                        <NFormItemGi label="存储桶（可选覆盖）">
+                          <NInput v-model:value="selectedNode.config.bucket" placeholder="沿用对象存储默认桶" />
+                        </NFormItemGi>
+                        <NFormItemGi label="对象路径前缀">
+                          <NInput v-model:value="selectedNode.config.prefix" placeholder="tianshu-lob" />
+                        </NFormItemGi>
+                      </NGrid>
+                      <NFormItem label="回写数据库链接格式">
+                        <NSelect v-model:value="selectedNode.config.linkFormat" :options="LOB_LINK_FORMAT_OPTIONS" />
+                      </NFormItem>
+                      <NFormItem label="对象 Key 命名与去重策略">
+                        <NSelect v-model:value="selectedNode.config.keyStrategy" :options="LOB_KEY_STRATEGY_OPTIONS" />
+                      </NFormItem>
+                      <NFormItem v-if="selectedNode.config.keyStrategy === 'PK_BASED'" label="主键列名（留空自动提取）">
+                        <NInput v-model:value="selectedNode.config.pkField" placeholder="如 id" />
+                      </NFormItem>
+                      <NGrid :cols="2" :x-gap="10">
+                        <NFormItemGi label="最小转存阈值（字节）">
+                          <NInputNumber
+                            v-model:value="selectedNode.config.minBytes"
+                            :min="0"
+                            :step="1024"
+                            class="w-full"
+                          />
+                        </NFormItemGi>
+                        <NFormItemGi label="单对象上限（字节）">
+                          <NInputNumber
+                            v-model:value="selectedNode.config.maxBytes"
+                            :min="1024"
+                            :step="1048576"
+                            class="w-full"
+                          />
+                        </NFormItemGi>
+                      </NGrid>
+                      <NGrid :cols="2" :x-gap="10">
+                        <NFormItemGi label="超限处理策略">
+                          <NSelect
+                            v-model:value="selectedNode.config.oversizePolicy"
+                            :options="LOB_OVERSIZE_POLICY_OPTIONS"
+                          />
+                        </NFormItemGi>
+                        <NFormItemGi label="行内并发上传线程">
+                          <NInputNumber
+                            v-model:value="selectedNode.config.uploadThreads"
+                            :min="1"
+                            :max="16"
+                            class="w-full"
+                          />
+                        </NFormItemGi>
+                      </NGrid>
+                      <NFormItem label="实时流未变更大字段保护">
+                        <NSelect
+                          v-model:value="selectedNode.config.toastUnchangedPolicy"
+                          :options="LOB_TOAST_POLICY_OPTIONS"
+                        />
+                      </NFormItem>
+                      <NFormItem label="伴生元数据与处理选项">
+                        <div class="flex flex-col gap-6px">
+                          <div class="flex flex-wrap gap-10px">
+                            <NCheckbox v-model:checked="selectedNode.config.emitSizeCol">文件大小 (_size)</NCheckbox>
+                            <NCheckbox v-model:checked="selectedNode.config.emitHashCol">内容指纹 (_hash)</NCheckbox>
+                            <NCheckbox v-model:checked="selectedNode.config.emitMimeCol">媒体类型 (_mime)</NCheckbox>
+                          </div>
+                          <div class="flex flex-wrap gap-10px">
+                            <NCheckbox v-model:checked="selectedNode.config.compressClob">CLOB GZIP 压缩</NCheckbox>
+                            <NCheckbox v-model:checked="selectedNode.config.decodeBase64">Base64 解码上传</NCheckbox>
+                            <NCheckbox v-model:checked="selectedNode.config.checkRemoteHead">远端 HEAD 去重</NCheckbox>
+                          </div>
+                        </div>
+                      </NFormItem>
                     </template>
 
                     <template v-if="selectedNode.type === 'FieldEncrypt'">

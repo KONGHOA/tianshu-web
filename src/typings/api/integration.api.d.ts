@@ -18,6 +18,21 @@ declare namespace Api {
       updateTime?: string;
     }
 
+    interface OssConfigOption {
+      ossConfigId: CommonType.IdType;
+      configKey: string;
+      bucketName: string;
+      prefix?: string;
+      endpoint: string;
+      domain?: string;
+      isHttps: boolean;
+      region?: string;
+      accessPolicy?: string;
+      status: '0' | '1' | string;
+      isDefault: boolean;
+      remark?: string;
+    }
+
     interface VirtualTableField {
       name: string;
       type: string;

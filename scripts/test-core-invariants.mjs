@@ -1481,6 +1481,27 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// 18. 大字段转存对象存储（LobToOss）前端类型嗅探与算子注册守卫
+{
+  const intConstSrc = fs.readFileSync(path.join(rootDir, 'src/views/integration/components/int-constants.ts'), 'utf8');
+  const intConst = transpileAndRun(intConstSrc);
+  assert.equal(intConst.isLikelyLobType('BYTEA'), true);
+  assert.equal(intConst.isLikelyLobType('LONGBLOB'), true);
+  assert.equal(intConst.isLikelyLobType('CLOB'), true);
+  assert.equal(intConst.isLikelyLobType('VARBINARY(4096)'), true);
+  assert.equal(intConst.isLikelyLobType('LONGTEXT'), true);
+  assert.equal(intConst.isLikelyLobType('VARCHAR(255)'), false);
+  assert.equal(intConst.isLikelyLobType('BIGINT'), false);
+  assert.equal(intConst.isLikelyLobType('TIMESTAMP'), false);
+
+  const allOps = intConst.SEATUNNEL_OPERATOR_GROUPS.flatMap(g => g.items);
+  const lobOp = allOps.find(op => op.type === 'LobToOss');
+  assert.ok(lobOp, 'SEATUNNEL_OPERATOR_GROUPS 必须包含 LobToOss 算子');
+  assert.equal(lobOp.defaultConfig.linkFormat, 'OSS_URI');
+  assert.equal(lobOp.defaultConfig.keyStrategy, 'CAS_HASH');
+  assert.equal(lobOp.defaultConfig.toastUnchangedPolicy, 'KEEP_NULL');
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 大字段转存对象存储守卫）\n'
 );

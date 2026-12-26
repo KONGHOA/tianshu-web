@@ -182,6 +182,13 @@ export function fetchIntJobSummary(params?: { viewScope?: string; groupId?: Comm
   });
 }
 
+export function fetchIntOssConfigs() {
+  return request<Api.Integration.OssConfigOption[]>({
+    url: '/integration/job/oss-configs',
+    method: 'get'
+  });
+}
+
 export function fetchIntJobQuickSearch(params: { keyword: string; viewScope?: string; limit?: number }) {
   return request<Api.Integration.JobQuickSearchItem[]>({
     url: '/integration/job/quick-search',
