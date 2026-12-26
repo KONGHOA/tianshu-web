@@ -7,24 +7,21 @@ import {
   fetchHandleIntAlertEvent,
   fetchIntOverview,
   fetchIntRerunInstance,
-  fetchResendIntReconcileBill,
-  fetchRunIntProbeNow
+  fetchResendIntReconcileBill
 } from '@/service/api/integration';
-import { fetchTestMonitorEngine } from '@/service/api/monitor/engine';
 import { useAuth } from '@/hooks/business/auth';
 import OverviewAppendixDrawer from '../components/overview-appendix-drawer.vue';
 import OverviewTrendChart from '../components/overview-trend-chart.vue';
-import OverviewUptimeBars from '../components/overview-uptime-bars.vue';
 import IntTermHelp from '../components/int-term-help.vue';
+import { compactOverviewAttentionItems } from './overview-attention';
+import type { CompactAttentionInputItem } from './overview-attention';
 
 defineOptions({ name: 'IntegrationOverview' });
 
 const router = useRouter();
 const { hasAuth } = useAuth();
+const canAddJob = computed(() => hasAuth('integration:job:add'));
 const canViewEngineMonitor = computed(() => hasAuth('monitor:engine:list') || hasAuth('integration:cluster:manage'));
-const canProbeEngine = computed(
-  () => hasAuth('monitor:engine:probe') || hasAuth('monitor:engine:manage') || hasAuth('integration:cluster:manage')
-);
 const canIntOpsAlert = computed(() => hasAuth('integration:ops:alert'));
 const canIntOpsControl = computed(() => hasAuth('integration:ops:control'));
 const canIntReconcileWriteOff = computed(
@@ -34,18 +31,17 @@ const canIntReconcileWriteOff = computed(
 function canExecuteAttentionAction(actionType?: string): boolean {
   if (actionType === 'RERUN_INSTANCE') return canIntOpsControl.value;
   if (actionType === 'RESEND_BILL') return canIntReconcileWriteOff.value;
-  if (actionType === 'RESOLVE_ALERT' || actionType === 'PROBE_NOW') return canIntOpsAlert.value;
+  if (actionType === 'RESOLVE_ALERT') return canIntOpsAlert.value;
+  if (actionType === 'OPEN_ENGINE_MONITOR') return canViewEngineMonitor.value;
   return true;
 }
 
 const activeRange = ref<Api.Integration.OverviewRange>('today');
 const loading = ref(false);
-const probing = ref(false);
 const exporting = ref(false);
 const fetchError = ref('');
 const showAppendixDrawer = ref(false);
 const actingItemId = ref<string | null>(null);
-const testingClusterId = ref<CommonType.IdType | null>(null);
 const overview = ref<Api.Integration.OverviewDashboard | null>(null);
 const nowTick = ref(Date.now());
 
@@ -59,13 +55,16 @@ const rangeOptions: Array<{ value: Api.Integration.OverviewRange; label: string 
 ];
 
 const kpi = computed(() => overview.value?.kpi);
-const attentionItems = computed(() => overview.value?.attentionItems || []);
-const channelUptime = computed(() => overview.value?.channelUptime || []);
-const clusters = computed(() => overview.value?.clusters || []);
-const pipelineNodes = computed(() => overview.value?.pipelineNodes || []);
+const rawAttentionItems = computed(() => overview.value?.attentionItems || []);
 const heartbeatSeries = computed(() => overview.value?.heartbeatSeries || []);
 const topJobs = computed(() => overview.value?.topJobs || []);
 const appendixRows = computed(() => overview.value?.appendixAKpis || []);
+
+const compactedAttention = computed(() =>
+  compactOverviewAttentionItems(rawAttentionItems.value as CompactAttentionInputItem[], 5)
+);
+const attentionItems = computed(() => compactedAttention.value.items);
+const attentionHasP0 = computed(() => attentionItems.value.some(i => i.severity === 'P0'));
 
 const isEmptyAccount = computed(() => Boolean(kpi.value && Number(kpi.value.totalJobs || 0) === 0));
 const isStale = computed(() => Boolean(overview.value && loading.value));
@@ -101,7 +100,7 @@ const writeDelta = computed(() => {
 
 const successRateDisplay = computed(() => {
   const finished = Number(kpi.value?.finishedInstances ?? 0);
-  if (finished === 0) return { value: '—', badge: '未运行', tone: 'muted' as const };
+  if (finished === 0) return { value: '—', badge: '今日未运行', tone: 'muted' as const };
   const rate = Number(kpi.value?.todaySuccessRate ?? 0);
   const failed = Number(kpi.value?.failedInstances ?? 0);
   return {
@@ -125,30 +124,30 @@ const reconcileRateDisplay = computed(() => {
   const rate = Number(kpi.value?.reconcilePassRate ?? 0);
   return {
     value: `${rate >= 100 ? '100' : rate.toFixed(1)}%`,
-    badge: failed > 0 ? `▲ 失败 ${failed}` : unreconciled > 0 ? `待核 ${unreconciled}` : `已核 ${reconciled}`,
+    badge: failed > 0 ? `▲ 差异 ${failed}` : unreconciled > 0 ? `待核 ${unreconciled}` : `已核 ${reconciled}`,
     tone: failed > 0 ? ('down' as const) : ('muted' as const)
   };
 });
 
-const channelOnlineDisplay = computed(() => {
-  const online = Number(kpi.value?.onlineChannels ?? 0);
-  const total = Number(kpi.value?.totalChannels ?? 0);
-  const down = Math.max(0, total - online);
-  const p75 = kpi.value?.p75ProbeLatencyMs;
-  if (total === 0) return { value: '—', badge: '未配置', tone: 'muted' as const };
-  return {
-    value: `${online} / ${total}`,
-    badge: down > 0 ? `▲ ${down} 异常` : p75 !== null && p75 !== undefined ? `P75 ${p75} ms` : '待探活',
-    tone: down > 0 ? ('down' as const) : ('muted' as const)
-  };
-});
-
-const attentionBreakdown = computed(() => {
-  const counts = new Map<string, number>();
-  for (const item of attentionItems.value) {
-    counts.set(item.badge, (counts.get(item.badge) ?? 0) + 1);
+/** 第 4 枚 KPI 聚焦同步任务规模与运行态（不再与系统监控/数据源管理重复统计无关通道） */
+const jobScaleDisplay = computed(() => {
+  const total = Number(kpi.value?.totalJobs ?? 0);
+  const published = Number(kpi.value?.publishedJobs ?? 0);
+  const running = Number(kpi.value?.runningInstances ?? 0);
+  const failedJobs = rawAttentionItems.value.filter(i => i.category === 'JOB_FAILED').length;
+  if (total === 0) return { value: '0', badge: '未配置任务', tone: 'muted' as const };
+  if (failedJobs > 0) {
+    return { value: `${published} / ${total}`, badge: `▲ 失败 ${failedJobs}`, tone: 'down' as const };
   }
-  return Array.from(counts.entries()).map(([label, count]) => `${count} ${label}`);
+  if (running > 0) {
+    return { value: `${published} / ${total}`, badge: `● 运行中 ${running}`, tone: 'up' as const };
+  }
+  const draft = Math.max(0, total - published);
+  return {
+    value: `${published} / ${total}`,
+    badge: draft > 0 ? `草稿 ${draft}` : '全部已发布',
+    tone: 'muted' as const
+  };
 });
 
 const maxTopJobRows = computed(() => Math.max(1, ...topJobs.value.map(j => Number(j.todayRows || 0))));
@@ -182,26 +181,17 @@ function actionLabel(type: string) {
       return '重跑';
     case 'RESEND_BILL':
       return '补采';
-    case 'TEST_CLUSTER':
-    case 'PROBE_NOW':
-      return '探活';
     case 'OPEN_GATE':
       return '去放行';
+    case 'OPEN_CHANNEL_PROBES':
+      return '去探活';
+    case 'OPEN_ENGINE_MONITOR':
+      return '去排查';
     case 'RESOLVE_ALERT':
       return '闭环';
     default:
       return '查看';
   }
-}
-
-function pipelineNodeClass(level: string) {
-  if (level === 'RED') {
-    return 'border-[#CB2634]/45 bg-[#CB2634]/[0.07] text-[#CB2634] dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300';
-  }
-  if (level === 'ORANGE') {
-    return 'border-[#D25F00]/40 bg-[#D25F00]/[0.07] text-[#D25F00] dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300';
-  }
-  return 'border-slate-900/[0.07] bg-slate-900/[0.02] text-slate-600 hover:border-slate-900/[0.14] dark:border-white/[0.07] dark:bg-white/[0.02] dark:text-slate-300';
 }
 
 async function loadOverview(range: Api.Integration.OverviewRange = activeRange.value) {
@@ -234,39 +224,13 @@ function handleRangeChange(nextRange: Api.Integration.OverviewRange) {
   loadOverview(nextRange);
 }
 
-async function handleQuickProbe() {
-  probing.value = true;
-  try {
-    const { error } = await fetchRunIntProbeNow();
-    if (!error) {
-      window.$message?.success('全链路通道探活已更新');
-      await loadOverview();
-    }
-  } finally {
-    probing.value = false;
-  }
-}
-
-async function handleTestCluster(clusterId: CommonType.IdType) {
-  if (!canProbeEngine.value) {
-    window.$message?.warning('仅平台管理员可执行引擎集群探活');
+async function handleAttentionAction(item: CompactAttentionInputItem) {
+  if (item.actionType === 'OPEN_GATE' || item.actionType === 'OPEN_CHANNEL_PROBES') {
+    router.push({ path: '/ops/alerts', query: { tab: 'gates' } });
     return;
   }
-  testingClusterId.value = clusterId;
-  try {
-    const { error } = await fetchTestMonitorEngine(clusterId);
-    if (!error) {
-      window.$message?.success('引擎集群探活完成');
-      await loadOverview();
-    }
-  } finally {
-    testingClusterId.value = null;
-  }
-}
-
-async function handleAttentionAction(item: Api.Integration.OverviewAttentionItem) {
-  if (item.actionType === 'OPEN_GATE') {
-    router.push({ path: '/ops/alerts', query: { tab: 'gates' } });
+  if (item.actionType === 'OPEN_ENGINE_MONITOR') {
+    router.push('/monitor/engine');
     return;
   }
   if (item.actionType === 'OPEN_JOB') {
@@ -289,22 +253,6 @@ async function handleAttentionAction(item: Api.Integration.OverviewAttentionItem
         window.$message?.success(`已发起补采：${item.targetName}`);
         await loadOverview();
       }
-    } else if (item.actionType === 'TEST_CLUSTER' && item.refId) {
-      if (!canProbeEngine.value) {
-        window.$message?.warning('引擎集群探活需管理员权限，请联系平台管理员');
-        return;
-      }
-      const { error } = await fetchTestMonitorEngine(item.refId);
-      if (!error) {
-        window.$message?.success(`集群探活完成：${item.targetName}`);
-        await loadOverview();
-      }
-    } else if (item.actionType === 'PROBE_NOW') {
-      const { error } = await fetchRunIntProbeNow();
-      if (!error) {
-        window.$message?.success('数据源通道已重新探活');
-        await loadOverview();
-      }
     } else if (item.actionType === 'RESOLVE_ALERT' && item.refId) {
       const { error } = await fetchHandleIntAlertEvent(item.refId, 'RESOLVED', '总览快速闭环');
       if (!error) {
@@ -317,7 +265,7 @@ async function handleAttentionAction(item: Api.Integration.OverviewAttentionItem
   }
 }
 
-function handleAttentionSecondary(item: Api.Integration.OverviewAttentionItem) {
+function handleAttentionSecondary(item: CompactAttentionInputItem) {
   if (item.category === 'RECONCILE_FAILED') {
     router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } });
   } else if (item.jobId) {
@@ -325,13 +273,6 @@ function handleAttentionSecondary(item: Api.Integration.OverviewAttentionItem) {
   } else {
     router.push({ path: '/ops/instances', query: { domain: 'INTEGRATION' } });
   }
-}
-
-function handlePipelineClick(node: Api.Integration.OverviewPipelineNode) {
-  if (node.seq === 2) router.push({ path: '/ops/alerts', query: { tab: 'gates' } });
-  else if (node.seq === 8) router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } });
-  else if (node.seq === 1) router.push('/metadata/datasource');
-  else router.push('/integration/jobs');
 }
 
 async function handleExportAppendixA(format: 'xlsx' | 'csv') {
@@ -371,7 +312,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="h-full w-full overflow-auto p-12px">
     <div class="w-full flex flex-col gap-12px">
-      <!-- 顶部精简工具栏（零宣传副标题、零重复侧栏导航） -->
+      <!-- 单层精简顶栏：标题 + 数据新鲜度 + 25项考核入口 + 时间窗口 + 同步任务主动作 -->
       <header class="flex flex-wrap items-center justify-between gap-10px">
         <div class="flex flex-wrap items-center gap-10px">
           <h1 class="m-0 text-17px text-slate-900 font-600 tracking-tight dark:text-slate-100">接入总览</h1>
@@ -380,15 +321,36 @@ onBeforeUnmount(() => {
               <span
                 class="inline-flex items-center gap-6px rd-full border border-slate-900/[0.08] bg-white px-9px py-3px text-12px text-slate-600 tabular-nums dark:border-white/[0.1] dark:bg-[#1c1c1c] dark:text-slate-300"
               >
-                <span class="h-6px w-6px rd-full bg-[#12a150]" :class="{ 'animate-pulse': loading || probing }" />
+                <span class="h-6px w-6px rd-full bg-[#12a150]" :class="{ 'animate-pulse': loading }" />
                 <span>{{ freshnessLabel }}</span>
               </span>
             </template>
             <div class="text-12px tabular-nums">
               <div>采样时刻：{{ overview?.generatedAt || '—' }}</div>
-              <div class="mt-2px opacity-80">自动巡检：通道 1 分钟探活 · 心跳 5 分钟采集</div>
             </div>
           </NTooltip>
+
+          <button
+            v-if="overview"
+            type="button"
+            class="inline-flex cursor-pointer items-center gap-8px rd-full border border-slate-900/[0.08] bg-white px-10px py-3px text-12px text-slate-700 transition-colors hover:border-[#0E42D2]/40 dark:border-white/[0.1] dark:bg-[#1c1c1c] dark:text-slate-200 dark:hover:border-blue-400/50"
+            @click="showAppendixDrawer = true"
+          >
+            <span class="text-slate-500 dark:text-slate-400">运行考核</span>
+            <span class="font-600 tabular-nums">
+              {{ kpi?.appendixCompliantCount ?? 0 }}/{{ kpi?.appendixTotalCount ?? 25 }}
+            </span>
+            <span
+              class="hidden h-4px w-36px overflow-hidden rd-full bg-slate-900/[0.1] sm:inline-block dark:bg-white/[0.14]"
+            >
+              <span
+                class="block h-full rd-full"
+                :class="appendixPct >= 100 ? 'bg-[#009A29]' : 'bg-[#D25F00]'"
+                :style="{ width: `${appendixPct}%` }"
+              />
+            </span>
+            <span class="text-[#0E42D2] font-500 dark:text-blue-300">明细 / 导出</span>
+          </button>
         </div>
 
         <div class="flex flex-wrap items-center gap-8px">
@@ -416,8 +378,8 @@ onBeforeUnmount(() => {
           </div>
 
           <NButton size="small" secondary :loading="loading" @click="loadOverview()">刷新</NButton>
-          <NButton v-if="canIntOpsAlert" size="small" type="primary" :loading="probing" @click="handleQuickProbe">
-            立即探活
+          <NButton v-if="canAddJob" size="small" type="primary" @click="router.push('/integration/jobs')">
+            新建同步任务
           </NButton>
         </div>
       </header>
@@ -434,92 +396,21 @@ onBeforeUnmount(() => {
 
       <!-- 首次加载等高骨架屏 -->
       <template v-if="!overview && loading">
-        <NSkeleton height="44px" :sharp="false" />
-        <NSkeleton height="88px" :sharp="false" />
+        <NSkeleton height="82px" :sharp="false" />
         <div class="grid grid-cols-1 gap-12px lg:grid-cols-12">
-          <NSkeleton class="lg:col-span-6" height="270px" :sharp="false" />
-          <NSkeleton class="lg:col-span-6" height="270px" :sharp="false" />
+          <NSkeleton class="lg:col-span-7" height="330px" :sharp="false" />
+          <NSkeleton class="lg:col-span-5" height="330px" :sharp="false" />
         </div>
-        <NSkeleton height="56px" :sharp="false" />
+        <NSkeleton height="260px" :sharp="false" />
       </template>
 
-      <!-- 真实内容区（切换窗口刷新时柔和降透明度，绝不闪零） -->
+      <!-- 一屏精简内容区（4 枚接入 KPI → 趋势图 + 去重异常 → 活跃任务 Top 5） -->
       <div
         v-else-if="overview"
         class="flex flex-col gap-12px transition-opacity duration-200"
         :class="{ 'pointer-events-none opacity-45': isStale }"
       >
-        <!-- 1. 全局状态横幅 + GA/DSJ 233 附录 A 25 项达标入口 -->
-        <section
-          class="flex flex-wrap items-center justify-between gap-10px rd-12px border px-16px py-10px"
-          :class="
-            isEmptyAccount
-              ? 'border-slate-900/[0.08] bg-white dark:border-white/[0.09] dark:bg-[#1c1c1c]'
-              : Number(kpi?.attentionP0Count ?? 0) > 0
-                ? 'border-[#CB2634]/35 bg-[#CB2634]/[0.05] dark:border-rose-500/35 dark:bg-rose-950/30'
-                : Number(kpi?.attentionTotalCount ?? 0) > 0
-                  ? 'border-[#D25F00]/35 bg-[#D25F00]/[0.06] dark:border-amber-500/35 dark:bg-amber-950/30'
-                  : 'border-[#009A29]/25 bg-white dark:border-emerald-500/25 dark:bg-[#1c1c1c]'
-          "
-        >
-          <div class="flex flex-wrap items-center gap-10px">
-            <template v-if="isEmptyAccount">
-              <span class="text-13.5px text-slate-800 font-600 dark:text-slate-100">尚未配置同步任务</span>
-              <NButton size="tiny" type="primary" @click="router.push('/integration/jobs')">新建同步任务</NButton>
-            </template>
-
-            <template v-else-if="Number(kpi?.attentionTotalCount ?? 0) > 0">
-              <span
-                class="inline-flex items-center gap-6px text-13.5px font-600 tabular-nums"
-                :class="
-                  Number(kpi?.attentionP0Count ?? 0) > 0
-                    ? 'text-[#CB2634] dark:text-rose-300'
-                    : 'text-[#D25F00] dark:text-amber-300'
-                "
-              >
-                <span aria-hidden="true">▲</span>
-                <span>{{ kpi?.attentionTotalCount }} 项需处置</span>
-              </span>
-              <span class="hidden text-12px text-slate-500 sm:inline dark:text-slate-400">
-                {{ attentionBreakdown.join(' · ') }}
-              </span>
-            </template>
-
-            <template v-else>
-              <span class="inline-flex items-center gap-6px text-13.5px text-[#009A29] font-600 dark:text-emerald-300">
-                <span aria-hidden="true">✓</span>
-                <span>全链路运行正常</span>
-              </span>
-              <span class="text-12px text-slate-500 tabular-nums dark:text-slate-400">
-                已发布 {{ kpi?.publishedJobs ?? 0 }} / {{ kpi?.totalJobs ?? 0 }} 项 · 运行中
-                {{ kpi?.runningInstances ?? 0 }}
-              </span>
-            </template>
-          </div>
-
-          <button
-            type="button"
-            class="inline-flex cursor-pointer items-center gap-8px border-0 rd-8px bg-slate-900/[0.04] px-10px py-5px text-12px text-slate-700 transition-colors hover:bg-slate-900/[0.08] dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.11]"
-            @click="showAppendixDrawer = true"
-          >
-            <span class="text-slate-500 dark:text-slate-400">运行考核指标</span>
-            <span class="font-600 tabular-nums">
-              {{ kpi?.appendixCompliantCount ?? 0 }}/{{ kpi?.appendixTotalCount ?? 25 }} 达标
-            </span>
-            <span
-              class="hidden h-5px w-48px overflow-hidden rd-full bg-slate-900/[0.1] sm:inline-block dark:bg-white/[0.14]"
-            >
-              <span
-                class="block h-full rd-full"
-                :class="appendixPct >= 100 ? 'bg-[#009A29]' : 'bg-[#D25F00]'"
-                :style="{ width: `${appendixPct}%` }"
-              />
-            </span>
-            <span class="text-[#0E42D2] font-500 dark:text-blue-300">查看 / 导出 ▸</span>
-          </button>
-        </section>
-
-        <!-- 2. 核心 4 枚 KPI（单卡细线分隔、单色 16px 图标、零解释长句、明细全部收进暗色 Tooltip） -->
+        <!-- 1. 4 枚纯净接入 KPI -->
         <section
           class="grid grid-cols-2 overflow-hidden rd-12px border border-slate-900/[0.08] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:grid-cols-4 divide-x divide-y divide-slate-900/[0.07] lg:divide-y-0 dark:border-white/[0.09] dark:bg-[#1c1c1c] dark:divide-white/[0.08]"
         >
@@ -623,14 +514,11 @@ onBeforeUnmount(() => {
                 今日终态实例：{{ kpi?.finishedInstances ?? 0 }} 次（成功 {{ kpi?.successInstances ?? 0 }} / 失败
                 {{ kpi?.failedInstances ?? 0 }}）
               </div>
-              <div>
-                当前运行中：{{ kpi?.runningInstances ?? 0 }} · 已发布任务：{{ kpi?.publishedJobs ?? 0 }} /
-                {{ kpi?.totalJobs ?? 0 }}
-              </div>
+              <div>当前运行中实例：{{ kpi?.runningInstances ?? 0 }}</div>
             </div>
           </NTooltip>
 
-          <!-- KPI 3: 213 对账达标率 -->
+          <!-- KPI 3: 数据对账一致率 -->
           <NTooltip placement="bottom">
             <template #trigger>
               <button
@@ -675,31 +563,24 @@ onBeforeUnmount(() => {
                 已销账：{{ overview.reconcileSummary.writtenOffCount }} · 一致：{{
                   overview.reconcileSummary.matchedCount
                 }}
-                · 失败：{{ overview.reconcileSummary.failedCount }}
+                · 差异失败：{{ overview.reconcileSummary.failedCount }}
               </div>
               <div>
-                待对账（未计入分母）：{{ kpi?.unreconciledBills ?? 0 }} · 均耗时：{{
-                  overview.reconcileSummary.avgLatencyMs
-                }}
-                ms
+                待对账：{{ kpi?.unreconciledBills ?? 0 }} · 均耗时：{{ overview.reconcileSummary.avgLatencyMs }} ms
               </div>
             </div>
           </NTooltip>
 
-          <!-- KPI 4: 引擎与通道在线 -->
+          <!-- KPI 4: 同步任务规模（已发布 / 总数） -->
           <NTooltip placement="bottom">
             <template #trigger>
               <button
                 type="button"
                 class="cursor-pointer border-0 bg-transparent px-16px py-14px text-left transition-colors hover:bg-slate-900/[0.025] focus-visible:outline-2 focus-visible:outline-[#0E42D2] focus-visible:-outline-offset-2 dark:hover:bg-white/[0.03]"
-                @click="
-                  canViewEngineMonitor
-                    ? router.push('/monitor/engine')
-                    : router.push({ path: '/ops/alerts', query: { tab: 'events' } })
-                "
+                @click="router.push('/integration/jobs')"
               >
                 <div class="flex items-center justify-between gap-6px text-12.5px text-slate-500 dark:text-slate-400">
-                  <IntTermHelp term="p75_latency" label="引擎与通道在线" />
+                  <span>同步任务（已发布/总）</span>
                   <svg
                     class="h-16px w-16px shrink-0 opacity-60"
                     viewBox="0 0 24 24"
@@ -707,59 +588,59 @@ onBeforeUnmount(() => {
                     stroke="currentColor"
                     stroke-width="1.4"
                   >
-                    <rect x="2" y="3" width="20" height="7" rx="2" />
-                    <rect x="2" y="14" width="20" height="7" rx="2" />
-                    <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
-                    <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
+                    <rect x="3" y="4" width="18" height="6" rx="1.5" />
+                    <rect x="3" y="14" width="18" height="6" rx="1.5" />
+                    <path d="M7 7h4M7 17h6" />
                   </svg>
                 </div>
                 <div class="mt-6px flex flex-wrap items-baseline gap-8px">
                   <span
                     class="text-26px text-slate-900 font-600 leading-none tracking-tight tabular-nums dark:text-slate-50"
                   >
-                    {{ channelOnlineDisplay.value }}
+                    {{ jobScaleDisplay.value }}
                   </span>
                   <span
                     class="text-12px tabular-nums"
                     :class="
-                      channelOnlineDisplay.tone === 'down'
+                      jobScaleDisplay.tone === 'down'
                         ? 'text-[#CB2634] font-600 dark:text-rose-400'
-                        : 'text-slate-500 dark:text-slate-400'
+                        : jobScaleDisplay.tone === 'up'
+                          ? 'text-[#009A29] font-500 dark:text-emerald-400'
+                          : 'text-slate-500 dark:text-slate-400'
                     "
                   >
-                    {{ channelOnlineDisplay.badge }}
+                    {{ jobScaleDisplay.badge }}
                   </span>
                 </div>
               </button>
             </template>
             <div class="text-12px leading-relaxed tabular-nums">
-              <div>启用集群与数据源共 {{ kpi?.totalChannels ?? 0 }} 路，当前在线 {{ kpi?.onlineChannels ?? 0 }} 路</div>
-              <div>
-                通道平均延迟：{{ kpi?.avgProbeLatencyMs ?? '—' }} ms · P75：{{ kpi?.p75ProbeLatencyMs ?? '—' }} ms
-              </div>
+              <div>已发布：{{ kpi?.publishedJobs ?? 0 }} 项 · 总任务：{{ kpi?.totalJobs ?? 0 }} 项</div>
+              <div>今日执行：{{ kpi?.todayExecutions ?? 0 }} 次 · 当前运行中：{{ kpi?.runningInstances ?? 0 }}</div>
             </div>
           </NTooltip>
         </section>
 
-        <!-- 3. 首屏双栏主监测区：左「需立即处置（原地 1-Click 闭环）」 · 右「引擎与通道 Uptime Bars」 -->
+        <!-- 2. 首屏主视觉双栏：左「入库增量/积压趋势图 (7)」 · 右「待处置接入异常 ≤5 条 (5)」 -->
         <div class="grid grid-cols-1 gap-12px lg:grid-cols-12">
-          <!-- 左栏：需立即处置队列 -->
+          <OverviewTrendChart class="lg:col-span-7" :series="heartbeatSeries" :range="activeRange" />
+
           <section
-            class="flex flex-col rd-12px border border-slate-900/[0.08] bg-white p-16px shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:col-span-6 dark:border-white/[0.09] dark:bg-[#1c1c1c]"
+            class="flex flex-col rd-12px border border-slate-900/[0.08] bg-white p-16px shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:col-span-5 dark:border-white/[0.09] dark:bg-[#1c1c1c]"
           >
             <div class="mb-10px flex items-center justify-between gap-8px">
               <div class="flex items-center gap-8px">
-                <h2 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">需立即处置</h2>
+                <h2 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">待处置接入异常</h2>
                 <span
-                  v-if="attentionItems.length"
+                  v-if="compactedAttention.totalBeforeLimit > 0"
                   class="rd-full px-7px py-1px text-11.5px font-600 tabular-nums"
                   :class="
-                    Number(kpi?.attentionP0Count ?? 0) > 0
+                    attentionHasP0
                       ? 'bg-[#CB2634]/12 text-[#CB2634] dark:bg-rose-500/20 dark:text-rose-300'
                       : 'bg-[#D25F00]/12 text-[#D25F00] dark:bg-amber-500/20 dark:text-amber-300'
                   "
                 >
-                  {{ attentionItems.length }}
+                  {{ compactedAttention.totalBeforeLimit }}
                 </span>
               </div>
               <NButton
@@ -768,7 +649,7 @@ onBeforeUnmount(() => {
                 type="primary"
                 @click="router.push({ path: '/ops/alerts', query: { tab: 'events' } })"
               >
-                全部运维记录 →
+                全部运维告警 →
               </NButton>
             </div>
 
@@ -779,7 +660,7 @@ onBeforeUnmount(() => {
               <div
                 v-for="item in attentionItems"
                 :key="item.id"
-                class="flex items-center justify-between gap-10px py-9px first:pt-2px"
+                class="flex items-center justify-between gap-8px py-9px first:pt-2px"
               >
                 <div class="min-w-0 flex flex-1 items-center gap-8px">
                   <span
@@ -806,9 +687,9 @@ onBeforeUnmount(() => {
                     <div
                       class="mt-2px flex items-center gap-8px text-11.5px text-slate-500 tabular-nums dark:text-slate-400"
                     >
-                      <span v-if="item.targetCode" class="hidden font-mono sm:inline">{{ item.targetCode }}</span>
-                      <span>{{ item.metricFact }}</span>
-                      <span v-if="item.occurredAt">{{ shortTime(item.occurredAt) }}</span>
+                      <span v-if="item.targetCode" class="hidden font-mono xl:inline">{{ item.targetCode }}</span>
+                      <span class="truncate">{{ item.metricFact }}</span>
+                      <span v-if="item.occurredAt" class="shrink-0">{{ shortTime(item.occurredAt) }}</span>
                     </div>
                   </div>
                 </div>
@@ -817,7 +698,7 @@ onBeforeUnmount(() => {
                   <NButton
                     v-if="canExecuteAttentionAction(item.actionType)"
                     size="tiny"
-                    :type="item.severity === 'P0' ? 'error' : 'warning'"
+                    :type="item.severity === 'P0' ? 'error' : item.severity === 'P1' ? 'warning' : 'default'"
                     secondary
                     :loading="actingItemId === item.id"
                     @click="handleAttentionAction(item)"
@@ -841,8 +722,8 @@ onBeforeUnmount(() => {
               v-else-if="isEmptyAccount"
               class="flex flex-1 flex-col items-start justify-center gap-10px rd-10px bg-slate-900/[0.025] p-16px dark:bg-white/[0.03]"
             >
-              <div class="text-13.5px text-slate-800 font-500 dark:text-slate-100">
-                完成数据源注册并发布首个同步任务后，此处自动汇聚失败任务、对账差异单与通道断连
+              <div class="text-13px text-slate-700 font-500 dark:text-slate-200">
+                发布首个同步任务后，此处自动汇聚任务失败、结构门禁与对账差异
               </div>
               <div class="flex flex-wrap gap-8px">
                 <NButton size="small" type="primary" @click="router.push('/integration/jobs')">新建同步任务</NButton>
@@ -852,9 +733,9 @@ onBeforeUnmount(() => {
 
             <div
               v-else
-              class="flex flex-1 flex-col items-center justify-center gap-8px rd-10px bg-slate-900/[0.02] py-28px text-center dark:bg-white/[0.025]"
+              class="flex flex-1 flex-col items-center justify-center gap-8px rd-10px bg-slate-900/[0.02] py-24px text-center dark:bg-white/[0.025]"
             >
-              <span class="text-14px text-[#009A29] font-600 dark:text-emerald-400">✓ 当前无待处置异常</span>
+              <span class="text-14px text-[#009A29] font-600 dark:text-emerald-400">✓ 当前无待处置接入异常</span>
               <div class="flex gap-8px">
                 <NButton size="tiny" secondary @click="router.push('/integration/jobs')">同步任务</NButton>
                 <NButton
@@ -866,136 +747,111 @@ onBeforeUnmount(() => {
                 </NButton>
               </div>
             </div>
-          </section>
-
-          <!-- 右栏：引擎与数据源通道 Uptime Bars -->
-          <OverviewUptimeBars
-            class="lg:col-span-6"
-            :clusters="clusters"
-            :channels="channelUptime"
-            :testing-cluster-id="testingClusterId"
-            :can-manage="canViewEngineMonitor"
-            :can-probe="canProbeEngine"
-            @test-cluster="handleTestCluster"
-            @manage-clusters="router.push('/monitor/engine')"
-            @open-datasources="router.push('/metadata/datasource')"
-          />
-        </div>
-
-        <!-- 4. 数据接入全链路状态条（平时静默，仅真实异常节点高亮） -->
-        <section
-          class="rd-12px border border-slate-900/[0.08] bg-white px-14px py-10px shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-white/[0.09] dark:bg-[#1c1c1c]"
-        >
-          <div class="mb-8px flex items-center justify-between gap-8px">
-            <span class="text-12.5px text-slate-600 font-600 dark:text-slate-300">数据接入全链路监控</span>
-            <span class="inline-flex items-center gap-10px text-11.5px text-slate-400">
-              <span>正常</span>
-              <span class="text-[#D25F00] dark:text-amber-300">▲ 预警</span>
-              <span class="text-[#CB2634] dark:text-rose-300">▲ 阻断</span>
-            </span>
-          </div>
-          <div class="grid grid-cols-3 gap-6px sm:grid-cols-5 lg:grid-cols-9">
-            <button
-              v-for="node in pipelineNodes"
-              :key="node.seq"
-              type="button"
-              class="flex cursor-pointer flex-col items-start gap-2px rd-8px border px-8px py-6px text-left transition-colors"
-              :class="pipelineNodeClass(node.loadLevel)"
-              @click="handlePipelineClick(node)"
-            >
-              <div class="w-full flex items-center justify-between gap-4px">
-                <span class="font-mono text-10.5px opacity-60 tabular-nums">0{{ node.seq }}</span>
-                <span v-if="node.loadLevel !== 'GREEN'" class="text-10.5px font-600" aria-hidden="true">▲</span>
-              </div>
-              <div class="w-full truncate text-12px font-500">{{ node.name }}</div>
-              <div class="w-full truncate text-11px opacity-75 tabular-nums">
-                {{ node.metricLabel || `${node.qps} 行` }}
-              </div>
-            </button>
-          </div>
-        </section>
-
-        <!-- 5. 次屏双栏：左「单指标趋势图（可切增量/积压/延迟）」 · 右「今日活跃同步任务 Top 5（3px 底部占比条）」 -->
-        <div class="grid grid-cols-1 gap-12px lg:grid-cols-12">
-          <OverviewTrendChart class="lg:col-span-7" :series="heartbeatSeries" :range="activeRange" />
-
-          <section
-            class="flex flex-col rd-12px border border-slate-900/[0.08] bg-white p-16px shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:col-span-5 dark:border-white/[0.09] dark:bg-[#1c1c1c]"
-          >
-            <div class="mb-10px flex items-center justify-between gap-8px">
-              <h2 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">今日活跃任务 Top 5</h2>
-              <NButton size="tiny" text type="primary" @click="router.push('/integration/jobs')">全部任务 →</NButton>
-            </div>
-
-            <div class="mb-4px flex items-center justify-between px-8px text-11.5px text-slate-400">
-              <span>同步任务</span>
-              <span>今日入库 · 占比</span>
-            </div>
-
-            <div v-if="topJobs.length" class="flex flex-1 flex-col gap-2px">
-              <button
-                v-for="job in topJobs"
-                :key="String(job.jobId)"
-                type="button"
-                class="group relative h-44px w-full flex cursor-pointer items-center gap-8px border-0 rd-8px bg-transparent px-8px pb-4px text-left transition-colors hover:bg-slate-900/[0.035] dark:hover:bg-white/[0.04]"
-                @click="router.push({ path: '/integration/canvas', query: { jobId: String(job.jobId) } })"
-              >
-                <!-- 3px 贴底占比条（dashboard-design 规范，无整行色块） -->
-                <span
-                  aria-hidden="true"
-                  class="pointer-events-none absolute inset-x-8px bottom-4px h-3px overflow-hidden rd-full bg-slate-900/[0.07] dark:bg-white/[0.08]"
-                >
-                  <span
-                    class="block h-full rd-full transition-opacity"
-                    :class="
-                      job.lastRunStatus === 'FAILED'
-                        ? 'bg-[#CB2634]/80 group-hover:bg-[#CB2634]'
-                        : 'bg-[#0E42D2]/70 group-hover:bg-[#0E42D2] dark:bg-blue-400/75'
-                    "
-                    :style="{
-                      width: `${job.todayRows > 0 ? Math.max(3, Math.round((job.todayRows * 100) / maxTopJobRows)) : 0}%`
-                    }"
-                  />
-                </span>
-
-                <span
-                  class="shrink-0 rd-4px bg-slate-900/[0.05] px-5px py-1px text-10.5px text-slate-500 dark:bg-white/[0.08] dark:text-slate-400"
-                >
-                  {{ job.jobMode === 'STREAMING' ? '流' : job.jobMode === 'MULTI_TABLE' ? '整库' : '批' }}
-                </span>
-
-                <span class="min-w-0 flex flex-1 items-center gap-5px">
-                  <span
-                    v-if="job.lastRunStatus === 'FAILED'"
-                    class="shrink-0 text-11px text-[#CB2634] font-600 dark:text-rose-400"
-                    title="最近一次执行失败"
-                  >
-                    ▲
-                  </span>
-                  <span class="truncate text-13px text-slate-800 font-500 dark:text-slate-100">{{ job.jobName }}</span>
-                </span>
-
-                <span class="shrink-0 text-13px text-slate-900 font-500 tabular-nums dark:text-slate-100">
-                  {{ Number(job.todayRows || 0).toLocaleString() }}
-                </span>
-                <span class="w-42px shrink-0 text-right text-12px text-slate-500 tabular-nums dark:text-slate-400">
-                  {{ formatShare(job.sharePct) }}
-                </span>
-              </button>
-            </div>
 
             <div
-              v-else
-              class="flex flex-1 flex-col items-center justify-center gap-8px py-24px text-12.5px text-slate-400"
+              v-if="compactedAttention.totalBeforeLimit > attentionItems.length"
+              class="mt-8px flex items-center justify-between border-t border-slate-900/[0.06] pt-8px text-12px text-slate-500 dark:border-white/[0.07] dark:text-slate-400"
             >
-              <span>暂未创建同步任务</span>
-              <NButton size="tiny" type="primary" secondary @click="router.push('/integration/jobs')">新建任务</NButton>
+              <span>其余 {{ compactedAttention.totalBeforeLimit - attentionItems.length }} 项已收口至运维中心</span>
+              <NButton
+                size="tiny"
+                text
+                type="primary"
+                @click="router.push({ path: '/ops/alerts', query: { tab: 'events' } })"
+              >
+                查看全部
+              </NButton>
             </div>
           </section>
         </div>
+
+        <!-- 3. 首屏底部：今日活跃同步任务 Top 5（3px 贴底占比条，一键直达画布） -->
+        <section
+          class="flex flex-col rd-12px border border-slate-900/[0.08] bg-white p-16px shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-white/[0.09] dark:bg-[#1c1c1c]"
+        >
+          <div class="mb-8px flex items-center justify-between gap-8px">
+            <div class="flex items-center gap-8px">
+              <h2 class="m-0 text-14px text-slate-900 font-600 dark:text-slate-100">今日活跃同步任务 Top 5</h2>
+              <span class="text-12px text-slate-400 tabular-nums">按今日有效入库排序</span>
+            </div>
+            <NButton size="tiny" text type="primary" @click="router.push('/integration/jobs')">全部任务 →</NButton>
+          </div>
+
+          <div class="mb-4px flex items-center justify-between px-8px text-11.5px text-slate-400">
+            <span>同步任务</span>
+            <span>今日入库 · 占比</span>
+          </div>
+
+          <div v-if="topJobs.length" class="flex flex-col gap-2px">
+            <button
+              v-for="job in topJobs"
+              :key="String(job.jobId)"
+              type="button"
+              class="group relative h-40px w-full flex cursor-pointer items-center gap-10px border-0 rd-8px bg-transparent px-8px pb-3px text-left transition-colors hover:bg-slate-900/[0.035] dark:hover:bg-white/[0.04]"
+              @click="router.push({ path: '/integration/canvas', query: { jobId: String(job.jobId) } })"
+            >
+              <!-- 3px 贴底占比条（dashboard-design 规范，无整行色块） -->
+              <span
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-x-8px bottom-3px h-3px overflow-hidden rd-full bg-slate-900/[0.07] dark:bg-white/[0.08]"
+              >
+                <span
+                  class="block h-full rd-full transition-opacity"
+                  :class="
+                    job.lastRunStatus === 'FAILED'
+                      ? 'bg-[#CB2634]/80 group-hover:bg-[#CB2634]'
+                      : 'bg-[#0E42D2]/70 group-hover:bg-[#0E42D2] dark:bg-blue-400/75'
+                  "
+                  :style="{
+                    width: `${job.todayRows > 0 ? Math.max(3, Math.round((job.todayRows * 100) / maxTopJobRows)) : 0}%`
+                  }"
+                />
+              </span>
+
+              <span
+                class="shrink-0 rd-4px bg-slate-900/[0.05] px-5px py-1px text-10.5px text-slate-500 dark:bg-white/[0.08] dark:text-slate-400"
+              >
+                {{ job.jobMode === 'STREAMING' ? '流' : job.jobMode === 'MULTI_TABLE' ? '整库' : '批' }}
+              </span>
+
+              <span class="min-w-0 flex flex-1 items-center gap-6px">
+                <span
+                  v-if="job.lastRunStatus === 'FAILED'"
+                  class="shrink-0 text-11px text-[#CB2634] font-600 dark:text-rose-400"
+                  title="最近一次执行失败"
+                >
+                  ▲
+                </span>
+                <span class="truncate text-13px text-slate-800 font-500 dark:text-slate-100">{{ job.jobName }}</span>
+                <span v-if="job.jobCode" class="hidden shrink-0 font-mono text-11.5px text-slate-400 md:inline">
+                  {{ job.jobCode }}
+                </span>
+              </span>
+
+              <span
+                v-if="Number(job.todayDirtyRows || 0) > 0"
+                class="hidden shrink-0 rd-4px bg-[#D25F00]/10 px-6px py-1px text-11px text-[#D25F00] tabular-nums sm:inline dark:bg-amber-500/15 dark:text-amber-300"
+              >
+                脏行 {{ Number(job.todayDirtyRows).toLocaleString() }}
+              </span>
+
+              <span class="shrink-0 text-13px text-slate-900 font-500 tabular-nums dark:text-slate-100">
+                {{ Number(job.todayRows || 0).toLocaleString() }}
+              </span>
+              <span class="w-46px shrink-0 text-right text-12px text-slate-500 tabular-nums dark:text-slate-400">
+                {{ formatShare(job.sharePct) }}
+              </span>
+            </button>
+          </div>
+
+          <div v-else class="flex flex-col items-center justify-center gap-8px py-20px text-12.5px text-slate-400">
+            <span>暂未创建同步任务</span>
+            <NButton size="tiny" type="primary" secondary @click="router.push('/integration/jobs')">新建任务</NButton>
+          </div>
+        </section>
       </div>
 
-      <!-- GA/DSJ 233-2019 附录 A 25 项指标台账抽屉 -->
+      <!-- 25 项运行考核指标台账抽屉 -->
       <OverviewAppendixDrawer
         v-model:show="showAppendixDrawer"
         :rows="appendixRows"

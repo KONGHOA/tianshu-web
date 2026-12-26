@@ -1481,6 +1481,92 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// 18. 接入总览去重瘦身守卫（禁回潮 Uptime 墙与 9 宫格装饰条，验证通道折叠与同因对账告警去重）
+{
+  const intOverviewSrc = fs.readFileSync(path.join(rootDir, 'src/views/integration/overview/index.vue'), 'utf8');
+  const intTrendSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/integration/components/overview-trend-chart.vue'),
+    'utf8'
+  );
+  assert.equal(
+    fs.existsSync(path.join(rootDir, 'src/views/integration/components/overview-uptime-bars.vue')),
+    false,
+    '已裁撤的冗余组件 overview-uptime-bars.vue 禁止回归'
+  );
+  assert.equal(
+    intOverviewSrc.includes('OverviewUptimeBars') || intOverviewSrc.includes('pipelineNodes'),
+    false,
+    '接入总览禁止回归重复的引擎/数据源通道 Uptime 墙与 9 宫格装饰条'
+  );
+  assert.equal(intTrendSrc.includes('探活延迟'), false, '接入总览趋势图应聚焦入库增量与积压量，不再混入通道探活延迟');
+
+  const attentionSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/integration/overview/overview-attention.ts'),
+    'utf8'
+  );
+  const attentionMod = transpileAndRun(attentionSrc);
+  const compactRes = attentionMod.compactOverviewAttentionItems(
+    [
+      {
+        id: 'ch:1',
+        severity: 'P0',
+        category: 'CHANNEL_DOWN',
+        badge: '通道断连',
+        targetName: '执法办案系统库',
+        metricFact: '连败 10 次',
+        actionType: 'PROBE_NOW'
+      },
+      {
+        id: 'ch:2',
+        severity: 'P0',
+        category: 'CHANNEL_DOWN',
+        badge: '通道断连',
+        targetName: '情报线索研判库',
+        metricFact: '连败 10 次',
+        actionType: 'PROBE_NOW'
+      },
+      {
+        id: 'bill:101',
+        severity: 'P1',
+        category: 'RECONCILE_FAILED',
+        badge: '对账差异',
+        targetName: 'DZT-001',
+        metricFact: 'Δ +300 条',
+        actionType: 'RESEND_BILL',
+        jobId: 88
+      },
+      {
+        id: 'alert:201',
+        severity: 'P1',
+        category: 'ALERT_OPEN',
+        badge: '运维告警',
+        targetName: '数据对账失败 · sqxx接入',
+        metricFact: 'CRITICAL',
+        actionType: 'RESOLVE_ALERT',
+        jobId: 88
+      },
+      {
+        id: 'gate:301',
+        severity: 'P0',
+        category: 'SCHEMA_GATE',
+        badge: '结构门禁',
+        targetName: 'hcqq',
+        metricFact: '已阻断',
+        actionType: 'OPEN_GATE',
+        jobId: 99
+      }
+    ],
+    5
+  );
+  assert.equal(compactRes.collapsedChannelCount, 2, '多条通道断连必须折叠统计');
+  assert.equal(compactRes.dedupedAlertCount, 1, '与对账差异同 jobId 的重复对账运维告警必须去重');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(compactRes.items.map(i => i.category))),
+    ['SCHEMA_GATE', 'RECONCILE_FAILED', 'CHANNEL_SUMMARY'],
+    '业务异常（结构门禁 > 对账差异）必须排在折叠后的源通道汇总之前'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 接入总览去重瘦身守卫）\n'
 );
