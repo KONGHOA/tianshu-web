@@ -976,6 +976,39 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 15. Phase 3 ER 实体关系图与观者隔离自助 BI 看板守卫 ----------
+{
+  const erSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/er/index.vue'), 'utf8');
+  const biSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/bi/index.vue'), 'utf8');
+  const biCardSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/bi/components/bi-chart-card.vue'), 'utf8');
+
+  assert.ok(
+    erSrc.includes('.er-canvas-shell.is-dark :deep(.vue-flow__minimap)') &&
+      erSrc.includes('.er-canvas-shell.is-dark :deep(.vue-flow__controls)') &&
+      erSrc.includes('fetchExportWorkbenchErDdl') &&
+      erSrc.includes('toPng') &&
+      erSrc.includes('NPopconfirm'),
+    'workbench/er/index.vue 必须覆盖暗色 MiniMap/Controls 样式、支持 ER DDL/PNG 导出与删除二次确认'
+  );
+  assert.ok(
+    biCardSrc.includes('escapeHtml') &&
+      biCardSrc.includes('viewerWatermark') &&
+      biCardSrc.includes('fetchQueryWorkbenchBiChart'),
+    'bi-chart-card.vue 必须对 ECharts Tooltip 严格 HTML 转义、展示观者防泄密水印并走实时观者隔离接口'
+  );
+  assert.ok(
+    biSrc.includes("hasAuth('workbench:bi:manage')") &&
+      biSrc.includes('SqlCodeEditor') &&
+      biSrc.includes('NPopconfirm'),
+    'workbench/bi/index.vue 必须受权限门控、复用共享 SqlCodeEditor 并对删除看板增加 NPopconfirm 确认'
+  );
+  assert.equal(
+    /\bv-html\s*=|:global\(\.dark\)|GA\/T|GA\/DSJ|GADSJ/i.test(erSrc + biSrc + biCardSrc),
+    false,
+    'Phase 3 ER 与 BI 页面禁止使用 v-html、:global(.dark) 或暴露裸 GA/DSJ 标准编号'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2 智能数据工作台守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3 智能数据工作台守卫）\n'
 );

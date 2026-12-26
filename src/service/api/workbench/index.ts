@@ -443,3 +443,155 @@ export function fetchWorkbenchImportJobs(params?: {
     params
   });
 }
+
+// ==================== 7. Phase 3：ER 实体关系图谱 ====================
+
+export function fetchWorkbenchErGraph(params: {
+  dsId?: CommonType.IdType | null;
+  schemaName?: string;
+  diagramId?: CommonType.IdType | null;
+  includeInferred?: boolean;
+}) {
+  return request<Api.Workbench.ErGraphResp>({
+    url: '/workbench/er/graph',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchWorkbenchErDiagrams(dsId?: CommonType.IdType | null) {
+  return request<Api.Workbench.ErDiagramItem[]>({
+    url: '/workbench/er/diagrams',
+    method: 'get',
+    params: dsId ? { dsId } : undefined
+  });
+}
+
+export function fetchSaveWorkbenchErDiagram(data: {
+  diagramId?: CommonType.IdType | null;
+  diagramName: string;
+  dsId: CommonType.IdType;
+  dbName?: string;
+  schemaName?: string;
+  scopeType?: Api.Workbench.ScopeType;
+  positionsJson?: string;
+  virtualEdgesJson?: string;
+  hiddenTablesJson?: string;
+}) {
+  return request<Api.Workbench.ErDiagramItem>({
+    url: '/workbench/er/diagrams',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchDeleteWorkbenchErDiagram(diagramId: CommonType.IdType) {
+  return request<void>({
+    url: `/workbench/er/diagrams/${diagramId}`,
+    method: 'delete'
+  });
+}
+
+export function fetchExportWorkbenchErDdl(params: {
+  dsId?: CommonType.IdType | null;
+  schemaName?: string;
+  diagramId?: CommonType.IdType | null;
+}) {
+  return request<string>({
+    url: '/workbench/er/export-ddl',
+    method: 'get',
+    params
+  });
+}
+
+// ==================== 8. Phase 3：观者隔离自助 BI 看板 ====================
+
+export function fetchWorkbenchBiDashboards() {
+  return request<Api.Workbench.BiDashboard[]>({
+    url: '/workbench/bi/dashboards',
+    method: 'get'
+  });
+}
+
+export function fetchSaveWorkbenchBiDashboard(data: {
+  dashboardId?: CommonType.IdType | null;
+  title: string;
+  description?: string;
+  scopeType?: Api.Workbench.ScopeType;
+  refreshIntervalSec?: number;
+  layoutJson?: string;
+}) {
+  return request<Api.Workbench.BiDashboard>({
+    url: '/workbench/bi/dashboards',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchDeleteWorkbenchBiDashboard(dashboardId: CommonType.IdType) {
+  return request<void>({
+    url: `/workbench/bi/dashboards/${dashboardId}`,
+    method: 'delete'
+  });
+}
+
+export function fetchWorkbenchBiCharts(dashboardId: CommonType.IdType) {
+  return request<Api.Workbench.BiChart[]>({
+    url: `/workbench/bi/dashboards/${dashboardId}/charts`,
+    method: 'get'
+  });
+}
+
+export function fetchSaveWorkbenchBiChart(data: {
+  chartId?: CommonType.IdType | null;
+  dashboardId: CommonType.IdType;
+  title: string;
+  chartType: Api.Workbench.BiChartType | string;
+  dsId: CommonType.IdType;
+  dbName?: string;
+  schemaName?: string;
+  sqlText: string;
+  xField?: string;
+  yFields?: string[];
+  seriesField?: string;
+  colSpan?: number;
+  heightPx?: number;
+  sortOrder?: number;
+  optionsJson?: string;
+}) {
+  return request<Api.Workbench.BiChart>({
+    url: '/workbench/bi/charts',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchDeleteWorkbenchBiChart(chartId: CommonType.IdType) {
+  return request<void>({
+    url: `/workbench/bi/charts/${chartId}`,
+    method: 'delete'
+  });
+}
+
+export function fetchQueryWorkbenchBiChart(chartId: CommonType.IdType) {
+  return request<Api.Workbench.BiChartQueryResp>({
+    url: `/workbench/bi/charts/${chartId}/query`,
+    method: 'post',
+    timeout: 60000
+  });
+}
+
+export function fetchPreviewWorkbenchBiChart(data: {
+  dsId: CommonType.IdType;
+  dbName?: string;
+  schemaName?: string;
+  sqlText: string;
+  maxRows?: number;
+}) {
+  return request<Api.Workbench.BiChartQueryResp>({
+    url: '/workbench/bi/charts/preview',
+    method: 'post',
+    data,
+    timeout: 60000
+  });
+}

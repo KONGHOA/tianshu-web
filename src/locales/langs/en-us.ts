@@ -346,6 +346,8 @@ const local: App.I18n.Schema = {
     workbench_sql: 'SQL Studio',
     workbench_designer: 'Schema Designer & Diff',
     workbench_changes: 'Change Approvals',
+    workbench_er: 'ER Diagram',
+    workbench_bi: 'Self-Service BI',
     workbench_audit: 'SQL Security Audit',
     ops: 'Task Ops Center',
     ops_instances: 'Execution Instances',
