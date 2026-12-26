@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { compileTemplate, parse as parseVueSfc } from '@vue/compiler-sfc';
 
 const rootDir = process.cwd();
 
@@ -1048,8 +1049,438 @@ function transpileAndRun(source, extraGlobals = {}) {
     false,
     'Phase 4 内网 AI 副驾抽屉禁止使用 v-html、:global(.dark) 或暴露裸 GA/DSJ 标准编号'
   );
+
+  // 16b. Chat2DB 桌面级 IDE 风格与 P0 交互不变量
+  const dbIconSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/components/db-brand-icon.vue'), 'utf8');
+  const wbResultSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/workbench/sql/modules/workbench-result-panel.vue'),
+    'utf8'
+  );
+  const editorSrc = fs.readFileSync(path.join(rootDir, 'src/components/custom/sql-code-editor.vue'), 'utf8');
+
+  assert.ok(
+    wbSqlSrc.includes('rd-12px') &&
+      wbSqlSrc.includes('~icons/lucide/') &&
+      !wbSqlSrc.includes('~icons/carbon/') &&
+      wbSqlSrc.includes('openTableDataTab') &&
+      wbSqlSrc.includes('isSameTableDataTarget') &&
+      wbSqlSrc.includes('nextConsoleTabTitle') &&
+      wbSqlSrc.includes('getTabContextLabel') &&
+      wbSqlSrc.includes('DbBrandIcon') &&
+      wbSqlSrc.includes('resultPaneOpen') &&
+      wbSqlSrc.includes('treeContextOptions') &&
+      wbSqlSrc.includes('treeDisplayPrefs') &&
+      wbSqlSrc.includes('showTableComment') &&
+      wbSqlSrc.includes('showColumnComment'),
+    'workbench/sql/index.vue 必须保持天枢统一 rd-12px 卡片外壳、Lucide 圆润矢量图标体系、DataGrip 页签命名与四元组去重、双击直开表数据 Tab、数据库品牌图标、结果自动折叠、右键菜单与对象树表/字段注释显示开关'
+  );
+
+  // 16c. DataGrip 风格页签命名、按库独立递增不重号、四元组防撞车与动态来源细化单测
+  const tabNamingSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/tab-naming.ts'), 'utf8');
+  const tabNaming = transpileAndRun(tabNamingSrc);
+  const dsNameMap = {
+    101: '警务综合业务库',
+    102: '公安数仓·明细原始库'
+  };
+  const resolveDs = id => dsNameMap[String(id)] || '';
+
+  // 按数据源独立生成 console / console_2 / console_3，关闭中间编号可复用且不撞号
+  const sqlTabs = [
+    { id: 't1', kind: 'SQL', title: 'console', dsId: '101', dbName: 'demo_zhyy', schemaName: 'public' },
+    { id: 't2', kind: 'SQL', title: 'console_3', dsId: '101', dbName: 'demo_zhyy', schemaName: 'public' }
+  ];
+  assert.equal(tabNaming.nextConsoleTabTitle(sqlTabs, '101'), 'console_2', '同数据源缺号应优先填补 console_2 不撞号');
+  assert.equal(tabNaming.nextConsoleTabTitle(sqlTabs, '102'), 'console', '另一数据源应独立从 console 开始编号');
+
+  // 四元组去重：同数据源不同库（dbName）同名表不可误合并，完全一致时准确去重
+  const tblProd = {
+    id: 'tb1',
+    kind: 'TABLE_DATA',
+    title: 'users',
+    dsId: '101',
+    dbName: 'db_prod',
+    schemaName: 'public',
+    tableName: 'users'
+  };
+  assert.equal(
+    tabNaming.isSameTableDataTarget(tblProd, '101', 'db_bak', 'public', 'users'),
+    false,
+    '同数据源不同 dbName 的同名表不可误判为同一页签'
+  );
+  assert.equal(
+    tabNaming.isSameTableDataTarget(tblProd, '101', 'DB_PROD', 'PUBLIC', 'USERS'),
+    true,
+    '数据源/库/Schema/表名一致（忽略大小写）应准确去重'
+  );
+
+  // 动态来源后缀：无冲突显示 [数据源]，同数据源跨库或跨 Schema 重名自动细化
+  const tblOtherDs = {
+    id: 'tb2',
+    kind: 'TABLE_DATA',
+    title: 'users',
+    dsId: '102',
+    dbName: 'internal',
+    schemaName: 'fl_dwd',
+    tableName: 'users'
+  };
+  assert.equal(
+    tabNaming.getTabContextLabel(tblProd, [tblProd, tblOtherDs], resolveDs),
+    '警务综合业务库',
+    '不同数据源同名表常规仅展示各自数据源名称'
+  );
+  const tblSameDsDiffSchema = {
+    id: 'tb3',
+    kind: 'TABLE_DATA',
+    title: 'users',
+    dsId: '101',
+    dbName: 'db_prod',
+    schemaName: 'archive',
+    tableName: 'users'
+  };
+  assert.equal(
+    tabNaming.getTabContextLabel(tblProd, [tblProd, tblSameDsDiffSchema], resolveDs),
+    'public · 警务综合业务库',
+    '同数据源不同 Schema 同名表应自动补齐 schema 前缀'
+  );
+  const tblSameDsDiffDb = {
+    id: 'tb4',
+    kind: 'TABLE_DATA',
+    title: 'users',
+    dsId: '101',
+    dbName: 'db_bak',
+    schemaName: 'public',
+    tableName: 'users'
+  };
+  assert.equal(
+    tabNaming.getTabContextLabel(tblProd, [tblProd, tblSameDsDiffDb], resolveDs),
+    'db_prod.public · 警务综合业务库',
+    '同数据源不同 dbName 同名表应自动补齐 db.schema 前缀'
+  );
+  assert.equal(
+    tabNaming.getTabTooltip(tblProd, resolveDs),
+    'users — 警务综合业务库 / db_prod / public / users',
+    '页签悬浮提示必须展示完整四级对象路径'
+  );
+
+  // 置顶表作用域隔离（兼顾旧记录兼容）
+  const mockPins = [
+    { dsId: '101', dbName: 'db_prod', schemaName: 'public', tableName: 'users' },
+    { dsId: '102', dbName: '', schemaName: '', tableName: 'legacy_tbl' }
+  ];
+  assert.equal(
+    tabNaming.matchesPinnedTableScope(mockPins, '101', 'users', 'db_bak', 'public'),
+    false,
+    '同数据源不同 dbName 的同名表不可误标置顶'
+  );
+  assert.equal(
+    tabNaming.matchesPinnedTableScope(mockPins, '101', 'users', 'db_prod', 'public'),
+    true,
+    '四元组一致的置顶表应命中'
+  );
+  assert.equal(
+    tabNaming.matchesPinnedTableScope(mockPins, '102', 'legacy_tbl', 'internal', 'fl_dwd'),
+    true,
+    '历史未记录 dbName/schemaName 的置顶记录应向后兼容'
+  );
+
+  // 16d. 结果网格「已脱敏」文案、DataGrip 单列排序/筛选纯函数与会话级安全快照单测
+  assert.ok(
+    wbResultSrc.includes("'已脱敏'") &&
+      !wbResultSrc.includes("'\u8131'") &&
+      wbResultSrc.includes('openColumnFilterPopover') &&
+      wbResultSrc.includes('handleColumnSortClick') &&
+      wbResultSrc.includes('snapshotRestoredAt'),
+    'workbench-result-panel.vue 必须使用「已脱敏」文案、具备 DataGrip 单列排序/筛选浮层及刷新快照状态展示'
+  );
+  const authStoreSrc = fs.readFileSync(path.join(rootDir, 'src/store/modules/auth/index.ts'), 'utf8');
+  assert.ok(
+    authStoreSrc.includes('clearWorkbenchSessionSnapshots(false)') &&
+      authStoreSrc.includes('clearWorkbenchSessionSnapshots(true)'),
+    'authStore 登出/401 必须清空工作台结果会话快照，切换账号时必须连同本地 SQL 草稿一并清空'
+  );
+
+  const gridOpsSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/result-grid-ops.ts'), 'utf8');
+  const gridOps = transpileAndRun(gridOpsSrc);
+  const plain = v => JSON.parse(JSON.stringify(v));
+
+  // 三态排序 + Shift 多列叠加 + ORDER BY 双向解析
+  let sorts = gridOps.toggleSortRules([], 'scjg', false);
+  assert.deepEqual(plain(sorts), [{ col: 'scjg', dir: 'asc' }]);
+  sorts = gridOps.toggleSortRules(sorts, 'scjg', false);
+  assert.deepEqual(plain(sorts), [{ col: 'scjg', dir: 'desc' }]);
+  sorts = gridOps.toggleSortRules(sorts, 'wfsj', true);
+  assert.equal(gridOps.serializeOrderByClause(sorts, 'postgresql'), 'scjg DESC, wfsj ASC');
+  assert.deepEqual(plain(gridOps.parseOrderByClause('scjg DESC, "wfsj" ASC')), [
+    { col: 'scjg', dir: 'desc' },
+    { col: 'wfsj', dir: 'asc' }
+  ]);
+  assert.deepEqual(plain(gridOps.toggleSortRules([{ col: 'scjg', dir: 'desc' }], 'scjg', false)), []);
+
+  // 自然排序（数值按大小、NULL 永远置底）
+  const rawRows = [
+    { id: '10', name: '王五', score: null },
+    { id: '2', name: '张三', score: 200 },
+    { id: '100', name: '李四', score: 50 }
+  ];
+  const sortedAsc = gridOps.sortResultRows(rawRows, [{ col: 'score', dir: 'asc' }], { score: 'INTEGER' });
+  assert.deepEqual(plain(sortedAsc.map(r => r.score)), [50, 200, null], 'ASC 排序数值按大小排列且 NULL 置底');
+  const sortedDesc = gridOps.sortResultRows(rawRows, [{ col: 'score', dir: 'desc' }], { score: 'INTEGER' });
+  assert.deepEqual(plain(sortedDesc.map(r => r.score)), [200, 50, null], 'DESC 排序数值倒序且 NULL 仍置底');
+
+  // SQL 谓词生成（单引号转义、数值裸字面量、IN 含 NULL、复合 WHERE 括号保护）
+  assert.equal(
+    gridOps.buildColumnFilterSql({ col: 'qqdw', operator: 'contains', value: "O'Neil" }, 'postgresql'),
+    "qqdw LIKE '%O''Neil%'"
+  );
+  assert.equal(
+    gridOps.buildColumnFilterSql({
+      col: 'scjg',
+      operator: 'between',
+      value: '100',
+      valueTo: '500',
+      dataType: 'INTEGER'
+    }),
+    'scjg BETWEEN 100 AND 500'
+  );
+  assert.equal(
+    gridOps.buildColumnFilterSql({ col: 'qqlx', operator: 'in', values: ['身份核查', null] }, 'postgresql'),
+    "(qqlx = '身份核查' OR qqlx IS NULL)"
+  );
+  assert.equal(
+    gridOps.composeWhereClause('a = 1 OR b = 2', [{ col: 'scjg', operator: 'gte', value: '200', dataType: 'INTEGER' }]),
+    '(a = 1 OR b = 2) AND scjg >= 200'
+  );
+
+  // 内存多列筛选
+  const filteredMem = gridOps.applyColumnFilters(rawRows, [
+    { col: 'score', operator: 'is_not_null' },
+    { col: 'score', operator: 'gt', value: '60', dataType: 'INTEGER' }
+  ]);
+  assert.deepEqual(plain(filteredMem.map(r => r.name)), ['张三']);
+
+  // 表头显示偏好：仅字段名 / 仅中文注释（无注释自动回退字段名） / 字段名+注释 + localStorage 持久化
+  assert.deepEqual(
+    plain(
+      gridOps.resolveColumnHeaderDisplay(
+        { name: 'qqlx', comment: '请求类型', dataType: 'VARCHAR' },
+        { labelMode: 'comment', showType: false }
+      )
+    ),
+    { primaryText: '请求类型', commentLine: '', typeLine: '', tooltip: '请求类型 (qqlx)' },
+    '仅中文注释模式应显示中文注释并隐藏类型'
+  );
+  assert.deepEqual(
+    plain(
+      gridOps.resolveColumnHeaderDisplay(
+        { name: 'qqbh', comment: '', dataType: 'VARCHAR' },
+        { labelMode: 'comment', showType: true }
+      )
+    ),
+    { primaryText: 'qqbh', commentLine: '', typeLine: 'VARCHAR', tooltip: 'qqbh' },
+    '仅中文注释模式下无注释列必须自动回退物理字段名'
+  );
+  assert.deepEqual(
+    plain(
+      gridOps.resolveColumnHeaderDisplay(
+        { name: 'qqlx', comment: '请求类型', dataType: 'VARCHAR' },
+        { labelMode: 'both', showType: true }
+      )
+    ),
+    { primaryText: 'qqlx', commentLine: '请求类型', typeLine: 'VARCHAR', tooltip: 'qqlx · 请求类型' },
+    '字段名+注释模式应同时展示主名、注释副行与类型'
+  );
+  const mockPrefsMap = new Map();
+  const mockPrefsStorage = {
+    getItem: k => (mockPrefsMap.has(k) ? mockPrefsMap.get(k) : null),
+    setItem: (k, v) => mockPrefsMap.set(k, String(v))
+  };
+  gridOps.saveGridHeaderPrefs({ labelMode: 'both', showType: false }, mockPrefsStorage);
+  assert.deepEqual(
+    plain(gridOps.loadGridHeaderPrefs(mockPrefsStorage)),
+    { labelMode: 'both', showType: false },
+    '表头显示偏好必须支持持久化读写'
+  );
+  assert.ok(
+    wbResultSrc.includes('表头显示设置') && wbResultSrc.includes('updateHeaderLabelMode'),
+    'workbench-result-panel.vue 必须在双模式共用工具栏提供持久化表头显示设置'
+  );
+
+  // 会话级安全快照：账号隔离、TTL 过期、L4 高敏拦截、LRU 淘汰与登出强清
+  const snapSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/result-snapshot.ts'), 'utf8');
+  const snapMod = transpileAndRun(snapSrc);
+  const createMemStorage = () => {
+    const store = new Map();
+    return {
+      get length() {
+        return store.size;
+      },
+      key: idx => Array.from(store.keys())[idx] ?? null,
+      getItem: k => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: k => store.delete(k)
+    };
+  };
+  const mockSession = createMemStorage();
+  const mockLocal = createMemStorage();
+  mockLocal.setItem(snapMod.WORKBENCH_DRAFT_STORAGE_KEY, '{"tabs":[]}');
+
+  const okStmt = [
+    {
+      index: 1,
+      sql: 'SELECT 1',
+      status: 'SUCCESS',
+      durationMs: 5,
+      pageNum: 1,
+      pageSize: 200,
+      returnedRows: 1,
+      hasMore: false,
+      maxSensitivityLevel: 'L1',
+      columns: [{ name: 'id' }],
+      rows: [{ id: 1 }]
+    }
+  ];
+  const saved1 = snapMod.saveWorkbenchTabSnapshot('000000', '1', 'tab_a', okStmt, {
+    storage: mockSession,
+    now: 1000
+  });
+  assert.equal(saved1.stored, true);
+  assert.equal(saved1.skippedHighSensitivity, false);
+
+  // 跨账号不可见
+  const otherUserSnaps = snapMod.loadWorkbenchResultSnapshots('000000', '2', { storage: mockSession, now: 2000 });
+  assert.deepEqual(Object.keys(otherUserSnaps), [], '不同账号不可读取彼此会话快照');
+
+  // L4 高敏结果禁止写入 rows，仅保留 skippedHighSensitivity 标记
+  const l4Stmt = [{ ...okStmt[0], maxSensitivityLevel: 'L4', rows: [{ id: 'secret' }] }];
+  const savedL4 = snapMod.saveWorkbenchTabSnapshot('000000', '1', 'tab_l4', l4Stmt, {
+    storage: mockSession,
+    now: 2000
+  });
+  assert.equal(savedL4.stored, false);
+  assert.equal(savedL4.skippedHighSensitivity, true);
+  const loadedAfterL4 = snapMod.loadWorkbenchResultSnapshots('000000', '1', { storage: mockSession, now: 3000 });
+  assert.equal(loadedAfterL4.tab_l4.results.length, 0, 'L4 高敏结果严禁落入 sessionStorage');
+  assert.equal(loadedAfterL4.tab_l4.skippedHighSensitivity, true);
+
+  // TTL 过期自动丢弃
+  const expired = snapMod.loadWorkbenchResultSnapshots('000000', '1', {
+    storage: mockSession,
+    now: 3000 + snapMod.WORKBENCH_SNAPSHOT_TTL_MS + 1
+  });
+  assert.deepEqual(Object.keys(expired), [], '超过 30 分钟 TTL 的快照必须自动失效');
+
+  // LRU 预算淘汰最老页签并保活当前页签
+  snapMod.saveWorkbenchTabSnapshot('000000', '1', 'tab_big', [{ ...okStmt[0], rows: [{ id: 'x'.repeat(200) }] }], {
+    storage: mockSession,
+    now: 5000,
+    maxBytes: 1200
+  });
+  const afterLru = snapMod.loadWorkbenchResultSnapshots('000000', '1', { storage: mockSession, now: 5001 });
+  assert.ok(afterLru.tab_big, 'LRU 淘汰时应保活最新写入页签');
+  assert.equal(Boolean(afterLru.tab_a), false, '超预算时应优先淘汰最老页签');
+
+  // 登出清空快照、切号连草稿一起清空
+  snapMod.clearWorkbenchSessionSnapshots(false, { session: mockSession, local: mockLocal });
+  assert.equal(mockSession.length, 0, '登出必须清空全部工作台结果会话快照');
+  assert.ok(mockLocal.getItem(snapMod.WORKBENCH_DRAFT_STORAGE_KEY), '同账号仅登出保留本地 SQL 草稿');
+  snapMod.clearWorkbenchSessionSnapshots(true, { session: mockSession, local: mockLocal });
+  assert.equal(mockLocal.getItem(snapMod.WORKBENCH_DRAFT_STORAGE_KEY), null, '切换账号必须一并清空本地 SQL 草稿');
+  assert.ok(
+    wbResultSrc.includes('flex-height') &&
+      !wbResultSrc.includes(':max-height="310"') &&
+      wbResultSrc.includes('cellContextMenuOptions') &&
+      wbResultSrc.includes('aiDiagnose') &&
+      wbResultSrc.includes('transposeMode') &&
+      wbResultSrc.includes('hiddenColumns') &&
+      wbResultSrc.includes('appendWhereCondition'),
+    'workbench-result-panel.vue 必须使用 flex-height 自适应高度（禁写死 max-height=310）、具备 8 格式右键复制、按此值筛选、转置视图、列显隐与报错 AI 诊断入口'
+  );
+  assert.ok(
+    editorSrc.includes('CJK_PUNCTUATION_MAP') &&
+      editorSrc.includes('toggleCase') &&
+      editorSrc.includes('cursorChange') &&
+      editorSrc.includes('SQL_THEME_PALETTES') &&
+      editorSrc.includes('catppuccin') &&
+      editorSrc.includes('t.standard(t.name)'),
+    'sql-code-editor.vue 必须具备中文标点自动转半角、大小写切换、光标行列事件，以及内置 Catppuccin/Tokyo Night/One Dark 完整 SQL 词法高亮'
+  );
+  assert.ok(
+    dbIconSrc.includes('DatasourceTypeIcon') &&
+      dbIconSrc.includes('~icons/lucide/') &&
+      dbIconSrc.includes('columnSemantic'),
+    'db-brand-icon.vue 必须复用数据源管理统一的 DatasourceTypeIcon，并以 Lucide 圆润矢量图标按列数据类型智能区分图元'
+  );
+  const dsTypeIconSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/metadata/components/datasource-type-icon.vue'),
+    'utf8'
+  );
+  assert.ok(
+    dsTypeIconSrc.includes('~icons/simple-icons/') &&
+      dsTypeIconSrc.includes('~icons/devicon') &&
+      !dsTypeIconSrc.includes('.webp'),
+    'datasource-type-icon.vue 必须使用本地离线 MIT/CC0 官方矢量图标集，严禁退回模糊位图 (.webp)'
+  );
+  const workbenchVisualBundle = `${wbSqlSrc}\n${wbResultSrc}\n${aiDrawerSrc}\n${dbIconSrc}`;
+  assert.equal(
+    /[💾⚡📌✦☷⏱⌖⌕⇤⇥↻≡⚙⊞★☆⤢↗]/u.test(workbenchVisualBundle),
+    false,
+    'SQL 工作台各组件严禁混用 Emoji 或零散 Unicode 符号充当按钮/标题图标，须统一使用 Carbon 矢量图标'
+  );
+  assert.equal(
+    /https?:\/\/|\bv-html\s*=|:global\(\.dark\)/.test(dbIconSrc),
+    false,
+    'db-brand-icon.vue 必须为 100% 离线资源，严禁外链 CDN 或 v-html'
+  );
+}
+
+// 17. 全站路由视图单元素根节点守卫（防 Vue <Transition mode="out-in"> 切页永久白屏）
+{
+  const importsSrc = fs.readFileSync(path.join(rootDir, 'src/router/elegant/imports.ts'), 'utf8');
+  const routeEntries = [
+    ...importsSrc.matchAll(
+      /(?:["']([^"']+)["']|([a-zA-Z0-9_]+))\s*:\s*\(\)\s*=>\s*import\(["']@\/views\/([^"']+)["']\)/g
+    )
+  ];
+  assert.ok(routeEntries.length > 0, 'src/router/elegant/imports.ts 必须包含有效的路由视图声明');
+
+  const multiRootViolations = [];
+  for (const m of routeEntries) {
+    const routeKey = m[1] || m[2];
+    const relPath = m[3];
+    const fullPath = path.join(rootDir, 'src/views', relPath);
+    if (!fs.existsSync(fullPath)) continue;
+    const sfcSrc = fs.readFileSync(fullPath, 'utf8');
+    const { descriptor } = parseVueSfc(sfcSrc);
+    if (!descriptor.template) continue;
+    const compiled = compileTemplate({
+      source: descriptor.template.content,
+      filename: fullPath,
+      id: `guard_${routeKey}`,
+      isProd: false
+    });
+    const returnLine = compiled.code.split('\n').find(line => line.trim().startsWith('return ('));
+    if (returnLine && (returnLine.includes('_Fragment') || returnLine.includes('_createCommentVNode'))) {
+      multiRootViolations.push(`${routeKey} (src/views/${relPath})`);
+    }
+  }
+  assert.deepEqual(
+    multiRootViolations,
+    [],
+    `所有路由页面组件必须仅含单一元素根节点（禁止顶层注释、并列弹窗或顶层 v-if，否则会触发 <Transition mode="out-in"> 切页白屏），违规页面：${multiRootViolations.join(', ')}`
+  );
+
+  const vitePluginsSrc = fs.readFileSync(path.join(rootDir, 'build/plugins/index.ts'), 'utf8');
+  assert.ok(
+    /comments\s*:\s*false/.test(vitePluginsSrc),
+    'build/plugins/index.ts 的 vue() 插件必须启用 compilerOptions.comments = false，防止开发期顶层注释产生 _Fragment'
+  );
+  const globalContentSrc = fs.readFileSync(path.join(rootDir, 'src/layouts/modules/global-content/index.vue'), 'utf8');
+  assert.ok(
+    /<Transition[\s\S]*?v-if="appStore\.reloadFlag"/.test(globalContentSrc),
+    'GlobalContent 必须将 v-if="appStore.reloadFlag" 置于 <Transition> 外层，确保页内刷新可重建过渡状态机'
+  );
 }
 
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫）\n'
 );

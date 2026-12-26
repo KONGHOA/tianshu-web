@@ -12,7 +12,14 @@ import { setupIconifyOfflinePlugin } from './iconify-offline';
 
 export function setupVitePlugins(viteEnv: Env.ImportMeta, buildTime: string) {
   const plugins: PluginOption = [
-    vue(),
+    vue({
+      template: {
+        compilerOptions: {
+          // 防止开发模式下模板顶层注释被编译为 _Fragment 导致 <Transition mode="out-in"> 切页白屏
+          comments: false
+        }
+      }
+    }),
     vueJsx(),
     setupDevtoolsPlugin(viteEnv),
     setupElegantRouter(),

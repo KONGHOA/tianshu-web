@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useMessage } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import sqlLang from 'highlight.js/lib/languages/sql';
+import IconLucideArrowUp from '~icons/lucide/arrow-up';
+import IconLucideCopy from '~icons/lucide/copy';
+import IconLucidePlus from '~icons/lucide/plus';
+import IconLucideSettings from '~icons/lucide/settings';
+import IconLucideSparkles from '~icons/lucide/sparkles';
+import IconLucideX from '~icons/lucide/x';
 import {
   fetchDeleteWorkbenchAiModel,
   fetchSaveWorkbenchAiModel,
@@ -11,6 +17,7 @@ import {
   fetchWorkbenchAiModels
 } from '@/service/api/workbench';
 import { useAuth } from '@/hooks/business/auth';
+import DbBrandIcon from '../components/db-brand-icon.vue';
 
 defineOptions({
   name: 'WorkbenchAiDrawer'
@@ -18,20 +25,44 @@ defineOptions({
 
 hljs.registerLanguage('sql', sqlLang);
 
-const props = defineProps<{
-  show: boolean;
-  dsId: CommonType.IdType | null;
-  dsName?: string;
-  dbName?: string;
-  schemaName?: string;
-  dialect?: string;
-  currentSql?: string;
-  lastError?: string;
-}>();
+interface ChatTurn {
+  id: string;
+  taskMode: Api.Workbench.AiTaskMode;
+  userText: string;
+  targetDialect?: string;
+  response?: Api.Workbench.AiChatResp;
+  errorText?: string;
+  loading?: boolean;
+}
+
+const props = withDefaults(
+  defineProps<{
+    show: boolean;
+    embedded?: boolean;
+    dsId: CommonType.IdType | null;
+    dsName?: string;
+    dbName?: string;
+    schemaName?: string;
+    dialect?: string;
+    currentSql?: string;
+    lastError?: string;
+  }>(),
+  {
+    embedded: false,
+    dsName: '',
+    dbName: '',
+    schemaName: '',
+    dialect: 'postgresql',
+    currentSql: '',
+    lastError: ''
+  }
+);
 
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void;
   (e: 'applySql', sql: string): void;
+  (e: 'openSqlTab', sql: string, title?: string): void;
+  (e: 'openTable', tableName: string): void;
 }>();
 
 const message = useMessage();
@@ -52,14 +83,14 @@ const models = ref<Api.Workbench.AiModelCfg[]>([]);
 const modelsLoading = ref(false);
 const selectedModelId = ref<CommonType.IdType | null>(null);
 
-// 5 种交互模式
+// 5 种交互模式与对话流
 const taskMode = ref<Api.Workbench.AiTaskMode>('NL2SQL');
 const targetDialect = ref<string>('postgresql');
 const promptText = ref('');
 const errorText = ref('');
 const chatting = ref(false);
-const latestResult = ref<Api.Workbench.AiChatResp | null>(null);
-const sessionHistory = ref<Api.Workbench.AiChatResp[]>([]);
+const turns = ref<ChatTurn[]>([]);
+const messageListRef = ref<HTMLElement | null>(null);
 
 // 模型管理弹窗
 const modelModalVisible = ref(false);
@@ -93,12 +124,12 @@ const modelForm = ref<{
   remark: ''
 });
 
-const taskModeOptions: { value: Api.Workbench.AiTaskMode; label: string; tip: string }[] = [
-  { value: 'NL2SQL', label: '自然语言生成', tip: '基于授权治理元数据中文注释生成只读 SQL' },
-  { value: 'EXPLAIN', label: '解释 SQL', tip: '逐段解读当前编辑器 SQL 的数据来源、筛选与密级影响' },
-  { value: 'OPTIMIZE', label: '性能优化', tip: '诊断全表扫描、前导通配符、缺限行并输出改写版 SQL' },
-  { value: 'FIX', label: '报错修复', tip: '结合报错原文与授权表结构排查语法与列名错误' },
-  { value: 'CONVERT', label: '方言互转', tip: '跨 PostgreSQL / MySQL / Doris / Oracle / 达梦语法互转' }
+const taskModeOptions: { value: Api.Workbench.AiTaskMode; label: string; shortLabel: string; tip: string }[] = [
+  { value: 'NL2SQL', label: '自然语言生成', shortLabel: '生成', tip: '基于授权治理元数据中文注释生成只读 SQL' },
+  { value: 'EXPLAIN', label: '解释 SQL', shortLabel: '解释', tip: '逐段解读当前编辑器 SQL 的数据来源、筛选与密级' },
+  { value: 'OPTIMIZE', label: '性能优化', shortLabel: '优化', tip: '诊断全表扫描、前导通配符、缺限行并输出改写版 SQL' },
+  { value: 'FIX', label: '报错修复', shortLabel: '修错', tip: '结合报错原文与授权表结构排查语法与列名错误' },
+  { value: 'CONVERT', label: '方言互转', shortLabel: '互转', tip: '跨 PostgreSQL / MySQL / Doris / Oracle / 达梦互转' }
 ];
 
 const dialectOptions = [
@@ -128,8 +159,14 @@ const enabledModelOptions = computed(() =>
 );
 
 const activeModeMeta = computed(() => taskModeOptions.find(o => o.value === taskMode.value) || taskModeOptions[0]);
-
 const needsCurrentSql = computed(() => taskMode.value !== 'NL2SQL');
+
+async function scrollToBottom() {
+  await nextTick();
+  if (messageListRef.value) {
+    messageListRef.value.scrollTop = messageListRef.value.scrollHeight;
+  }
+}
 
 async function loadModels() {
   modelsLoading.value = true;
@@ -148,19 +185,52 @@ async function loadModels() {
   }
 }
 
-async function handleRunAi() {
+async function handleRunAi(override?: {
+  mode?: Api.Workbench.AiTaskMode;
+  prompt?: string;
+  sql?: string;
+  errMsg?: string;
+}) {
   if (!canChat.value) {
     message.warning('当前账号未授予内网 AI 副驾对话权限');
     return;
   }
-  if (taskMode.value === 'NL2SQL' && !promptText.value.trim()) {
+  const mode = override?.mode || taskMode.value;
+  const userPrompt = (override?.prompt ?? promptText.value).trim();
+  const activeSql = (override?.sql ?? props.currentSql ?? '').trim();
+  const activeErr = (
+    override?.errMsg ?? (mode === 'FIX' ? errorText.value.trim() || props.lastError || '' : '')
+  ).trim();
+
+  if (mode === 'NL2SQL' && !userPrompt) {
     message.warning('请输入自然语言查询需求');
     return;
   }
-  if (needsCurrentSql.value && !(props.currentSql || '').trim()) {
+  if (mode !== 'NL2SQL' && !activeSql) {
     message.warning('请先在左侧 SQL 编辑器输入需要分析或处理的 SQL 语句');
     return;
   }
+
+  const modeLabel = taskModeOptions.find(o => o.value === mode)?.label || mode;
+  const displayUserText =
+    userPrompt ||
+    (mode === 'CONVERT'
+      ? `将当前 SQL 转换为 ${targetDialect.value.toUpperCase()} 方言`
+      : mode === 'FIX' && activeErr
+        ? `修复当前 SQL 报错：${activeErr.slice(0, 120)}`
+        : `对当前编辑器 SQL 执行「${modeLabel}」`);
+
+  const turn: ChatTurn = {
+    id: `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    taskMode: mode,
+    userText: displayUserText,
+    targetDialect: mode === 'CONVERT' ? targetDialect.value : undefined,
+    loading: true
+  };
+  turns.value = [...turns.value, turn];
+  if (!override) promptText.value = '';
+  scrollToBottom();
+
   chatting.value = true;
   try {
     const { data, error } = await fetchWorkbenchAiChat({
@@ -168,23 +238,30 @@ async function handleRunAi() {
       dsId: props.dsId,
       dbName: props.dbName || undefined,
       schemaName: props.schemaName || undefined,
-      taskMode: taskMode.value,
-      targetDialect: taskMode.value === 'CONVERT' ? targetDialect.value : props.dialect || 'postgresql',
-      prompt: promptText.value.trim() || undefined,
-      currentSql: (props.currentSql || '').trim() || undefined,
-      errorMessage: taskMode.value === 'FIX' ? errorText.value.trim() || props.lastError || undefined : undefined
+      taskMode: mode,
+      targetDialect: mode === 'CONVERT' ? targetDialect.value : props.dialect || 'postgresql',
+      prompt: userPrompt || undefined,
+      currentSql: activeSql || undefined,
+      errorMessage: activeErr || undefined
     });
     if (!error && data) {
-      latestResult.value = data;
-      sessionHistory.value = [data, ...sessionHistory.value].slice(0, 12);
-      if (!data.sqlReadonlyPassed && data.generatedSql) {
-        message.warning('候选 SQL 未通过只读静态安检，请勿直接执行');
-      } else if (data.piiMaskedInPrompt) {
+      turn.response = data;
+      turn.loading = false;
+      if (data.piiMaskedInPrompt && data.promptMasked) {
+        turn.userText = data.promptMasked;
         message.info('已自动脱敏提问中误贴的敏感字面量，并完成零样本推理');
       }
+      if (!data.sqlReadonlyPassed && data.generatedSql) {
+        message.warning('候选 SQL 未通过只读静态安检，请勿直接执行');
+      }
+    } else {
+      turn.loading = false;
+      turn.errorText = '请求未能完成，请检查数据源选择或内网模型配置。';
     }
   } finally {
+    turn.loading = false;
     chatting.value = false;
+    scrollToBottom();
   }
 }
 
@@ -193,11 +270,34 @@ function handleApplySql(sql: string) {
   emit('applySql', sql);
 }
 
+function handleOpenNewSqlTab(sql: string, label?: string) {
+  if (!sql.trim()) return;
+  emit('openSqlTab', sql, label);
+}
+
 function copySql(sql: string) {
   if (!sql.trim()) return;
   window.navigator?.clipboard?.writeText(sql);
   message.success('已复制候选 SQL');
 }
+
+function clearConversation() {
+  turns.value = [];
+}
+
+function triggerQuickAction(mode: Api.Workbench.AiTaskMode, sql: string, errMsg = '') {
+  taskMode.value = mode;
+  if (errMsg) errorText.value = errMsg;
+  if (!models.value.length) {
+    loadModels().then(() => handleRunAi({ mode, sql, errMsg }));
+  } else {
+    handleRunAi({ mode, sql, errMsg });
+  }
+}
+
+defineExpose({
+  triggerQuickAction
+});
 
 // ==================== 内网模型纳管弹窗 ====================
 
@@ -309,243 +409,412 @@ watch(
         errorText.value = props.lastError;
       }
     }
-  }
+  },
+  { immediate: true }
 );
 </script>
 
 <template>
-  <NDrawer v-model:show="drawerShow" width="min(580px, 94vw)" placement="right">
-    <NDrawerContent closable :native-scrollbar="false">
+  <!-- A. 内嵌停靠式右侧面板（Apple HIG 克制顶栏 + 气泡流 + 统一 Carbon 线性图标） -->
+  <div v-if="embedded && show" class="h-full min-w-0 flex flex-col overflow-hidden bg-white dark:bg-[#1c1c1e]">
+    <!-- 40px 水平齐平面板顶栏（320px 宽亦完整显示标题，绝不截断为“内网…”） -->
+    <div
+      class="h-40px flex shrink-0 items-center justify-between gap-6px border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
+    >
+      <div class="min-w-0 flex items-center gap-6px">
+        <IconLucideSparkles class="h-15px w-15px shrink-0 text-blue-600 dark:text-sky-400" />
+        <span class="truncate text-13px text-slate-800 font-600 dark:text-slate-100">内网 AI 副驾</span>
+        <NTooltip trigger="hover">
+          <template #trigger>
+            <NTag size="tiny" :bordered="false" type="success" class="shrink-0">0样本</NTag>
+          </template>
+          纯内网闭环：仅按当前账号密级注入授权治理元数据（0 字节真实业务行离库）；敏感字面量自动脱敏；候选 SQL
+          强制只读静态安检且绝不自动执行。
+        </NTooltip>
+      </div>
+      <div class="flex shrink-0 items-center gap-2px">
+        <NTooltip v-if="canManageModels" trigger="hover">
+          <template #trigger>
+            <button type="button" class="ai-header-btn" aria-label="内网模型管理" @click="openModelModal">
+              <IconLucideSettings class="h-15px w-15px" />
+            </button>
+          </template>
+          内网模型纳管与连通测试
+        </NTooltip>
+        <NTooltip v-if="turns.length > 0" trigger="hover">
+          <template #trigger>
+            <button type="button" class="ai-header-btn" aria-label="开启新对话" @click="clearConversation">
+              <IconLucidePlus class="h-15px w-15px" />
+            </button>
+          </template>
+          清空当前会话并开启新对话
+        </NTooltip>
+        <NTooltip trigger="hover">
+          <template #trigger>
+            <button type="button" class="ai-header-btn" aria-label="收起 AI 副驾" @click="drawerShow = false">
+              <IconLucideX class="h-15px w-15px" />
+            </button>
+          </template>
+          收起面板
+        </NTooltip>
+      </div>
+    </div>
+
+    <!-- 中段：气泡对话流 -->
+    <div ref="messageListRef" class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto px-14px py-12px">
+      <div v-if="turns.length === 0" class="flex flex-col gap-12px py-6px">
+        <div
+          class="rd-10px border border-emerald-200/70 bg-emerald-50/60 px-12px py-10px text-12px text-emerald-900 leading-relaxed dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200"
+        >
+          <div class="font-600">纯内网零样本安全保障</div>
+          <div class="mt-3px text-11.5px opacity-90">
+            仅注入当前账号密级内的授权表/列业务语义，
+            <strong>0 字节真实业务行离库</strong>
+            ；误贴敏感字面量自动脱敏；候选 SQL 仅人工确认回填。
+          </div>
+        </div>
+
+        <div class="text-11.5px text-slate-500 font-500 dark:text-slate-400">快捷提问</div>
+        <div class="flex flex-col gap-6px">
+          <button
+            v-for="q in quickPrompts"
+            :key="q"
+            type="button"
+            class="cursor-pointer rd-8px border border-slate-200/80 bg-slate-50/70 px-10px py-8px text-left text-12px text-slate-700 transition-colors hover:border-blue-500/45 hover:bg-blue-50/50 dark:border-white/8 dark:bg-white/4 dark:text-slate-200 dark:hover:border-sky-400/40 dark:hover:bg-sky-500/10"
+            @click="
+              taskMode = 'NL2SQL';
+              promptText = q;
+            "
+          >
+            {{ q }}
+          </button>
+        </div>
+      </div>
+
+      <div v-else class="flex flex-col gap-16px">
+        <div v-for="turn in turns" :key="turn.id" class="flex flex-col gap-10px">
+          <!-- 用户消息实心主色气泡 -->
+          <div class="flex justify-end">
+            <div
+              class="max-w-[88%] break-words rd-bl-14px rd-br-4px rd-tl-14px rd-tr-14px bg-[#0e42d2] px-12px py-8px text-12.5px text-white leading-relaxed shadow-xs dark:bg-[#2563eb]"
+            >
+              <div class="mb-2px text-10.5px opacity-80">
+                {{ taskModeOptions.find(o => o.value === turn.taskMode)?.label || turn.taskMode }}
+              </div>
+              <div class="whitespace-pre-wrap">{{ turn.userText }}</div>
+            </div>
+          </div>
+
+          <!-- 助手无外框响应流 -->
+          <div class="flex items-start gap-8px">
+            <div
+              class="mt-2px h-24px w-24px flex shrink-0 items-center justify-center rd-full border border-blue-200/80 bg-blue-50 text-blue-600 dark:border-sky-500/25 dark:bg-sky-500/15 dark:text-sky-300"
+              :class="turn.loading ? 'animate-pulse' : ''"
+            >
+              <IconLucideSparkles class="h-13px w-13px" />
+            </div>
+
+            <div class="min-w-0 flex-1 flex flex-col gap-8px">
+              <div v-if="turn.loading" class="py-4px text-12px text-slate-500 dark:text-slate-400">
+                正在基于授权治理元数据零样本推理...
+              </div>
+              <div v-else-if="turn.errorText" class="text-12px text-rose-600 dark:text-rose-400">
+                {{ turn.errorText }}
+              </div>
+              <template v-else-if="turn.response">
+                <div class="flex flex-wrap items-center gap-4px text-11px">
+                  <NTag
+                    size="tiny"
+                    :bordered="false"
+                    :type="turn.response.execMode === 'REMOTE_LLM' ? 'primary' : 'info'"
+                  >
+                    {{ turn.response.execMode === 'REMOTE_LLM' ? '内网大模型' : '离线语义引擎' }}
+                  </NTag>
+                  <NTag size="tiny" :bordered="false" type="success">
+                    {{ turn.response.authorizedTableCount }}表 · 0样本
+                  </NTag>
+                  <NTag v-if="turn.response.piiMaskedInPrompt" size="tiny" :bordered="false" type="warning">
+                    已脱敏
+                  </NTag>
+                  <span class="ml-auto text-10.5px text-slate-400 tabular-nums">{{ turn.response.durationMs }}ms</span>
+                </div>
+
+                <!-- 可点击授权表名芯片 -->
+                <div v-if="turn.response.authorizedTableNames?.length" class="flex flex-wrap items-center gap-4px">
+                  <button
+                    v-for="t in turn.response.authorizedTableNames.slice(0, 6)"
+                    :key="t"
+                    type="button"
+                    class="inline-flex cursor-pointer items-center gap-4px rd-5px border border-slate-200/80 bg-slate-50 px-6px py-2px text-11px text-slate-700 transition-colors hover:border-blue-400/60 hover:text-blue-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:border-sky-400/40 dark:hover:text-sky-300"
+                    title="点击直开表数据标签页"
+                    @click="emit('openTable', t)"
+                  >
+                    <DbBrandIcon kind="table" :size="12" />
+                    <span>{{ t }}</span>
+                  </button>
+                </div>
+
+                <div class="whitespace-pre-wrap text-12.5px text-slate-700 leading-relaxed dark:text-slate-200">
+                  {{ turn.response.explanation }}
+                </div>
+
+                <!-- SQL 候选代码块 -->
+                <div
+                  v-if="turn.response.generatedSql"
+                  class="overflow-hidden rd-8px border border-slate-200/85 bg-slate-50/70 dark:border-white/10 dark:bg-[#18191d]"
+                >
+                  <div
+                    class="flex flex-wrap items-center justify-between gap-4px border-b border-slate-200/75 bg-slate-100/70 px-8px py-5px dark:border-white/8 dark:bg-white/4"
+                  >
+                    <NTag size="tiny" :bordered="false" :type="turn.response.sqlReadonlyPassed ? 'success' : 'error'">
+                      {{ turn.response.sqlReadonlyPassed ? '只读安检通过' : '非只读拦截' }}
+                    </NTag>
+                    <div class="flex items-center gap-4px">
+                      <NButton size="tiny" quaternary @click="copySql(turn.response.generatedSql)">
+                        <template #icon>
+                          <IconLucideCopy class="h-12px w-12px" />
+                        </template>
+                        复制
+                      </NButton>
+                      <NButton
+                        size="tiny"
+                        quaternary
+                        :disabled="!turn.response.sqlReadonlyPassed"
+                        @click="handleOpenNewSqlTab(turn.response.generatedSql, `AI_${turn.taskMode}`)"
+                      >
+                        新标签
+                      </NButton>
+                      <NButton
+                        size="tiny"
+                        type="primary"
+                        :disabled="!turn.response.sqlReadonlyPassed"
+                        @click="handleApplySql(turn.response.generatedSql)"
+                      >
+                        回填编辑器
+                      </NButton>
+                    </div>
+                  </div>
+                  <div class="overflow-x-auto p-10px text-12px">
+                    <NCode :code="turn.response.generatedSql" language="sql" :hljs="hljs" word-wrap />
+                  </div>
+                  <div
+                    class="border-t border-slate-200/60 px-10px py-4px text-10.5px dark:border-white/6"
+                    :class="
+                      turn.response.sqlReadonlyPassed
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    "
+                  >
+                    {{ turn.response.sqlSecurityMessage }}
+                  </div>
+                </div>
+
+                <ul
+                  v-if="turn.response.optimizationHints?.length"
+                  class="m-0 list-disc rd-8px bg-slate-50/90 py-8px pl-20px pr-10px text-11.5px text-slate-600 dark:bg-white/4 dark:text-slate-300"
+                >
+                  <li v-for="(hItem, idx) in turn.response.optimizationHints" :key="idx" class="mb-2px">
+                    {{ hItem }}
+                  </li>
+                </ul>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部悬浮圆角输入胶囊 -->
+    <div class="shrink-0 border-t border-slate-200/75 bg-slate-50/60 p-10px dark:border-white/8 dark:bg-[#18191d]">
+      <div class="mb-6px flex flex-wrap items-center gap-4px">
+        <button
+          v-for="opt in taskModeOptions"
+          :key="opt.value"
+          type="button"
+          class="cursor-pointer rd-6px border px-8px py-2px text-11px transition-colors"
+          :class="
+            taskMode === opt.value
+              ? 'border-blue-600/70 bg-[#0e42d2] text-white font-500 dark:border-sky-400/50 dark:bg-sky-500/25 dark:text-sky-200'
+              : 'border-slate-200/80 bg-white text-slate-600 hover:border-blue-400/50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300'
+          "
+          :title="opt.tip"
+          @click="taskMode = opt.value"
+        >
+          {{ opt.shortLabel }}
+        </button>
+
+        <NSelect
+          v-if="taskMode === 'CONVERT'"
+          v-model:value="targetDialect"
+          size="tiny"
+          class="ml-auto !w-106px"
+          :options="dialectOptions"
+        />
+      </div>
+
+      <NInput
+        v-if="taskMode === 'FIX'"
+        v-model:value="errorText"
+        type="textarea"
+        :rows="2"
+        size="tiny"
+        class="mb-6px"
+        placeholder="粘贴数据库报错原文（自动脱敏敏感字面量）"
+      />
+
+      <div
+        class="rd-12px border border-slate-300/80 bg-white px-10px pb-6px pt-8px transition-colors focus-within:border-blue-500 dark:border-white/12 dark:bg-[#232428] dark:focus-within:border-sky-400"
+      >
+        <div
+          v-if="needsCurrentSql || dsName"
+          class="mb-4px flex items-center justify-between gap-6px truncate text-10.5px text-slate-400 font-mono"
+          :title="currentSql || dsName"
+        >
+          <span v-if="dsName" class="truncate">库：{{ dsName }}{{ schemaName ? ` / ${schemaName}` : '' }}</span>
+          <span v-if="needsCurrentSql" class="shrink-0">SQL {{ (currentSql || '').trim().length }} 字</span>
+        </div>
+        <NInput
+          v-model:value="promptText"
+          type="textarea"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          :bordered="false"
+          size="small"
+          class="!bg-transparent !p-0"
+          :placeholder="
+            taskMode === 'NL2SQL' ? '用中文描述查询诉求（Ctrl+Enter 发送）...' : `${activeModeMeta.tip}（可选补充要求）`
+          "
+          @keydown.ctrl.enter.prevent="handleRunAi()"
+        />
+        <div class="mt-4px flex items-center justify-between gap-6px">
+          <NSelect
+            v-model:value="selectedModelId"
+            size="tiny"
+            :bordered="false"
+            :consistent-menu-width="false"
+            class="min-w-0 flex-1"
+            :loading="modelsLoading"
+            :options="enabledModelOptions"
+            placeholder="选择内网模型"
+          />
+          <NButton
+            v-if="canChat"
+            circle
+            size="small"
+            type="primary"
+            :loading="chatting"
+            title="发送分析请求 (Ctrl+Enter)"
+            @click="handleRunAi()"
+          >
+            <template #icon>
+              <IconLucideArrowUp class="h-14px w-14px" />
+            </template>
+          </NButton>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- B. 窄屏兜底抽屉模式 -->
+  <NDrawer v-else v-model:show="drawerShow" width="min(520px, 94vw)" placement="right">
+    <NDrawerContent
+      :native-scrollbar="false"
+      body-content-style="padding: 0; height: 100%; display: flex; flex-direction: column;"
+    >
       <template #header>
-        <div class="flex items-center justify-between gap-8px pr-16px">
-          <div class="flex items-center gap-8px">
-            <span class="text-15px font-600">纯内网 AI SQL 副驾</span>
-            <NTag size="tiny" :bordered="false" type="success">零公网 · 0样本行</NTag>
+        <div class="flex items-center justify-between gap-8px pr-12px">
+          <div class="flex items-center gap-6px">
+            <IconLucideSparkles class="h-16px w-16px text-blue-600 dark:text-sky-400" />
+            <span class="text-14px font-600">纯内网 AI SQL 副驾</span>
+            <NTag size="tiny" :bordered="false" type="success">零公网 · 0样本</NTag>
           </div>
           <NButton v-if="canManageModels" size="tiny" secondary type="primary" @click="openModelModal">
             内网模型管理
           </NButton>
         </div>
       </template>
-
-      <div class="flex flex-col gap-12px">
-        <!-- 合规与上下文安全告知条 -->
-        <div
-          class="rd-10px border border-emerald-200/80 bg-emerald-50/70 px-12px py-8px text-12px text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200"
-        >
-          <div class="font-600">纯内网安全闭环保障</div>
-          <div class="mt-2px text-11px leading-relaxed opacity-90">
-            仅按当前账号密级注入授权治理元数据（表/列中文业务含义与数据元），0
-            字节真实业务行离库；提问中误贴的身份证/手机号自动脱敏；候选 SQL 强制只读静态安检且绝不自动执行。
-          </div>
-        </div>
-
-        <!-- 模型选择与当前数据源绑定状态 -->
-        <div class="flex flex-wrap items-center justify-between gap-8px">
-          <div class="flex items-center gap-6px">
-            <span class="text-12px text-slate-600 dark:text-slate-400">内网模型</span>
-            <NSelect
-              v-model:value="selectedModelId"
-              size="small"
-              class="!w-235px"
-              :loading="modelsLoading"
-              :options="enabledModelOptions"
-              placeholder="选择内网启用模型"
-            />
-          </div>
-          <NTag size="small" :bordered="false" :type="dsId ? 'info' : 'warning'">
-            {{ dsId ? `数据源：${dsName || dsId}${schemaName ? ` / ${schemaName}` : ''}` : '未绑定数据源' }}
-          </NTag>
-        </div>
-
-        <!-- 5 种模式切换 -->
-        <div class="flex flex-wrap gap-6px">
-          <NButton
-            v-for="opt in taskModeOptions"
-            :key="opt.value"
-            size="tiny"
-            :type="taskMode === opt.value ? 'primary' : 'default'"
-            :secondary="taskMode !== opt.value"
-            @click="taskMode = opt.value"
-          >
-            {{ opt.label }}
-          </NButton>
-        </div>
-        <div class="text-11px text-slate-500 dark:text-slate-400">
-          {{ activeModeMeta.tip }}
-        </div>
-
-        <!-- 方言互转目标选择 -->
-        <div v-if="taskMode === 'CONVERT'" class="flex items-center gap-8px">
-          <span class="text-12px text-slate-600 dark:text-slate-400">目标数据库方言</span>
-          <NSelect v-model:value="targetDialect" size="small" class="!w-180px" :options="dialectOptions" />
-        </div>
-
-        <!-- 当前编辑器 SQL 预览（非 NL2SQL 模式） -->
-        <div
-          v-if="needsCurrentSql"
-          class="rd-8px border border-slate-200/80 bg-slate-50/70 p-8px dark:border-white/10 dark:bg-white/4"
-        >
-          <div class="mb-4px flex items-center justify-between text-11px text-slate-500 dark:text-slate-400">
-            <span>将基于当前编辑器 SQL 进行{{ activeModeMeta.label }}</span>
-            <span class="tabular-nums">{{ (currentSql || '').trim().length }} 字符</span>
-          </div>
-          <div class="line-clamp-3 break-all text-11px text-slate-700 font-mono dark:text-slate-300">
-            {{ (currentSql || '').trim() || '（当前编辑器为空，请先输入 SQL）' }}
-          </div>
-        </div>
-
-        <!-- 报错原文输入（FIX 模式） -->
-        <NInput
-          v-if="taskMode === 'FIX'"
-          v-model:value="errorText"
-          type="textarea"
-          :rows="2"
-          size="small"
-          placeholder="可选：粘贴数据库报错原文（系统会自动脱敏其中的敏感字面量）"
-        />
-
-        <!-- 自然语言输入 / 附加要求 -->
-        <div class="flex flex-col gap-6px">
-          <NInput
-            v-model:value="promptText"
-            type="textarea"
-            :rows="taskMode === 'NL2SQL' ? 3 : 2"
-            size="small"
-            :placeholder="
-              taskMode === 'NL2SQL'
-                ? '用业务中文描述查询诉求，例如：按请求单位统计核查请求数量前10'
-                : '可选：补充约束条件或关注重点'
-            "
-            @keydown.ctrl.enter="handleRunAi"
-          />
-          <div v-if="taskMode === 'NL2SQL'" class="flex flex-wrap items-center gap-6px">
-            <span class="text-11px text-slate-500 dark:text-slate-400">快捷示例：</span>
-            <NTag v-for="q in quickPrompts" :key="q" size="tiny" class="cursor-pointer" @click="promptText = q">
-              {{ q }}
-            </NTag>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between">
-          <span class="text-11px text-slate-500 dark:text-slate-400">Ctrl+Enter 快速发起 · 全程留痕审计</span>
-          <NButton v-if="canChat" size="small" type="primary" :loading="chatting" @click="handleRunAi">
-            生成分析建议
-          </NButton>
-        </div>
-
-        <!-- 推理结果卡片 -->
-        <div
-          v-if="latestResult"
-          class="flex flex-col gap-10px rd-10px border border-slate-200/80 bg-white p-12px dark:border-white/10 dark:bg-[#23252a]"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-6px">
-            <div class="flex flex-wrap items-center gap-6px">
-              <NTag size="tiny" :bordered="false" :type="latestResult.execMode === 'REMOTE_LLM' ? 'primary' : 'info'">
-                {{ latestResult.execMode === 'REMOTE_LLM' ? '内网大模型' : '离线治理语义引擎' }}
-              </NTag>
-              <NTag size="tiny" :bordered="false" type="success">
-                授权元数据 {{ latestResult.authorizedTableCount }} 表 · 0 样本行
-              </NTag>
-              <NTag v-if="latestResult.piiMaskedInPrompt" size="tiny" :bordered="false" type="warning">
-                已自动脱敏敏感字面量
-              </NTag>
+      <div class="min-h-0 flex-1 flex flex-col">
+        <div ref="messageListRef" class="min-h-0 flex-1 overflow-y-auto p-12px">
+          <div v-if="turns.length === 0" class="flex flex-col gap-8px text-12px text-slate-500">
+            <div class="rd-8px bg-emerald-50/70 p-10px text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">
+              仅按当前账号密级注入授权治理元数据（0 样本行），候选 SQL 强制只读安检且绝不自动执行。
             </div>
-            <span class="text-11px text-slate-500 tabular-nums dark:text-slate-400">
-              {{ latestResult.durationMs }}ms
-              <template v-if="latestResult.promptTokens > 0 || latestResult.completionTokens > 0">
-                · {{ latestResult.promptTokens }}/{{ latestResult.completionTokens }} tok
-              </template>
-            </span>
-          </div>
-
-          <div v-if="latestResult.authorizedTableNames?.length" class="flex flex-wrap items-center gap-4px text-11px">
-            <span class="text-slate-500 dark:text-slate-400">注入表：</span>
-            <NTag v-for="t in latestResult.authorizedTableNames.slice(0, 6)" :key="t" size="tiny" :bordered="false">
-              {{ t }}
-            </NTag>
-            <span v-if="latestResult.authorizedTableNames.length > 6" class="text-slate-500 dark:text-slate-400">
-              等 {{ latestResult.authorizedTableNames.length }} 张
-            </span>
-          </div>
-
-          <!-- 候选 SQL 与安全状态 -->
-          <div v-if="latestResult.generatedSql" class="flex flex-col gap-6px">
-            <div class="flex flex-wrap items-center justify-between gap-6px">
-              <NTag size="tiny" :bordered="false" :type="latestResult.sqlReadonlyPassed ? 'success' : 'error'">
-                {{ latestResult.sqlReadonlyPassed ? '只读 AST 安检通过' : '安全告警：含非只读语句' }}
-              </NTag>
-              <div class="flex items-center gap-6px">
-                <NButton size="tiny" quaternary @click="copySql(latestResult.generatedSql)">复制 SQL</NButton>
-                <NButton
-                  size="tiny"
-                  type="primary"
-                  :disabled="!latestResult.sqlReadonlyPassed"
-                  @click="handleApplySql(latestResult.generatedSql)"
-                >
-                  回填至编辑器
-                </NButton>
-              </div>
-            </div>
-            <div class="rd-8px border border-slate-200/80 bg-slate-50/70 p-8px dark:border-white/10 dark:bg-black/20">
-              <NCode :code="latestResult.generatedSql" language="sql" :hljs="hljs" word-wrap />
-            </div>
-            <div
-              class="text-11px"
-              :class="
-                latestResult.sqlReadonlyPassed
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-rose-600 dark:text-rose-400'
+            <button
+              v-for="q in quickPrompts"
+              :key="q"
+              type="button"
+              class="cursor-pointer rd-8px border border-slate-200/80 px-10px py-7px text-left dark:border-white/10"
+              @click="
+                taskMode = 'NL2SQL';
+                promptText = q;
               "
             >
-              {{ latestResult.sqlSecurityMessage }}
-            </div>
+              {{ q }}
+            </button>
           </div>
-
-          <!-- 中文解释与优化建议 -->
-          <div class="whitespace-pre-wrap text-12px text-slate-700 leading-relaxed dark:text-slate-200">
-            {{ latestResult.explanation }}
-          </div>
-
-          <div
-            v-if="latestResult.optimizationHints?.length"
-            class="rd-8px bg-slate-50 p-8px text-11px text-slate-600 dark:bg-white/4 dark:text-slate-300"
-          >
-            <div class="mb-4px font-600">安全与性能提示</div>
-            <ul class="m-0 list-disc pl-16px">
-              <li v-for="(hItem, idx) in latestResult.optimizationHints" :key="idx" class="mb-2px">
-                {{ hItem }}
-              </li>
-            </ul>
-          </div>
-        </div>
-
-        <!-- 本次会话历史回看 -->
-        <div v-if="sessionHistory.length > 1" class="flex flex-col gap-6px">
-          <div class="text-11px text-slate-500 font-600 dark:text-slate-400">
-            本次会话记录（{{ sessionHistory.length }}）
-          </div>
-          <div class="flex flex-col gap-4px">
-            <div
-              v-for="(item, idx) in sessionHistory"
-              :key="String(item.aiAuditId || idx)"
-              class="cursor-pointer rd-6px border border-slate-200/70 px-8px py-5px text-11px hover:border-blue-400/60 dark:border-white/8"
-              @click="latestResult = item"
-            >
-              <div class="flex items-center justify-between gap-6px">
-                <span class="truncate font-500">
-                  [{{ item.taskMode }}] {{ item.promptMasked || item.explanation.slice(0, 40) }}
-                </span>
-                <span class="shrink-0 text-slate-500 tabular-nums dark:text-slate-400">{{ item.durationMs }}ms</span>
+          <div v-else class="flex flex-col gap-12px">
+            <div v-for="turn in turns" :key="turn.id" class="flex flex-col gap-8px">
+              <div class="flex justify-end">
+                <div class="max-w-[86%] rd-12px bg-[#0e42d2] px-10px py-7px text-12px text-white">
+                  {{ turn.userText }}
+                </div>
+              </div>
+              <div v-if="turn.response" class="flex flex-col gap-6px">
+                <div class="whitespace-pre-wrap text-12px">{{ turn.response.explanation }}</div>
+                <div
+                  v-if="turn.response.generatedSql"
+                  class="rd-8px border border-slate-200/80 p-8px dark:border-white/10"
+                >
+                  <div class="mb-4px flex items-center justify-between">
+                    <NTag size="tiny" :bordered="false" :type="turn.response.sqlReadonlyPassed ? 'success' : 'error'">
+                      {{ turn.response.sqlReadonlyPassed ? '只读 AST 安检通过' : '安全告警' }}
+                    </NTag>
+                    <NButton
+                      size="tiny"
+                      type="primary"
+                      :disabled="!turn.response.sqlReadonlyPassed"
+                      @click="handleApplySql(turn.response.generatedSql)"
+                    >
+                      回填至编辑器
+                    </NButton>
+                  </div>
+                  <NCode :code="turn.response.generatedSql" language="sql" :hljs="hljs" word-wrap />
+                </div>
               </div>
             </div>
+          </div>
+        </div>
+        <div class="border-t border-slate-200/80 p-10px dark:border-white/10">
+          <div class="mb-6px flex flex-wrap gap-4px">
+            <NButton
+              v-for="opt in taskModeOptions"
+              :key="opt.value"
+              size="tiny"
+              :type="taskMode === opt.value ? 'primary' : 'default'"
+              :secondary="taskMode !== opt.value"
+              @click="taskMode = opt.value"
+            >
+              {{ opt.label }}
+            </NButton>
+          </div>
+          <div class="flex items-end gap-6px">
+            <NInput
+              v-model:value="promptText"
+              type="textarea"
+              :rows="2"
+              size="small"
+              placeholder="输入查询需求..."
+              @keydown.ctrl.enter.prevent="handleRunAi()"
+            />
+            <NButton v-if="canChat" size="small" type="primary" :loading="chatting" @click="handleRunAi()">
+              发送
+            </NButton>
           </div>
         </div>
       </div>
     </NDrawerContent>
   </NDrawer>
 
-  <!-- 内网本地 AI 模型管理弹窗（仅 workbench:ai:model:manage 角色可见） -->
+  <!-- 内网本地 AI 模型管理弹窗 -->
   <NModal v-model:show="modelModalVisible" preset="card" title="纯内网本地 AI 模型纳管" class="w-760px max-w-[94vw]">
     <div class="flex flex-col gap-12px">
       <div
@@ -555,7 +824,6 @@ watch(
         内网域名），后端自动拦截公网云端模型域名与云元数据地址；接口密钥全程国密 SM4 密文保存。
       </div>
 
-      <!-- 已登记模型列表 -->
       <div class="flex flex-col gap-6px">
         <div
           v-for="m in models"
@@ -591,7 +859,6 @@ watch(
         </div>
       </div>
 
-      <!-- 新增 / 编辑表单 -->
       <div class="rd-10px border border-slate-200/80 p-12px dark:border-white/10">
         <div class="mb-8px flex items-center justify-between">
           <span class="text-13px font-600">{{ modelForm.modelId ? '编辑内网模型' : '登记新内网本地模型' }}</span>
@@ -640,7 +907,7 @@ watch(
             </NGi>
             <NGi>
               <NFormItem label="温度 / Token">
-                <div class="flex w-full items-center gap-6px">
+                <div class="w-full flex items-center gap-6px">
                   <NInputNumber
                     v-model:value="modelForm.temperature"
                     :min="0"
@@ -693,3 +960,33 @@ watch(
     </div>
   </NModal>
 </template>
+
+<style scoped>
+.ai-header-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ai-header-btn:hover {
+  background-color: rgba(148, 163, 184, 0.16);
+  color: #0e42d2;
+}
+
+.wb-ide-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.wb-ide-scroll:hover {
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
+}
+</style>
