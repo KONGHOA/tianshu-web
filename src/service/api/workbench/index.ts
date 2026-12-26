@@ -595,3 +595,61 @@ export function fetchPreviewWorkbenchBiChart(data: {
     timeout: 60000
   });
 }
+
+// ==================== 9. Phase 4：纯内网 AI SQL 副驾、模型纳管与安全审计 ====================
+
+export function fetchWorkbenchAiModels(enabledOnly = false) {
+  return request<Api.Workbench.AiModelCfg[]>({
+    url: '/workbench/ai/models',
+    method: 'get',
+    params: { enabledOnly }
+  });
+}
+
+export function fetchSaveWorkbenchAiModel(data: Api.Workbench.AiModelSaveParams) {
+  return request<Api.Workbench.AiModelCfg>({
+    url: '/workbench/ai/models',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchDeleteWorkbenchAiModel(modelId: CommonType.IdType) {
+  return request<void>({
+    url: `/workbench/ai/models/${modelId}`,
+    method: 'delete'
+  });
+}
+
+export function fetchTestWorkbenchAiModel(modelId: CommonType.IdType) {
+  return request<Api.Workbench.AiModelTestResp>({
+    url: `/workbench/ai/models/${modelId}/test`,
+    method: 'post',
+    timeout: 15000
+  });
+}
+
+export function fetchWorkbenchAiChat(data: Api.Workbench.AiChatParams) {
+  return request<Api.Workbench.AiChatResp>({
+    url: '/workbench/ai/chat',
+    method: 'post',
+    data,
+    timeout: 90000
+  });
+}
+
+export function fetchWorkbenchAiAuditPage(params?: {
+  operatorName?: string;
+  taskMode?: string | null;
+  execStatus?: string | null;
+  keyword?: string;
+  days?: number;
+  pageNum?: number;
+  pageSize?: number;
+}) {
+  return request<Api.Workbench.AiAuditPageResp>({
+    url: '/workbench/ai/audit/page',
+    method: 'get',
+    params
+  });
+}

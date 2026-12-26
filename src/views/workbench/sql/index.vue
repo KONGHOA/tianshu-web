@@ -34,6 +34,7 @@ import { useAuth } from '@/hooks/business/auth';
 import SqlCodeEditor from '@/components/custom/sql-code-editor.vue';
 import type { SqlSchemaTableMeta } from '@/components/custom/sql-code-editor.vue';
 import WorkbenchResultPanel from './modules/workbench-result-panel.vue';
+import WorkbenchAiDrawer from './modules/workbench-ai-drawer.vue';
 
 defineOptions({
   name: 'WorkbenchSqlStudio'
@@ -67,12 +68,15 @@ const canCancel = computed(() => hasAuth('workbench:sql:cancel'));
 const canManageScript = computed(() => hasAuth('workbench:script:manage'));
 const canExportPerm = computed(() => hasAuth('workbench:sql:export'));
 const canExploreMetadata = computed(() => hasAuth('metadata:catalog:list'));
+const canManageAiModel = computed(() => hasAuth('workbench:ai:model:manage'));
+const aiDrawerVisible = ref(false);
 
 // 左侧导航与状态
 const leftVisible = ref(true);
 const leftPanel = ref<'assets' | 'scripts' | 'history'>('assets');
 const datasources = ref<Api.Metadata.CatalogTreeNode[]>([]);
 const subjectProfile = ref<Api.Workbench.SubjectBrief | null>(null);
+const canUseAi = computed(() => hasAuth('workbench:ai:chat') && !subjectProfile.value?.vendorRestricted);
 const canInlineEdit = computed(() => hasAuth('workbench:dml:submit') && !subjectProfile.value?.vendorRestricted);
 const treeData = ref<TreeOption[]>([]);
 const treeLoading = ref(false);
@@ -149,6 +153,21 @@ const activeDialect = computed(() => {
   }
   return activeDatasourceMeta.value?.dsType || 'postgresql';
 });
+
+const latestStatementError = computed(() => {
+  const results = activeTab.value?.results || [];
+  const errItem = results.find(r => r.status === 'FAILED' || r.status === 'BLOCKED');
+  return errItem?.message || '';
+});
+
+function handleApplyAiSql(sql: string) {
+  const tab = activeTab.value;
+  if (!tab || !sql.trim()) return;
+  tab.sql = sql;
+  tab.dirty = true;
+  persistDrafts();
+  message.success('已回填候选 SQL 至编辑器，请人工核对后再点击「执行查询」');
+}
 
 const effectiveCanExport = computed(
   () => canExportPerm.value && (subjectProfile.value ? subjectProfile.value.canExport : true)
@@ -1086,6 +1105,15 @@ onMounted(async () => {
                 <NButton v-if="canManageScript" size="small" quaternary :loading="savingScript" @click="openSaveModal">
                   保存脚本
                 </NButton>
+                <NButton
+                  v-if="canUseAi || canManageAiModel"
+                  size="small"
+                  type="info"
+                  secondary
+                  @click="aiDrawerVisible = true"
+                >
+                  内网 AI 副驾
+                </NButton>
               </div>
 
               <div class="flex items-center gap-6px">
@@ -1222,5 +1250,18 @@ onMounted(async () => {
         </NSpin>
       </NDrawerContent>
     </NDrawer>
+
+    <!-- 纯内网 AI SQL 副驾抽屉（零公网外联、零样本外泄、人工确认回填） -->
+    <WorkbenchAiDrawer
+      v-model:show="aiDrawerVisible"
+      :ds-id="activeTab?.dsId ?? null"
+      :ds-name="activeDatasourceMeta?.label || ''"
+      :db-name="activeTab?.dbName || ''"
+      :schema-name="activeTab?.schemaName || ''"
+      :dialect="activeDialect"
+      :current-sql="activeTab?.sql || ''"
+      :last-error="latestStatementError"
+      @apply-sql="handleApplyAiSql"
+    />
   </div>
 </template>
