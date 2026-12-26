@@ -365,3 +365,80 @@ export function describeColumnFilter(rule: ColumnFilterRule): string {
   };
   return `${rule.col} ${opLabelMap[rule.operator] || rule.operator} ${rule.value || ''}`;
 }
+
+export type GridHeaderLabelMode = 'name' | 'comment' | 'both';
+
+export interface GridHeaderDisplayPrefs {
+  labelMode: GridHeaderLabelMode;
+  showType: boolean;
+}
+
+export interface ResolvedColumnHeaderDisplay {
+  primaryText: string;
+  commentLine: string;
+  typeLine: string;
+  tooltip: string;
+}
+
+export const GRID_HEADER_PREFS_STORAGE_KEY = 'tianshu_workbench_grid_header_prefs_v1';
+
+export const DEFAULT_GRID_HEADER_PREFS: GridHeaderDisplayPrefs = {
+  labelMode: 'name',
+  showType: true
+};
+
+export function loadGridHeaderPrefs(storage?: Pick<Storage, 'getItem'> | null): GridHeaderDisplayPrefs {
+  const store =
+    storage !== undefined ? storage : typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+  if (!store) return { ...DEFAULT_GRID_HEADER_PREFS };
+  try {
+    const raw = store.getItem(GRID_HEADER_PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_GRID_HEADER_PREFS };
+    const parsed = JSON.parse(raw);
+    const labelMode: GridHeaderLabelMode =
+      parsed?.labelMode === 'comment' || parsed?.labelMode === 'both' || parsed?.labelMode === 'name'
+        ? parsed.labelMode
+        : DEFAULT_GRID_HEADER_PREFS.labelMode;
+    const showType = typeof parsed?.showType === 'boolean' ? parsed.showType : DEFAULT_GRID_HEADER_PREFS.showType;
+    return { labelMode, showType };
+  } catch {
+    return { ...DEFAULT_GRID_HEADER_PREFS };
+  }
+}
+
+export function saveGridHeaderPrefs(prefs: GridHeaderDisplayPrefs, storage?: Pick<Storage, 'setItem'> | null): void {
+  const store =
+    storage !== undefined ? storage : typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+  if (!store) return;
+  try {
+    store.setItem(GRID_HEADER_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** 根据用户选择的表头显示偏好计算单列表头主副文案与悬浮提示 */
+export function resolveColumnHeaderDisplay(
+  col: { name: string; comment?: string | null; dataType?: string | null },
+  prefs: GridHeaderDisplayPrefs
+): ResolvedColumnHeaderDisplay {
+  const name = (col.name || '').trim();
+  const comment = (col.comment || '').trim();
+  const dataType = (col.dataType || '').trim();
+  const typeLine = prefs.showType && dataType ? dataType : '';
+
+  if (prefs.labelMode === 'comment') {
+    const primaryText = comment || name;
+    const tooltip = comment && comment !== name ? `${comment} (${name})` : name;
+    return { primaryText, commentLine: '', typeLine, tooltip };
+  }
+
+  if (prefs.labelMode === 'both') {
+    const commentLine = comment && comment !== name ? comment : '';
+    const tooltip = commentLine ? `${name} · ${commentLine}` : name;
+    return { primaryText: name, commentLine, typeLine, tooltip };
+  }
+
+  const tooltip = comment && comment !== name ? `${name} · ${comment}` : name;
+  return { primaryText: name, commentLine: '', typeLine, tooltip };
+}

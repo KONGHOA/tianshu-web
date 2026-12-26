@@ -38,13 +38,22 @@ import {
   formatSqlLiteral,
   getDefaultFilterOperator,
   getFilterOperatorsForType,
+  loadGridHeaderPrefs,
   parseOrderByClause,
   quoteSqlIdent,
+  resolveColumnHeaderDisplay,
+  saveGridHeaderPrefs,
   serializeOrderByClause,
   sortResultRows,
   toggleSortRules
 } from '../result-grid-ops';
-import type { ColumnFilterOperator, ColumnFilterRule, ColumnSortRule } from '../result-grid-ops';
+import type {
+  ColumnFilterOperator,
+  ColumnFilterRule,
+  ColumnSortRule,
+  GridHeaderDisplayPrefs,
+  GridHeaderLabelMode
+} from '../result-grid-ops';
 import { formatSnapshotClock } from '../result-snapshot';
 
 defineOptions({
@@ -126,13 +135,22 @@ const activeTab = ref('0');
 const filterKeyword = ref('');
 const selectedColName = ref<string | null>(null);
 
-// 表头元数据显隐、转置视图与列显隐控制（对标 DataGrip 宽表分析三件套）
-const showColTypes = ref(true);
-const showColComments = ref(false);
+// 表头显示偏好（全局 localStorage 持久化，SQL 与双击看表模式共用）、转置视图与列显隐控制
+const headerPrefs = ref<GridHeaderDisplayPrefs>(loadGridHeaderPrefs());
 const transposeMode = ref(false);
 const hiddenColumns = ref<string[]>([]);
 const colPickerKeyword = ref('');
 const TRANSPOSE_ROW_LIMIT = 30;
+
+function updateHeaderLabelMode(mode: GridHeaderLabelMode) {
+  headerPrefs.value = { ...headerPrefs.value, labelMode: mode };
+  saveGridHeaderPrefs(headerPrefs.value);
+}
+
+function updateHeaderShowType(checked: boolean) {
+  headerPrefs.value = { ...headerPrefs.value, showType: checked };
+  saveGridHeaderPrefs(headerPrefs.value);
+}
 
 // 结果集 Pin 固定
 const pinnedResults = ref<Api.Workbench.StatementResult[]>([]);
@@ -1054,11 +1072,16 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
     const sortTooltip = sortEntry
       ? `${sortModeHint}：${sortEntry.dir === 'asc' ? '升序' : '降序'}（点击切换，Shift+点击多列排序）`
       : `按 ${col.name} ${sortModeHint}（Shift+点击多列排序）`;
+    const hdrDisplay = resolveColumnHeaderDisplay(col, headerPrefs.value);
+    const labelVisualUnits = Math.max(
+      hdrDisplay.primaryText.length * (/[\u4E00-\u9FA5]/.test(hdrDisplay.primaryText) ? 1.55 : 1),
+      hdrDisplay.commentLine ? Math.min(14, hdrDisplay.commentLine.length * 1.45) : 0
+    );
     const extraWidth = (col.primaryKey ? 24 : 0) + (col.masked ? 46 : 0) + 46;
 
     cols.push({
       key: col.name,
-      width: Math.min(320, Math.max(146, col.name.length * 10 + extraWidth)),
+      width: Math.min(320, Math.max(146, Math.ceil(labelVisualUnits * 10 + extraWidth))),
       ellipsis: false,
       title: () =>
         h(
@@ -1081,8 +1104,11 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                   : null,
                 h(
                   'span',
-                  { class: 'truncate text-12px font-600 text-slate-800 dark:text-slate-100', title: col.name },
-                  col.name
+                  {
+                    class: 'truncate text-12px font-600 text-slate-800 dark:text-slate-100',
+                    title: hdrDisplay.tooltip
+                  },
+                  hdrDisplay.primaryText
                 ),
                 col.masked
                   ? h(
@@ -1142,18 +1168,18 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                 )
               ])
             ]),
-            showColTypes.value && col.dataType
+            hdrDisplay.commentLine
+              ? h(
+                  'div',
+                  { class: 'mt-1px truncate text-11px text-slate-600 font-400 dark:text-slate-300' },
+                  hdrDisplay.commentLine
+                )
+              : null,
+            hdrDisplay.typeLine
               ? h(
                   'div',
                   { class: 'mt-1px truncate text-11px text-slate-500 uppercase font-mono dark:text-slate-400' },
-                  col.dataType
-                )
-              : null,
-            showColComments.value && col.comment
-              ? h(
-                  'div',
-                  { class: 'mt-1px truncate text-11px text-slate-500 font-400 dark:text-slate-400' },
-                  col.comment
+                  hdrDisplay.typeLine
                 )
               : null
           ]
@@ -1232,11 +1258,16 @@ const transposeColumns = computed<DataTableColumns<Record<string, any>>>(() => {
         ]),
       render: tRow => {
         const col = tRow.wbCol as Api.Workbench.ColumnHeader;
-        return h('div', { class: 'flex min-w-0 items-center gap-5px py-1px', title: col.comment || col.name }, [
+        const hdrDisplay = resolveColumnHeaderDisplay(col, headerPrefs.value);
+        return h('div', { class: 'flex min-w-0 items-center gap-5px py-1px', title: hdrDisplay.tooltip }, [
           col.primaryKey
             ? h('span', { class: 'shrink-0 text-11px text-amber-700 font-700 dark:text-amber-400' }, 'PK')
             : null,
-          h('span', { class: 'truncate text-12px text-slate-800 font-600 font-mono dark:text-slate-100' }, col.name),
+          h(
+            'span',
+            { class: 'truncate text-12px text-slate-800 font-600 font-mono dark:text-slate-100' },
+            hdrDisplay.primaryText
+          ),
           col.masked
             ? h(
                 'span',
@@ -1247,13 +1278,13 @@ const transposeColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                 '已脱敏'
               )
             : null,
-          col.comment
-            ? h('span', { class: 'truncate text-11px text-slate-500 dark:text-slate-400' }, col.comment)
-            : col.dataType
+          hdrDisplay.commentLine
+            ? h('span', { class: 'truncate text-11px text-slate-500 dark:text-slate-400' }, hdrDisplay.commentLine)
+            : hdrDisplay.typeLine
               ? h(
                   'span',
                   { class: 'ml-auto shrink-0 text-10.5px text-slate-500 uppercase font-mono dark:text-slate-400' },
-                  col.dataType
+                  hdrDisplay.typeLine
                 )
               : null
         ]);
@@ -1433,20 +1464,6 @@ function copyAggregateSummary() {
           </template>
           <div class="max-w-380px whitespace-pre-wrap text-11px font-mono">{{ entry.item.sql }}</div>
         </NTooltip>
-      </div>
-
-      <div class="flex shrink-0 items-center px-6px">
-        <NPopover trigger="click" placement="bottom-end">
-          <template #trigger>
-            <button type="button" class="res-icon-btn" title="结果网格列头设置" aria-label="结果网格设置">
-              <IconLucideSlidersHorizontal class="h-14px w-14px" />
-            </button>
-          </template>
-          <div class="flex flex-col gap-6px text-12px">
-            <NCheckbox v-model:checked="showColTypes">表头显示字段类型</NCheckbox>
-            <NCheckbox v-model:checked="showColComments">表头显示字段注释</NCheckbox>
-          </div>
-        </NPopover>
       </div>
     </div>
 
@@ -1699,8 +1716,8 @@ function copyAggregateSummary() {
                   type="button"
                   class="res-icon-btn relative"
                   :class="hiddenColumns.length > 0 ? 'is-active' : ''"
-                  title="列显隐与表头设置"
-                  aria-label="列显隐与表头设置"
+                  title="列显隐选择"
+                  aria-label="列显隐选择"
                 >
                   <IconLucideColumns3 class="h-15px w-15px" />
                   <span
@@ -1756,9 +1773,38 @@ function copyAggregateSummary() {
                     </span>
                   </div>
                 </div>
-                <div class="flex flex-col gap-6px border-t border-slate-200/75 pt-8px dark:border-white/8">
-                  <NCheckbox v-model:checked="showColTypes">表头显示字段类型</NCheckbox>
-                  <NCheckbox v-model:checked="showColComments">表头显示字段注释</NCheckbox>
+              </div>
+            </NPopover>
+
+            <!-- 双模式统一表头显示设置（SQL 控制台与双击看表共用，跨页签与刷新持久化） -->
+            <NPopover v-if="!activeResult.explain" trigger="click" placement="bottom-end">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="res-icon-btn"
+                  :class="headerPrefs.labelMode !== 'name' ? 'is-active' : ''"
+                  title="表头显示设置（字段名 / 中文注释 / 字段类型）"
+                  aria-label="表头显示设置"
+                >
+                  <IconLucideSlidersHorizontal class="h-15px w-15px" />
+                </button>
+              </template>
+              <div class="w-216px flex flex-col gap-8px text-12px">
+                <div class="text-12px text-slate-800 font-600 dark:text-slate-100">表头显示设置</div>
+                <NRadioGroup
+                  :value="headerPrefs.labelMode"
+                  size="small"
+                  class="flex flex-col gap-6px"
+                  @update:value="v => updateHeaderLabelMode(v as GridHeaderLabelMode)"
+                >
+                  <NRadio value="name">仅字段名</NRadio>
+                  <NRadio value="comment">仅中文注释（无注释回退字段名）</NRadio>
+                  <NRadio value="both">字段名 + 中文注释</NRadio>
+                </NRadioGroup>
+                <div class="border-t border-slate-200/75 pt-8px dark:border-white/8">
+                  <NCheckbox :checked="headerPrefs.showType" @update:checked="updateHeaderShowType">
+                    表头显示字段类型
+                  </NCheckbox>
                 </div>
               </div>
             </NPopover>

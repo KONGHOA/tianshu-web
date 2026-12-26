@@ -1258,6 +1258,53 @@ function transpileAndRun(source, extraGlobals = {}) {
   ]);
   assert.deepEqual(plain(filteredMem.map(r => r.name)), ['张三']);
 
+  // 表头显示偏好：仅字段名 / 仅中文注释（无注释自动回退字段名） / 字段名+注释 + localStorage 持久化
+  assert.deepEqual(
+    plain(
+      gridOps.resolveColumnHeaderDisplay(
+        { name: 'qqlx', comment: '请求类型', dataType: 'VARCHAR' },
+        { labelMode: 'comment', showType: false }
+      )
+    ),
+    { primaryText: '请求类型', commentLine: '', typeLine: '', tooltip: '请求类型 (qqlx)' },
+    '仅中文注释模式应显示中文注释并隐藏类型'
+  );
+  assert.deepEqual(
+    plain(
+      gridOps.resolveColumnHeaderDisplay(
+        { name: 'qqbh', comment: '', dataType: 'VARCHAR' },
+        { labelMode: 'comment', showType: true }
+      )
+    ),
+    { primaryText: 'qqbh', commentLine: '', typeLine: 'VARCHAR', tooltip: 'qqbh' },
+    '仅中文注释模式下无注释列必须自动回退物理字段名'
+  );
+  assert.deepEqual(
+    plain(
+      gridOps.resolveColumnHeaderDisplay(
+        { name: 'qqlx', comment: '请求类型', dataType: 'VARCHAR' },
+        { labelMode: 'both', showType: true }
+      )
+    ),
+    { primaryText: 'qqlx', commentLine: '请求类型', typeLine: 'VARCHAR', tooltip: 'qqlx · 请求类型' },
+    '字段名+注释模式应同时展示主名、注释副行与类型'
+  );
+  const mockPrefsMap = new Map();
+  const mockPrefsStorage = {
+    getItem: k => (mockPrefsMap.has(k) ? mockPrefsMap.get(k) : null),
+    setItem: (k, v) => mockPrefsMap.set(k, String(v))
+  };
+  gridOps.saveGridHeaderPrefs({ labelMode: 'both', showType: false }, mockPrefsStorage);
+  assert.deepEqual(
+    plain(gridOps.loadGridHeaderPrefs(mockPrefsStorage)),
+    { labelMode: 'both', showType: false },
+    '表头显示偏好必须支持持久化读写'
+  );
+  assert.ok(
+    wbResultSrc.includes('表头显示设置') && wbResultSrc.includes('updateHeaderLabelMode'),
+    'workbench-result-panel.vue 必须在双模式共用工具栏提供持久化表头显示设置'
+  );
+
   // 会话级安全快照：账号隔离、TTL 过期、L4 高敏拦截、LRU 淘汰与登出强清
   const snapSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/result-snapshot.ts'), 'utf8');
   const snapMod = transpileAndRun(snapSrc);
