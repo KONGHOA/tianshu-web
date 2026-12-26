@@ -1603,7 +1603,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 融入天枢全局 Apple HIG 表面层级：外围 12px 呼吸留白 + 统一 rd-12px 悬浮工作台容器 -->
   <div
     class="wb-ide-page h-[calc(100vh-100px)] min-h-560px flex flex-col !p-12px"
     :class="resizingRight || resizingLeft ? 'select-none' : ''"

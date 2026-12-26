@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { compileTemplate, parse as parseVueSfc } from '@vue/compiler-sfc';
 
 const rootDir = process.cwd();
 
@@ -1104,6 +1105,54 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// 17. 全站路由视图单元素根节点守卫（防 Vue <Transition mode="out-in"> 切页永久白屏）
+{
+  const importsSrc = fs.readFileSync(path.join(rootDir, 'src/router/elegant/imports.ts'), 'utf8');
+  const routeEntries = [
+    ...importsSrc.matchAll(
+      /(?:["']([^"']+)["']|([a-zA-Z0-9_]+))\s*:\s*\(\)\s*=>\s*import\(["']@\/views\/([^"']+)["']\)/g
+    )
+  ];
+  assert.ok(routeEntries.length > 0, 'src/router/elegant/imports.ts 必须包含有效的路由视图声明');
+
+  const multiRootViolations = [];
+  for (const m of routeEntries) {
+    const routeKey = m[1] || m[2];
+    const relPath = m[3];
+    const fullPath = path.join(rootDir, 'src/views', relPath);
+    if (!fs.existsSync(fullPath)) continue;
+    const sfcSrc = fs.readFileSync(fullPath, 'utf8');
+    const { descriptor } = parseVueSfc(sfcSrc);
+    if (!descriptor.template) continue;
+    const compiled = compileTemplate({
+      source: descriptor.template.content,
+      filename: fullPath,
+      id: `guard_${routeKey}`,
+      isProd: false
+    });
+    const returnLine = compiled.code.split('\n').find(line => line.trim().startsWith('return ('));
+    if (returnLine && (returnLine.includes('_Fragment') || returnLine.includes('_createCommentVNode'))) {
+      multiRootViolations.push(`${routeKey} (src/views/${relPath})`);
+    }
+  }
+  assert.deepEqual(
+    multiRootViolations,
+    [],
+    `所有路由页面组件必须仅含单一元素根节点（禁止顶层注释、并列弹窗或顶层 v-if，否则会触发 <Transition mode="out-in"> 切页白屏），违规页面：${multiRootViolations.join(', ')}`
+  );
+
+  const vitePluginsSrc = fs.readFileSync(path.join(rootDir, 'build/plugins/index.ts'), 'utf8');
+  assert.ok(
+    /comments\s*:\s*false/.test(vitePluginsSrc),
+    'build/plugins/index.ts 的 vue() 插件必须启用 compilerOptions.comments = false，防止开发期顶层注释产生 _Fragment'
+  );
+  const globalContentSrc = fs.readFileSync(path.join(rootDir, 'src/layouts/modules/global-content/index.vue'), 'utf8');
+  assert.ok(
+    /<Transition[\s\S]*?v-if="appStore\.reloadFlag"/.test(globalContentSrc),
+    'GlobalContent 必须将 v-if="appStore.reloadFlag" 置于 <Transition> 外层，确保页内刷新可重建过渡状态机'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫）\n'
 );

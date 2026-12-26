@@ -37,6 +37,7 @@ function resetScroll() {
 <template>
   <RouterView v-slot="{ Component, route }">
     <Transition
+      v-if="appStore.reloadFlag"
       :name="transitionName"
       mode="out-in"
       @before-leave="appStore.setContentXScrollable(true)"
@@ -46,7 +47,6 @@ function resetScroll() {
       <KeepAlive :include="routeStore.cacheRoutes" :exclude="routeStore.excludeCacheRoutes">
         <component
           :is="Component"
-          v-if="appStore.reloadFlag"
           :key="tabStore.getTabIdByRoute(route)"
           :class="{ 'p-16px': showPadding, 'footer-var': footerVar }"
           class="flex-grow bg-layout transition-300"
