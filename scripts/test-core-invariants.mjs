@@ -1502,6 +1502,84 @@ function transpileAndRun(source, extraGlobals = {}) {
   assert.equal(lobOp.defaultConfig.toastUnchangedPolicy, 'KEEP_NULL');
 }
 
+// 19. 可自定义公共管理列冲突预演引擎 + 接入中心极简重构不变量守卫
+{
+  const intConstSrc = fs.readFileSync(path.join(rootDir, 'src/views/integration/components/int-constants.ts'), 'utf8');
+  const intConst = transpileAndRun(intConstSrc);
+  const allOps = intConst.SEATUNNEL_OPERATOR_GROUPS.flatMap(g => g.items);
+  const pubOp = allOps.find(op => op.type === 'PublicColumns');
+  assert.ok(pubOp, 'SEATUNNEL_OPERATOR_GROUPS 必须注册 PublicColumns 算子');
+  assert.equal(pubOp.defaultConfig.defaultConflictPolicy, 'RENAME_MANAGED');
+
+  // 19a. 源表含 bz 与 ts_bz 双重碰撞：自动级联避让为 ts_bz_2（采用与后端 PublicColumnRule 一致的 columnName 字段）
+  const resCascade = intConst.resolvePublicColumnConflicts(['id', 'bz', 'ts_bz'], {
+    enabled: true,
+    defaultConflictPolicy: 'RENAME_MANAGED',
+    conflictRenamePrefix: 'ts_',
+    columns: [
+      { columnName: 'zjlid', dataType: 'VARCHAR(128)', valueMode: 'PK_HASH', enabled: true },
+      { columnName: 'bz', dataType: 'VARCHAR(128)', valueMode: 'CONST', constValue: 'ops', enabled: true }
+    ]
+  });
+  assert.equal(resCascade.conflictCount, 1);
+  assert.equal(resCascade.errors.length, 0);
+  const bzEntry = resCascade.entries.find(e => e.ruleName === 'bz');
+  assert.equal(bzEntry.action, 'RENAME_MANAGED');
+  assert.equal(bzEntry.finalName, 'ts_bz_2', '源表已同时存在 bz 与 ts_bz 时必须自动级联避让为 ts_bz_2');
+
+  // 19b. 单列覆写 KEEP_SOURCE / OVERWRITE_SOURCE / FAIL_FAST 均精确生效
+  const resPerCol = intConst.resolvePublicColumnConflicts(['id', 'bz', 'cjd', 'sjmgjb'], {
+    enabled: true,
+    defaultConflictPolicy: 'RENAME_MANAGED',
+    conflictRenamePrefix: 'ts_',
+    columns: [
+      { columnName: 'bz', dataType: 'VARCHAR(128)', valueMode: 'CONST', conflictPolicy: 'KEEP_SOURCE', enabled: true },
+      {
+        columnName: 'cjd',
+        dataType: 'VARCHAR(16)',
+        valueMode: 'CONST',
+        conflictPolicy: 'OVERWRITE_SOURCE',
+        enabled: true
+      },
+      { columnName: 'sjmgjb', dataType: 'VARCHAR(16)', valueMode: 'CONST', conflictPolicy: 'FAIL_FAST', enabled: true }
+    ]
+  });
+  assert.equal(resPerCol.entries.find(e => e.ruleName === 'bz').action, 'KEEP_SOURCE');
+  assert.equal(resPerCol.entries.find(e => e.ruleName === 'cjd').action, 'OVERWRITE_SOURCE');
+  assert.equal(resPerCol.entries.find(e => e.ruleName === 'sjmgjb').action, 'FAIL_FAST');
+  assert.equal(resPerCol.errors.length, 1, 'FAIL_FAST 同名冲突必须产生 1 条阻断错误');
+
+  // 19c. 接入列表页与工作台重构不变量（前后端契约 columnName 对齐、VueFlow 深色覆盖、公共列组件集成、零裸标准号）
+  const jobsSrc = fs.readFileSync(path.join(rootDir, 'src/views/integration/jobs/index.vue'), 'utf8');
+  const canvasSrc = fs.readFileSync(path.join(rootDir, 'src/views/integration/canvas/index.vue'), 'utf8');
+  const pubEdSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/integration/components/public-columns-editor.vue'),
+    'utf8'
+  );
+  const pubTplSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/integration/components/public-column-template-modal.vue'),
+    'utf8'
+  );
+  assert.ok(
+    pubEdSrc.includes('col.columnName') && !pubEdSrc.includes('col.name'),
+    'public-columns-editor.vue 必须绑定后端规范字段 col.columnName，禁止回归 col.name 导致模板列名反显为空'
+  );
+  assert.ok(jobsSrc.includes('PublicColumnTemplateModal'), 'jobs/index.vue 必须集成公共管理列模板治理弹窗');
+  assert.ok(
+    canvasSrc.includes('PublicColumnsEditor') &&
+      canvasSrc.includes('StudioFinalSchemaPreview') &&
+      canvasSrc.includes('StudioScheduleCard') &&
+      canvasSrc.includes('.ts-studio-shell.is-dark :deep(.vue-flow__controls)') &&
+      canvasSrc.includes('.ts-studio-shell.is-dark :deep(.vue-flow__minimap)'),
+    'canvas/index.vue 必须集成四步专注流核心组件并覆盖深色模式 VueFlow Controls/MiniMap 样式'
+  );
+  assert.equal(
+    /\bv-html\s*=|:global\(\.dark\)|GA\/DSJ|GADSJ/i.test(pubEdSrc + pubTplSrc),
+    false,
+    '公共管理列编辑器与模板弹窗严禁使用 v-html、:global(.dark) 或暴露裸标准编号'
+  );
+}
+
 process.stdout.write(
   '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 大字段转存对象存储守卫）\n'
 );
