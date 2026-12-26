@@ -166,23 +166,23 @@ function buildThemeExtension(isDark: boolean): Extension {
         maxHeight: props.maxHeight,
         fontSize: '13.5px',
         fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace",
-        backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
-        color: isDark ? '#e6edf3' : '#24292e'
+        backgroundColor: isDark ? '#1c1c1e' : '#ffffff',
+        color: isDark ? '#e5e7eb' : '#1f2328'
       },
       '.cm-scroller': {
         overflow: 'auto',
-        lineHeight: '1.62'
+        lineHeight: '1.65'
       },
       '.cm-content': {
-        padding: '8px 0',
+        padding: '10px 0',
         caretColor: isDark ? '#60a5fa' : '#0e42d2'
       },
       '.cm-gutters': {
-        backgroundColor: isDark ? '#181a1f' : '#f6f8fa',
-        color: isDark ? '#6e7681' : '#8c959f',
-        borderRight: isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid #e5e7eb',
+        backgroundColor: isDark ? '#18191d' : '#f8fafc',
+        color: isDark ? '#6b7280' : '#94a3b8',
+        borderRight: isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid rgba(226,232,240,0.85)',
         userSelect: 'none',
-        minWidth: '40px'
+        minWidth: '42px'
       },
       '.cm-activeLine': {
         backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(14,66,210,0.04)'

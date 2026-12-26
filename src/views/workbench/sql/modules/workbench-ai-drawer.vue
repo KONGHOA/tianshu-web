@@ -3,6 +3,12 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useMessage } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import sqlLang from 'highlight.js/lib/languages/sql';
+import IconCarbonAdd from '~icons/carbon/add';
+import IconCarbonAiLaunch from '~icons/carbon/ai-launch';
+import IconCarbonArrowUp from '~icons/carbon/arrow-up';
+import IconCarbonClose from '~icons/carbon/close';
+import IconCarbonCopy from '~icons/carbon/copy';
+import IconCarbonSettings from '~icons/carbon/settings';
 import {
   fetchDeleteWorkbenchAiModel,
   fetchSaveWorkbenchAiModel,
@@ -279,7 +285,6 @@ function clearConversation() {
   turns.value = [];
 }
 
-/** 供工作台外部（输出控制台报错行 / 工具栏一键优化）直接唤起分析 */
 function triggerQuickAction(mode: Api.Workbench.AiTaskMode, sql: string, errMsg = '') {
   taskMode.value = mode;
   if (errMsg) errorText.value = errMsg;
@@ -410,62 +415,72 @@ watch(
 </script>
 
 <template>
-  <!-- A. 内嵌停靠式右侧 IDE 面板（对标 Chat2DB WorkspaceRight，不遮挡编辑器） -->
-  <div v-if="embedded && show" class="h-full min-w-0 flex flex-col overflow-hidden bg-white dark:bg-[#131418]">
-    <!-- 36px 水平齐平面板顶栏 -->
+  <!-- A. 内嵌停靠式右侧面板（Apple HIG 克制顶栏 + 气泡流 + 统一 Carbon 线性图标） -->
+  <div v-if="embedded && show" class="h-full min-w-0 flex flex-col overflow-hidden bg-white dark:bg-[#1c1c1e]">
+    <!-- 40px 水平齐平面板顶栏（320px 宽亦完整显示标题，绝不截断为“内网…”） -->
     <div
-      class="h-36px flex shrink-0 items-center justify-between gap-6px border-b border-slate-200/90 bg-[#f6f8fa] px-10px dark:border-white/8 dark:bg-[#181a1f]"
+      class="h-40px flex shrink-0 items-center justify-between gap-6px border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
     >
       <div class="min-w-0 flex items-center gap-6px">
-        <span class="text-13px text-blue-600 dark:text-sky-400">✦</span>
+        <IconCarbonAiLaunch class="h-15px w-15px shrink-0 text-blue-600 dark:text-sky-400" />
         <span class="truncate text-13px text-slate-800 font-600 dark:text-slate-100">内网 AI 副驾</span>
         <NTooltip trigger="hover">
           <template #trigger>
-            <NTag size="tiny" :bordered="false" type="success" class="shrink-0">零公网·0样本</NTag>
+            <NTag size="tiny" :bordered="false" type="success" class="shrink-0">0样本</NTag>
           </template>
-          仅按当前账号密级注入授权治理元数据（0 字节真实业务行离库）；敏感字面量自动脱敏；候选 SQL
+          纯内网闭环：仅按当前账号密级注入授权治理元数据（0 字节真实业务行离库）；敏感字面量自动脱敏；候选 SQL
           强制只读静态安检且绝不自动执行。
         </NTooltip>
       </div>
       <div class="flex shrink-0 items-center gap-2px">
         <NTooltip v-if="canManageModels" trigger="hover">
           <template #trigger>
-            <NButton size="tiny" quaternary @click="openModelModal">模型管理</NButton>
+            <button type="button" class="ai-header-btn" aria-label="内网模型管理" @click="openModelModal">
+              <IconCarbonSettings class="h-15px w-15px" />
+            </button>
           </template>
-          登记、连通测试与停启用纯内网本地大模型（SM4 密钥保护）
+          内网模型纳管与连通测试
         </NTooltip>
         <NTooltip v-if="turns.length > 0" trigger="hover">
           <template #trigger>
-            <NButton size="tiny" quaternary @click="clearConversation">新对话</NButton>
+            <button type="button" class="ai-header-btn" aria-label="开启新对话" @click="clearConversation">
+              <IconCarbonAdd class="h-15px w-15px" />
+            </button>
           </template>
-          清空当前会话开启新对话
+          清空当前会话并开启新对话
         </NTooltip>
-        <NButton size="tiny" quaternary @click="drawerShow = false">×</NButton>
+        <NTooltip trigger="hover">
+          <template #trigger>
+            <button type="button" class="ai-header-btn" aria-label="收起 AI 副驾" @click="drawerShow = false">
+              <IconCarbonClose class="h-15px w-15px" />
+            </button>
+          </template>
+          收起面板
+        </NTooltip>
       </div>
     </div>
 
-    <!-- 中段：Chat2DB 气泡对话流 -->
-    <div ref="messageListRef" class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto px-12px py-10px">
-      <!-- 初始空态引导 -->
-      <div v-if="turns.length === 0" class="flex flex-col gap-10px py-8px">
+    <!-- 中段：气泡对话流 -->
+    <div ref="messageListRef" class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto px-14px py-12px">
+      <div v-if="turns.length === 0" class="flex flex-col gap-12px py-6px">
         <div
-          class="rd-10px border border-emerald-200/70 bg-emerald-50/60 px-10px py-8px text-11.5px text-emerald-900 leading-relaxed dark:border-emerald-500/20 dark:bg-emerald-500/8 dark:text-emerald-200"
+          class="rd-10px border border-emerald-200/70 bg-emerald-50/60 px-12px py-10px text-12px text-emerald-900 leading-relaxed dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200"
         >
-          <div class="font-600">纯内网安全闭环保障</div>
-          <div class="mt-2px opacity-90">
+          <div class="font-600">纯内网零样本安全保障</div>
+          <div class="mt-3px text-11.5px opacity-90">
             仅注入当前账号密级内的授权表/列业务语义，
             <strong>0 字节真实业务行离库</strong>
-            ；误贴身份证/手机号自动脱敏；SQL 仅人工确认回填。
+            ；误贴敏感字面量自动脱敏；候选 SQL 仅人工确认回填。
           </div>
         </div>
 
-        <div class="text-11.5px text-slate-500 font-500 dark:text-slate-400">快捷提问示例</div>
+        <div class="text-11.5px text-slate-500 font-500 dark:text-slate-400">快捷提问</div>
         <div class="flex flex-col gap-6px">
           <button
             v-for="q in quickPrompts"
             :key="q"
             type="button"
-            class="cursor-pointer rd-8px border border-slate-200/80 bg-slate-50/70 px-10px py-7px text-left text-12px text-slate-700 transition-colors hover:border-blue-500/50 hover:bg-blue-50/50 dark:border-white/8 dark:bg-white/3 dark:text-slate-200 dark:hover:border-sky-400/40 dark:hover:bg-sky-500/10"
+            class="cursor-pointer rd-8px border border-slate-200/80 bg-slate-50/70 px-10px py-8px text-left text-12px text-slate-700 transition-colors hover:border-blue-500/45 hover:bg-blue-50/50 dark:border-white/8 dark:bg-white/4 dark:text-slate-200 dark:hover:border-sky-400/40 dark:hover:bg-sky-500/10"
             @click="
               taskMode = 'NL2SQL';
               promptText = q;
@@ -476,16 +491,15 @@ watch(
         </div>
       </div>
 
-      <!-- 多轮对话流：用户右对齐实心气泡 + 助手左对齐无外框正文 -->
-      <div v-else class="flex flex-col gap-14px">
-        <div v-for="turn in turns" :key="turn.id" class="flex flex-col gap-8px">
+      <div v-else class="flex flex-col gap-16px">
+        <div v-for="turn in turns" :key="turn.id" class="flex flex-col gap-10px">
           <!-- 用户消息实心主色气泡 -->
           <div class="flex justify-end">
             <div
               class="max-w-[88%] break-words rd-bl-14px rd-br-4px rd-tl-14px rd-tr-14px bg-[#0e42d2] px-12px py-8px text-12.5px text-white leading-relaxed shadow-xs dark:bg-[#2563eb]"
             >
               <div class="mb-2px text-10.5px opacity-80">
-                [{{ taskModeOptions.find(o => o.value === turn.taskMode)?.shortLabel || turn.taskMode }}]
+                {{ taskModeOptions.find(o => o.value === turn.taskMode)?.label || turn.taskMode }}
               </div>
               <div class="whitespace-pre-wrap">{{ turn.userText }}</div>
             </div>
@@ -494,10 +508,10 @@ watch(
           <!-- 助手无外框响应流 -->
           <div class="flex items-start gap-8px">
             <div
-              class="mt-2px h-24px w-24px flex shrink-0 items-center justify-center rd-full border border-blue-200 bg-blue-50 text-12px text-blue-600 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300"
+              class="mt-2px h-24px w-24px flex shrink-0 items-center justify-center rd-full border border-blue-200/80 bg-blue-50 text-blue-600 dark:border-sky-500/25 dark:bg-sky-500/15 dark:text-sky-300"
               :class="turn.loading ? 'animate-pulse' : ''"
             >
-              ✦
+              <IconCarbonAiLaunch class="h-13px w-13px" />
             </div>
 
             <div class="min-w-0 flex-1 flex flex-col gap-8px">
@@ -508,7 +522,6 @@ watch(
                 {{ turn.errorText }}
               </div>
               <template v-else-if="turn.response">
-                <!-- 紧凑状态轨迹条 -->
                 <div class="flex flex-wrap items-center gap-4px text-11px">
                   <NTag
                     size="tiny"
@@ -518,54 +531,58 @@ watch(
                     {{ turn.response.execMode === 'REMOTE_LLM' ? '内网大模型' : '离线语义引擎' }}
                   </NTag>
                   <NTag size="tiny" :bordered="false" type="success">
-                    {{ turn.response.authorizedTableCount }}表·0样本
+                    {{ turn.response.authorizedTableCount }}表 · 0样本
                   </NTag>
                   <NTag v-if="turn.response.piiMaskedInPrompt" size="tiny" :bordered="false" type="warning">
-                    敏感词已脱敏
+                    已脱敏
                   </NTag>
                   <span class="ml-auto text-10.5px text-slate-400 tabular-nums">{{ turn.response.durationMs }}ms</span>
                 </div>
 
-                <!-- 可点击授权表名芯片（对标 Chat2DB [table::name]，点击直开表数据 Tab） -->
+                <!-- 可点击授权表名芯片 -->
                 <div v-if="turn.response.authorizedTableNames?.length" class="flex flex-wrap items-center gap-4px">
                   <button
                     v-for="t in turn.response.authorizedTableNames.slice(0, 6)"
                     :key="t"
                     type="button"
-                    class="inline-flex cursor-pointer items-center gap-3px rd-4px border border-blue-200/80 bg-blue-50/70 px-5px py-1px text-11px text-blue-700 transition-colors hover:bg-blue-100 dark:border-sky-500/25 dark:bg-sky-500/12 dark:text-sky-300 dark:hover:bg-sky-500/20"
+                    class="inline-flex cursor-pointer items-center gap-4px rd-5px border border-slate-200/80 bg-slate-50 px-6px py-2px text-11px text-slate-700 transition-colors hover:border-blue-400/60 hover:text-blue-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:border-sky-400/40 dark:hover:text-sky-300"
                     title="点击直开表数据标签页"
                     @click="emit('openTable', t)"
                   >
-                    <DbBrandIcon kind="table" :size="11" />
+                    <DbBrandIcon kind="table" :size="12" />
                     <span>{{ t }}</span>
                   </button>
                 </div>
 
-                <!-- 中文解释正文（无外框流式阅读） -->
                 <div class="whitespace-pre-wrap text-12.5px text-slate-700 leading-relaxed dark:text-slate-200">
                   {{ turn.response.explanation }}
                 </div>
 
-                <!-- SQL 候选代码块卡片（带只读安检与人工回填/新开 Tab 按钮） -->
+                <!-- SQL 候选代码块 -->
                 <div
                   v-if="turn.response.generatedSql"
-                  class="overflow-hidden rd-8px border border-slate-200/90 bg-[#f6f8fa] dark:border-white/10 dark:bg-[#1e1e1e]"
+                  class="overflow-hidden rd-8px border border-slate-200/85 bg-slate-50/70 dark:border-white/10 dark:bg-[#18191d]"
                 >
                   <div
-                    class="flex flex-wrap items-center justify-between gap-4px border-b border-slate-200/80 bg-slate-100/80 px-8px py-4px dark:border-white/8 dark:bg-[#181a1f]"
+                    class="flex flex-wrap items-center justify-between gap-4px border-b border-slate-200/75 bg-slate-100/70 px-8px py-5px dark:border-white/8 dark:bg-white/4"
                   >
                     <NTag size="tiny" :bordered="false" :type="turn.response.sqlReadonlyPassed ? 'success' : 'error'">
                       {{ turn.response.sqlReadonlyPassed ? '只读安检通过' : '非只读拦截' }}
                     </NTag>
                     <div class="flex items-center gap-4px">
-                      <NButton size="tiny" quaternary @click="copySql(turn.response.generatedSql)">复制</NButton>
+                      <NButton size="tiny" quaternary @click="copySql(turn.response.generatedSql)">
+                        <template #icon>
+                          <IconCarbonCopy class="h-12px w-12px" />
+                        </template>
+                        复制
+                      </NButton>
                       <NButton
                         size="tiny"
                         quaternary
                         :disabled="!turn.response.sqlReadonlyPassed"
                         @click="handleOpenNewSqlTab(turn.response.generatedSql, `AI_${turn.taskMode}`)"
                       >
-                        新开标签
+                        新标签
                       </NButton>
                       <NButton
                         size="tiny"
@@ -577,11 +594,11 @@ watch(
                       </NButton>
                     </div>
                   </div>
-                  <div class="overflow-x-auto p-8px text-12px">
+                  <div class="overflow-x-auto p-10px text-12px">
                     <NCode :code="turn.response.generatedSql" language="sql" :hljs="hljs" word-wrap />
                   </div>
                   <div
-                    class="border-t border-slate-200/60 px-8px py-3px text-10.5px dark:border-white/6"
+                    class="border-t border-slate-200/60 px-10px py-4px text-10.5px dark:border-white/6"
                     :class="
                       turn.response.sqlReadonlyPassed
                         ? 'text-emerald-700 dark:text-emerald-400'
@@ -592,10 +609,9 @@ watch(
                   </div>
                 </div>
 
-                <!-- 优化与安全提示列表 -->
                 <ul
                   v-if="turn.response.optimizationHints?.length"
-                  class="m-0 list-disc rd-6px bg-slate-50/90 py-6px pl-20px pr-8px text-11.5px text-slate-600 dark:bg-white/4 dark:text-slate-300"
+                  class="m-0 list-disc rd-8px bg-slate-50/90 py-8px pl-20px pr-10px text-11.5px text-slate-600 dark:bg-white/4 dark:text-slate-300"
                 >
                   <li v-for="(hItem, idx) in turn.response.optimizationHints" :key="idx" class="mb-2px">
                     {{ hItem }}
@@ -608,19 +624,18 @@ watch(
       </div>
     </div>
 
-    <!-- 底部：Chat2DB 式悬浮圆角输入胶囊 -->
-    <div class="shrink-0 border-t border-slate-200/80 bg-[#f6f8fa]/70 p-8px dark:border-white/8 dark:bg-[#181a1f]/80">
-      <!-- 5 模式紧凑胶囊条 -->
+    <!-- 底部悬浮圆角输入胶囊 -->
+    <div class="shrink-0 border-t border-slate-200/75 bg-slate-50/60 p-10px dark:border-white/8 dark:bg-[#18191d]">
       <div class="mb-6px flex flex-wrap items-center gap-4px">
         <button
           v-for="opt in taskModeOptions"
           :key="opt.value"
           type="button"
-          class="cursor-pointer rd-5px border px-7px py-2px text-11px transition-colors"
+          class="cursor-pointer rd-6px border px-8px py-2px text-11px transition-colors"
           :class="
             taskMode === opt.value
-              ? 'border-blue-500/60 bg-blue-600 text-white font-500 dark:border-sky-400/50 dark:bg-sky-500/25 dark:text-sky-200'
-              : 'border-slate-200/80 bg-white text-slate-600 hover:border-blue-400/50 dark:border-white/10 dark:bg-white/4 dark:text-slate-300'
+              ? 'border-blue-600/70 bg-[#0e42d2] text-white font-500 dark:border-sky-400/50 dark:bg-sky-500/25 dark:text-sky-200'
+              : 'border-slate-200/80 bg-white text-slate-600 hover:border-blue-400/50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300'
           "
           :title="opt.tip"
           @click="taskMode = opt.value"
@@ -632,12 +647,11 @@ watch(
           v-if="taskMode === 'CONVERT'"
           v-model:value="targetDialect"
           size="tiny"
-          class="ml-auto !w-108px"
+          class="ml-auto !w-106px"
           :options="dialectOptions"
         />
       </div>
 
-      <!-- 报错原文框（FIX 模式） -->
       <NInput
         v-if="taskMode === 'FIX'"
         v-model:value="errorText"
@@ -648,9 +662,8 @@ watch(
         placeholder="粘贴数据库报错原文（自动脱敏敏感字面量）"
       />
 
-      <!-- 悬浮输入胶囊外壳 -->
       <div
-        class="rd-14px border border-slate-300/80 bg-white px-10px pb-6px pt-8px transition-colors focus-within:border-blue-500 dark:border-white/12 dark:bg-[#1e2026] dark:focus-within:border-sky-400"
+        class="rd-12px border border-slate-300/80 bg-white px-10px pb-6px pt-8px transition-colors focus-within:border-blue-500 dark:border-white/12 dark:bg-[#232428] dark:focus-within:border-sky-400"
       >
         <div
           v-if="needsCurrentSql || dsName"
@@ -668,9 +681,7 @@ watch(
           size="small"
           class="!bg-transparent !p-0"
           :placeholder="
-            taskMode === 'NL2SQL'
-              ? '用中文描述查询诉求（Ctrl+Enter 发送）...'
-              : `${activeModeMeta.tip}（可选补充要求，Ctrl+Enter 发起）`
+            taskMode === 'NL2SQL' ? '用中文描述查询诉求（Ctrl+Enter 发送）...' : `${activeModeMeta.tip}（可选补充要求）`
           "
           @keydown.ctrl.enter.prevent="handleRunAi()"
         />
@@ -679,7 +690,8 @@ watch(
             v-model:value="selectedModelId"
             size="tiny"
             :bordered="false"
-            class="min-w-0 flex-1 !max-w-210px"
+            :consistent-menu-width="false"
+            class="min-w-0 flex-1"
             :loading="modelsLoading"
             :options="enabledModelOptions"
             placeholder="选择内网模型"
@@ -693,14 +705,16 @@ watch(
             title="发送分析请求 (Ctrl+Enter)"
             @click="handleRunAi()"
           >
-            ↑
+            <template #icon>
+              <IconCarbonArrowUp class="h-14px w-14px" />
+            </template>
           </NButton>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- B. 窄屏兜底抽屉模式（复用同一交互内核） -->
+  <!-- B. 窄屏兜底抽屉模式 -->
   <NDrawer v-else v-model:show="drawerShow" width="min(520px, 94vw)" placement="right">
     <NDrawerContent
       :native-scrollbar="false"
@@ -709,8 +723,9 @@ watch(
       <template #header>
         <div class="flex items-center justify-between gap-8px pr-12px">
           <div class="flex items-center gap-6px">
+            <IconCarbonAiLaunch class="h-16px w-16px text-blue-600 dark:text-sky-400" />
             <span class="text-14px font-600">纯内网 AI SQL 副驾</span>
-            <NTag size="tiny" :bordered="false" type="success">零公网 · 0样本行</NTag>
+            <NTag size="tiny" :bordered="false" type="success">零公网 · 0样本</NTag>
           </div>
           <NButton v-if="canManageModels" size="tiny" secondary type="primary" @click="openModelModal">
             内网模型管理
@@ -799,7 +814,7 @@ watch(
     </NDrawerContent>
   </NDrawer>
 
-  <!-- 内网本地 AI 模型管理弹窗（仅 workbench:ai:model:manage 角色可见） -->
+  <!-- 内网本地 AI 模型管理弹窗 -->
   <NModal v-model:show="modelModalVisible" preset="card" title="纯内网本地 AI 模型纳管" class="w-760px max-w-[94vw]">
     <div class="flex flex-col gap-12px">
       <div
@@ -945,3 +960,24 @@ watch(
     </div>
   </NModal>
 </template>
+
+<style scoped>
+.ai-header-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ai-header-btn:hover {
+  background-color: rgba(148, 163, 184, 0.16);
+  color: #0e42d2;
+}
+</style>

@@ -5,6 +5,21 @@ import type { DataTableColumns, DropdownOption } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import jsonLang from 'highlight.js/lib/languages/json';
 import sqlLang from 'highlight.js/lib/languages/sql';
+import IconCarbonAiLaunch from '~icons/carbon/ai-launch';
+import IconCarbonChartBar from '~icons/carbon/chart-bar';
+import IconCarbonChevronDown from '~icons/carbon/chevron-down';
+import IconCarbonChevronLeft from '~icons/carbon/chevron-left';
+import IconCarbonChevronRight from '~icons/carbon/chevron-right';
+import IconCarbonClose from '~icons/carbon/close';
+import IconCarbonCopy from '~icons/carbon/copy';
+import IconCarbonDownload from '~icons/carbon/download';
+import IconCarbonEdit from '~icons/carbon/edit';
+import IconCarbonPinFilled from '~icons/carbon/pin-filled';
+import IconCarbonRenew from '~icons/carbon/renew';
+import IconCarbonSettings from '~icons/carbon/settings';
+import IconCarbonSql from '~icons/carbon/sql';
+import IconCarbonTerminal from '~icons/carbon/terminal';
+import IconCarbonWarningAlt from '~icons/carbon/warning-alt';
 import { fetchPreviewInlineDml, fetchSubmitChangeTicket } from '@/service/api/workbench';
 import SqlCodeEditor from '@/components/custom/sql-code-editor.vue';
 
@@ -35,7 +50,6 @@ interface Props {
   schemaName?: string;
   tableName?: string;
   dialect?: string;
-  accentColor?: string;
   whereClause?: string;
   orderByClause?: string;
   pageSize?: number;
@@ -52,7 +66,6 @@ const props = withDefaults(defineProps<Props>(), {
   schemaName: '',
   tableName: '',
   dialect: 'postgresql',
-  accentColor: '#0e42d2',
   whereClause: '',
   orderByClause: '',
   pageSize: 200,
@@ -82,11 +95,11 @@ const activeTab = ref('0');
 const filterKeyword = ref('');
 const selectedColName = ref<string | null>(null);
 
-// 表头元数据显隐开关（对标 Chat2DB ResultSet 设置）
+// 表头元数据显隐开关
 const showColTypes = ref(true);
 const showColComments = ref(false);
 
-// 结果集 Pin 固定（保留在下次重跑不被覆盖）
+// 结果集 Pin 固定
 const pinnedResults = ref<Api.Workbench.StatementResult[]>([]);
 
 // TableData 模式专属 WHERE / ORDER BY 快捷过滤输入
@@ -106,7 +119,7 @@ watch(
   }
 );
 
-// 单元格右键菜单状态（Chat2DB 8 格式复制与行操作）
+// 单元格右键菜单状态（8 格式复制与行操作）
 const ctxMenuShow = ref(false);
 const ctxMenuX = ref(0);
 const ctxMenuY = ref(0);
@@ -120,7 +133,7 @@ const tabMenuX = ref(0);
 const tabMenuY = ref(0);
 const tabMenuKey = ref('');
 
-// Phase 2：行内受控数据编辑与 DML 变更单预览
+// 行内受控数据编辑与 DML 变更单预览
 const editMode = ref(false);
 const dirtyCells = ref<Record<number, Record<string, string>>>({});
 const deletedRowIndices = ref<number[]>([]);
@@ -184,7 +197,6 @@ const filteredRows = computed(() => {
   );
 });
 
-/** 仿 Excel 选中列即时数值统计（计数 / 非空 / 求和 / 均值 / 最小 / 最大） */
 const columnAggregate = computed(() => {
   if (!selectedColName.value || !filteredRows.value.length) return null;
   const col = selectedColName.value;
@@ -406,7 +418,6 @@ function formatRowsAs(rows: Record<string, any>[], cols: Api.Workbench.ColumnHea
   if (formatKey === 'WHERE') {
     return rows.map(r => colNames.map(c => `${c} = ${sqlLiteral(r[c])}`).join(' AND ')).join('\nOR ');
   }
-  // IN
   const col = ctxColName.value || selectedColName.value || colNames[0];
   const uniq = Array.from(new Set(rows.map(r => r[col]).filter(v => v !== null && v !== undefined && v !== '')));
   return uniq.map(v => sqlLiteral(v)).join(', ');
@@ -428,7 +439,6 @@ async function handleCopyFormat(key: string) {
   await copyText(output, `已复制 ${filteredRows.value.length} 行 (${key})`);
 }
 
-// 单元格右键菜单项（Chat2DB 风格 8 格式复制 + 行详情 + 设 NULL）
 const cellContextMenuOptions = computed<DropdownOption[]>(() => {
   const opts: DropdownOption[] = [
     { label: '查看行详情（右侧检视）', key: 'inspect_row' },
@@ -503,7 +513,6 @@ async function handleCellContextSelect(key: string) {
   }
 }
 
-// 结果 Tab 右键 Pin 固定菜单
 function openResultTabMenu(e: MouseEvent, key: string) {
   e.preventDefault();
   tabMenuKey.value = key;
@@ -593,7 +602,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
             type: marked ? 'error' : 'default',
             onClick: () => toggleMarkRowDelete(idx)
           },
-          () => (marked ? '撤' : '×')
+          () => (marked ? '撤' : h(IconCarbonClose, { class: 'h-12px w-12px' }))
         );
       }
     });
@@ -723,39 +732,40 @@ function copyAggregateSummary() {
 </script>
 
 <template>
-  <div class="wb-result-root h-full min-h-0 flex flex-col overflow-hidden bg-white dark:bg-[#131418]">
-    <!-- TableData 专属顶栏：Chat2DB 式 WHERE / ORDER BY 快捷筛选条（免写完整 SQL） -->
+  <div class="wb-result-root h-full min-h-0 flex flex-col overflow-hidden bg-white dark:bg-[#1c1c1e]">
+    <!-- TableData 专属顶栏：WHERE / ORDER BY 快捷筛选条 -->
     <div
       v-if="mode === 'table'"
-      class="h-34px flex shrink-0 items-center gap-6px border-b border-slate-200/90 bg-[#f6f8fa] px-8px dark:border-white/8 dark:bg-[#181a1f]"
+      class="h-36px flex shrink-0 items-center gap-6px overflow-hidden border-b border-slate-200/75 bg-slate-50/60 px-10px dark:border-white/8 dark:bg-[#18191d]"
     >
-      <div class="min-w-0 flex flex-1 items-center gap-4px">
+      <div class="min-w-92px flex flex-[1.2] items-center gap-5px">
         <span class="shrink-0 text-11px text-blue-600 font-600 font-mono dark:text-sky-400">WHERE</span>
         <NInput
           v-model:value="localWhere"
           size="tiny"
           clearable
-          placeholder="例如：status = '1'（回车即筛）"
-          class="flex-1"
+          placeholder="status = '1'（回车）"
+          class="min-w-0 flex-1"
           @keyup.enter="triggerTableRefresh(1)"
         />
       </div>
-      <div class="w-220px flex shrink-0 items-center gap-4px">
+      <div class="max-w-190px min-w-88px flex flex-1 items-center gap-5px">
         <span class="shrink-0 text-11px text-indigo-600 font-600 font-mono dark:text-indigo-400">ORDER BY</span>
         <NInput
           v-model:value="localOrderBy"
           size="tiny"
           clearable
-          placeholder="例如：create_time DESC"
-          class="flex-1"
+          placeholder="create_time DESC"
+          class="min-w-0 flex-1"
           @keyup.enter="triggerTableRefresh(1)"
         />
       </div>
-      <NButton size="tiny" type="primary" secondary @click="triggerTableRefresh(1)">筛选</NButton>
+      <NButton size="tiny" type="primary" secondary class="shrink-0" @click="triggerTableRefresh(1)">筛选</NButton>
       <NButton
         v-if="localWhere || localOrderBy"
         size="tiny"
         quaternary
+        class="shrink-0"
         @click="
           localWhere = '';
           localOrderBy = '';
@@ -766,7 +776,15 @@ function copyAggregateSummary() {
       </NButton>
       <NTooltip trigger="hover">
         <template #trigger>
-          <NButton size="tiny" quaternary @click="activeResult?.sql && emit('convertTableToSql', activeResult.sql)">
+          <NButton
+            size="tiny"
+            quaternary
+            class="shrink-0"
+            @click="activeResult?.sql && emit('convertTableToSql', activeResult.sql)"
+          >
+            <template #icon>
+              <IconCarbonSql class="h-14px w-14px" />
+            </template>
             转 SQL
           </NButton>
         </template>
@@ -774,46 +792,44 @@ function copyAggregateSummary() {
       </NTooltip>
     </div>
 
-    <!-- SQL 模式：30px 结果多标签栏（首标签固定为「输出日志」终端） -->
+    <!-- SQL 模式：32px 结果多标签栏 -->
     <div
       v-else-if="combinedResults.length > 0 || loading"
-      class="h-30px flex shrink-0 items-center justify-between border-b border-slate-200/90 bg-[#f6f8fa] dark:border-white/8 dark:bg-[#181a1f]"
+      class="h-32px flex shrink-0 items-center justify-between border-b border-slate-200/75 bg-slate-50/70 dark:border-white/8 dark:bg-[#18191d]"
     >
-      <div class="wb-ide-scroll h-full flex items-center overflow-x-auto">
-        <!-- 固定输出日志首标签 -->
+      <div class="wb-ide-scroll h-full flex items-center overflow-x-auto overflow-y-hidden">
         <button
           type="button"
-          class="h-full inline-flex shrink-0 cursor-pointer items-center gap-4px border-r border-slate-200/80 border-b-0 border-l-0 border-t-2px px-10px text-11.5px transition-colors dark:border-r-white/8"
+          class="h-full inline-flex shrink-0 cursor-pointer items-center gap-5px border-r border-slate-200/75 border-b-0 border-l-0 border-t-2px px-10px text-11.5px transition-colors dark:border-r-white/8"
           :class="
             activeTab === 'logs'
-              ? 'border-t-[#0e42d2] bg-white text-slate-900 font-600 dark:border-t-sky-400 dark:bg-[#131418] dark:text-slate-100'
-              : 'border-t-transparent bg-transparent text-slate-600 hover:bg-black/4 dark:text-slate-400 dark:hover:bg-white/5'
+              ? 'border-t-[#0e42d2] bg-white text-slate-900 font-600 dark:border-t-sky-400 dark:bg-[#1c1c1e] dark:text-slate-100'
+              : 'border-t-transparent bg-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
           "
           @click="activeTab = 'logs'"
         >
+          <IconCarbonTerminal class="h-13px w-13px" />
           <span>输出日志</span>
           <span class="text-10.5px text-slate-400 tabular-nums">({{ results.length }})</span>
         </button>
 
-        <!-- 动态与已 Pin 结果标签（悬停预览 SQL + 右键 Pin 固定） -->
         <NTooltip v-for="entry in combinedResults" :key="entry.key" trigger="hover" :delay="400">
           <template #trigger>
             <button
               type="button"
-              class="h-full inline-flex shrink-0 cursor-pointer items-center gap-5px border-r border-slate-200/80 border-b-0 border-l-0 border-t-2px px-10px text-11.5px transition-colors dark:border-r-white/8"
-              :style="activeTab === entry.key ? { borderTopColor: accentColor } : undefined"
+              class="h-full inline-flex shrink-0 cursor-pointer items-center gap-5px border-r border-slate-200/75 border-b-0 border-l-0 border-t-2px px-10px text-11.5px transition-colors dark:border-r-white/8"
               :class="
                 activeTab === entry.key
-                  ? 'bg-white text-slate-900 font-600 dark:bg-[#131418] dark:text-slate-100'
-                  : 'border-t-transparent bg-transparent text-slate-600 hover:bg-black/4 dark:text-slate-400 dark:hover:bg-white/5'
+                  ? 'border-t-[#0e42d2] bg-white text-slate-900 font-600 dark:border-t-sky-400 dark:bg-[#1c1c1e] dark:text-slate-100'
+                  : 'border-t-transparent bg-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               "
               @click="activeTab = entry.key"
               @contextmenu="e => openResultTabMenu(e, entry.key)"
             >
-              <span v-if="entry.pinned" class="text-10px text-amber-500" title="已固定（重跑不覆盖）">📌</span>
+              <IconCarbonPinFilled v-if="entry.pinned" class="h-12px w-12px text-amber-500" />
               <span>{{ entry.item.explain ? `计划 #${entry.item.index}` : `结果 #${entry.item.index}` }}</span>
               <span
-                class="rd-3px px-4px text-10px tabular-nums"
+                class="rd-4px px-4px text-10px tabular-nums"
                 :class="
                   entry.item.status === 'SUCCESS'
                     ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
@@ -832,11 +848,12 @@ function copyAggregateSummary() {
         </NTooltip>
       </div>
 
-      <!-- 表头列设置弹窗（显示字段类型 / 注释） -->
       <div class="flex shrink-0 items-center px-6px">
         <NPopover trigger="click" placement="bottom-end">
           <template #trigger>
-            <NButton size="tiny" quaternary title="结果网格显示设置">⚙</NButton>
+            <button type="button" class="res-icon-btn" title="结果网格列头设置" aria-label="结果网格设置">
+              <IconCarbonSettings class="h-14px w-14px" />
+            </button>
           </template>
           <div class="flex flex-col gap-6px text-12px">
             <NCheckbox v-model:checked="showColTypes">表头显示字段类型</NCheckbox>
@@ -848,7 +865,7 @@ function copyAggregateSummary() {
 
     <!-- 空态提示 -->
     <div v-if="!loading && combinedResults.length === 0" class="flex-center flex-1 flex-col gap-6px p-16px text-center">
-      <div class="text-13px text-slate-500 font-500 dark:text-slate-400">尚未执行查询</div>
+      <div class="text-13px text-slate-600 font-500 dark:text-slate-300">尚未执行查询</div>
       <div class="text-11.5px text-slate-400 dark:text-slate-500">
         按
         <span class="rd-4px bg-slate-100 px-5px py-1px font-mono dark:bg-white/8">Ctrl / Cmd + Enter</span>
@@ -857,13 +874,13 @@ function copyAggregateSummary() {
     </div>
 
     <NSpin v-else :show="loading" class="min-h-0 flex-1" content-class="h-full min-h-0 flex flex-col">
-      <!-- A. 终端风格输出日志视图（报错行直出 AI 诊断） -->
-      <div v-if="mode === 'sql' && activeTab === 'logs'" class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-10px">
+      <!-- A. 输出日志视图 -->
+      <div v-if="mode === 'sql' && activeTab === 'logs'" class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-12px">
         <div class="flex flex-col gap-8px">
           <div
             v-for="item in results"
             :key="item.index"
-            class="rd-6px border border-slate-200/80 bg-[#f8fafc] p-10px text-12px dark:border-white/8 dark:bg-[#181a1f]"
+            class="rd-8px border border-slate-200/75 bg-slate-50/70 p-10px text-12px dark:border-white/8 dark:bg-[#18191d]"
           >
             <div class="flex flex-wrap items-center justify-between gap-8px">
               <div class="flex items-center gap-6px">
@@ -872,7 +889,7 @@ function copyAggregateSummary() {
                   class="cursor-pointer border-none bg-transparent p-0 text-12px text-blue-600 font-600 hover:underline dark:text-sky-400"
                   @click="activeTab = `live_${item.index - 1}`"
                 >
-                  语句 #{{ item.index }} →
+                  语句 #{{ item.index }}
                 </button>
                 <NTag size="tiny" :bordered="false" :type="statusTagMeta(item.status).type">
                   {{ statusTagMeta(item.status).label }}
@@ -892,7 +909,10 @@ function copyAggregateSummary() {
                   secondary
                   @click="emit('aiDiagnose', item.sql, item.message)"
                 >
-                  ✦ AI 诊断
+                  <template #icon>
+                    <IconCarbonAiLaunch class="h-13px w-13px" />
+                  </template>
+                  AI 诊断
                 </NButton>
               </div>
             </div>
@@ -903,79 +923,84 @@ function copyAggregateSummary() {
               v-if="item.warnings?.length"
               class="mt-4px flex flex-col gap-2px text-11.5px text-amber-700 dark:text-amber-400"
             >
-              <div v-for="(w, wIdx) in item.warnings" :key="wIdx">⚠ {{ w }}</div>
+              <div v-for="(w, wIdx) in item.warnings" :key="wIdx" class="flex items-center gap-4px">
+                <IconCarbonWarningAlt class="h-13px w-13px shrink-0" />
+                <span>{{ w }}</span>
+              </div>
             </div>
             <pre
-              class="mb-0 mt-6px overflow-x-auto rd-4px bg-white p-6px text-11px text-slate-700 font-mono dark:bg-[#131418] dark:text-slate-300"
+              class="mb-0 mt-6px overflow-x-auto rd-6px bg-white p-8px text-11px text-slate-700 font-mono dark:bg-[#1c1c1e] dark:text-slate-300"
               >{{ item.sql }}</pre
             >
           </div>
         </div>
       </div>
 
-      <!-- B. 活跃结果集：32px 微工具栏 + flex-height 28px 高密度网格 + 26px 整合底栏 -->
+      <!-- B. 活跃结果集 -->
       <div v-else-if="activeResult" class="min-h-0 flex-1 flex flex-col">
-        <!-- 32px 紧凑结果工具栏 -->
+        <!-- 34px 紧凑结果工具栏 -->
         <div
           v-if="activeResult.status === 'SUCCESS'"
-          class="wb-ide-scroll h-32px flex shrink-0 items-center justify-between gap-6px overflow-x-auto border-b border-slate-200/80 bg-white px-8px whitespace-nowrap dark:border-white/8 dark:bg-[#131418]"
+          class="wb-ide-scroll h-34px flex shrink-0 items-center justify-between gap-6px overflow-x-auto overflow-y-hidden border-b border-slate-200/75 bg-white px-8px whitespace-nowrap dark:border-white/8 dark:bg-[#1c1c1e]"
         >
-          <!-- 左侧：紧凑分页 + 刷新 + 页大小/码值（Table 模式） -->
-          <div class="flex shrink-0 items-center gap-4px">
+          <div class="flex shrink-0 items-center gap-2px">
             <template v-if="!activeResult.explain">
-              <NButton
-                size="tiny"
-                quaternary
+              <button
+                type="button"
+                class="res-icon-btn"
                 :disabled="activeResult.pageNum <= 1"
                 title="上一页"
+                aria-label="上一页"
                 @click="
                   mode === 'table'
                     ? triggerTableRefresh(activeResult.pageNum - 1)
                     : emit('changePage', activeResult.index, activeResult.pageNum - 1)
                 "
               >
-                ‹
-              </NButton>
-              <span class="px-3px text-11.5px text-slate-600 tabular-nums dark:text-slate-300">
-                第 {{ activeResult.pageNum }} 页
+                <IconCarbonChevronLeft class="h-14px w-14px" />
+              </button>
+              <span class="px-2px text-11.5px text-slate-600 tabular-nums dark:text-slate-300">
+                {{ activeResult.pageNum }}页
               </span>
-              <NButton
-                size="tiny"
-                quaternary
+              <button
+                type="button"
+                class="res-icon-btn"
                 :disabled="!activeResult.hasMore"
                 title="下一页"
+                aria-label="下一页"
                 @click="
                   mode === 'table'
                     ? triggerTableRefresh(activeResult.pageNum + 1)
                     : emit('changePage', activeResult.index, activeResult.pageNum + 1)
                 "
               >
-                ›
-              </NButton>
-              <NButton
+                <IconCarbonChevronRight class="h-14px w-14px" />
+              </button>
+              <button
                 v-if="mode === 'table'"
-                size="tiny"
-                quaternary
+                type="button"
+                class="res-icon-btn"
                 title="刷新当前页"
+                aria-label="刷新当前页"
                 @click="triggerTableRefresh(activeResult.pageNum)"
               >
-                ↻
-              </NButton>
+                <IconCarbonRenew class="h-13px w-13px" />
+              </button>
               <span class="mx-2px h-14px w-1px bg-slate-200 dark:bg-white/10" />
             </template>
 
-            <NInput v-model:value="filterKeyword" size="tiny" clearable placeholder="当前页快筛..." class="!w-108px" />
+            <NInput v-model:value="filterKeyword" size="tiny" clearable placeholder="快筛..." class="!w-74px" />
 
             <NPopover v-if="mode === 'table'" trigger="click" placement="bottom-start">
               <template #trigger>
                 <button
                   type="button"
-                  class="h-22px inline-flex shrink-0 cursor-pointer items-center gap-3px rd-4px border-none bg-transparent px-5px text-11px text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/8"
+                  class="h-24px inline-flex shrink-0 cursor-pointer items-center gap-3px rd-6px border-none bg-transparent px-4px text-11.5px text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/8"
                 >
                   <span>{{ pageSize }}行</span>
                   <span class="text-slate-400">·</span>
                   <span>{{ codeMode === '1' ? '中文名' : codeMode === '2' ? '原码/中文' : '原码' }}</span>
-                  <span class="text-10px text-slate-400">▾</span>
+                  <IconCarbonChevronDown class="h-12px w-12px text-slate-400" />
                 </button>
               </template>
               <div class="w-190px flex flex-col gap-8px text-12px">
@@ -1007,10 +1032,13 @@ function copyAggregateSummary() {
             </NPopover>
           </div>
 
-          <!-- 右侧：行内受控编辑 + 一键 BI + 复制 + 离线导出 -->
-          <div class="flex shrink-0 items-center gap-3px">
+          <!-- 右侧：受控编辑 + BI + 复制 + 导出（图标化克制排布，确保窄屏三栏同开 0 裁剪） -->
+          <div class="flex shrink-0 items-center gap-2px">
             <template v-if="canStartInlineEdit">
               <NButton v-if="!editMode" size="tiny" type="warning" quaternary @click="editMode = true">
+                <template #icon>
+                  <IconCarbonEdit class="h-13px w-13px" />
+                </template>
                 受控编辑
               </NButton>
               <template v-else>
@@ -1021,15 +1049,31 @@ function copyAggregateSummary() {
               </template>
             </template>
 
+            <span class="mx-2px h-14px w-1px bg-slate-200 dark:bg-white/10" />
+
             <NTooltip v-if="!activeResult.explain" trigger="hover">
               <template #trigger>
-                <NButton size="tiny" quaternary @click="emit('openBi', activeResult.sql)">生成图表</NButton>
+                <button
+                  type="button"
+                  class="res-icon-btn"
+                  aria-label="前往自助 BI 看板可视化"
+                  @click="emit('openBi', activeResult.sql)"
+                >
+                  <IconCarbonChartBar class="h-15px w-15px" />
+                </button>
               </template>
               携带当前 SQL 前往自助 BI 看板可视化分析
             </NTooltip>
 
             <NDropdown trigger="click" :options="copyOptions" @select="handleCopyFormat">
-              <NButton size="tiny" quaternary>复制 ▾</NButton>
+              <button
+                type="button"
+                class="res-icon-btn"
+                title="多格式复制结果（TSV / JSON / INSERT / Markdown / IN）"
+                aria-label="多格式复制结果"
+              >
+                <IconCarbonCopy class="h-15px w-15px" />
+              </button>
             </NDropdown>
 
             <NDropdown
@@ -1038,12 +1082,20 @@ function copyAggregateSummary() {
               :options="exportOptions"
               @select="handleExportSelect"
             >
-              <NButton size="tiny" type="primary" quaternary :loading="exporting">导出 ▾</NButton>
+              <button
+                type="button"
+                class="res-icon-btn text-blue-600 dark:text-sky-400"
+                :disabled="exporting"
+                title="离线合规导出（CSV / XLSX / JSON / SQL / Markdown / BCP）"
+                aria-label="离线合规导出"
+              >
+                <IconCarbonDownload class="h-15px w-15px" />
+              </button>
             </NDropdown>
           </div>
         </div>
 
-        <!-- 拦截或报错告警态（直出 AI 诊断） -->
+        <!-- 拦截或报错告警态 -->
         <div v-if="activeResult.status !== 'SUCCESS'" class="p-14px">
           <NAlert
             :type="activeResult.status === 'CANCELLED' ? 'warning' : 'error'"
@@ -1058,13 +1110,16 @@ function copyAggregateSummary() {
                 secondary
                 @click="emit('aiDiagnose', activeResult.sql, activeResult.message)"
               >
-                ✦ AI 报错诊断
+                <template #icon>
+                  <IconCarbonAiLaunch class="h-13px w-13px" />
+                </template>
+                AI 报错诊断
               </NButton>
             </div>
           </NAlert>
         </div>
 
-        <!-- flex-height 28px 高密度虚拟结果网格（拖拽分栏自动撑满！） -->
+        <!-- flex-height 28px 高密度虚拟结果网格 -->
         <div v-else class="wb-dense-grid min-h-0 flex-1 overflow-hidden">
           <NDataTable
             size="small"
@@ -1080,9 +1135,9 @@ function copyAggregateSummary() {
           />
         </div>
 
-        <!-- 26px 整合式底部状态栏（左：耗时/行数/安全治理微标；右：仿 Excel 即时聚合） -->
+        <!-- 28px 整合式底部状态栏 -->
         <div
-          class="h-26px flex shrink-0 items-center justify-between gap-8px overflow-hidden border-t border-slate-200/90 bg-[#f6f8fa] px-10px text-11px whitespace-nowrap tabular-nums dark:border-white/8 dark:bg-[#181a1f]"
+          class="h-28px flex shrink-0 items-center justify-between gap-8px overflow-hidden border-t border-slate-200/75 bg-slate-50/70 px-12px text-11px whitespace-nowrap tabular-nums dark:border-white/8 dark:bg-[#18191d]"
         >
           <div class="min-w-0 flex items-center gap-6px overflow-hidden">
             <span class="shrink-0 text-slate-600 dark:text-slate-300">{{ activeResult.durationMs }} ms</span>
@@ -1105,7 +1160,7 @@ function copyAggregateSummary() {
               裁剪 {{ activeResult.prunedColumns.length }} 列
             </NTag>
             <span v-if="activeResult.watermarkApplied" class="shrink-0 text-emerald-700 dark:text-emerald-400">
-              ● 隐形水印
+              隐形水印
             </span>
           </div>
 
@@ -1124,9 +1179,7 @@ function copyAggregateSummary() {
               <span>最大 {{ columnAggregate.max }}</span>
             </template>
           </div>
-          <div v-else class="shrink-0 text-10.5px text-slate-400 dark:text-slate-500">
-            双击查看行详情 · 右键 8 格式复制
-          </div>
+          <div v-else class="shrink-0 text-10.5px text-slate-400 dark:text-slate-500">双击行详情 · 右键 8 格式复制</div>
         </div>
       </div>
     </NSpin>
@@ -1155,7 +1208,7 @@ function copyAggregateSummary() {
       @select="handleResultTabMenuSelect"
     />
 
-    <!-- Phase 2：行内受控 DML Diff 预览与写变更单提交弹窗 -->
+    <!-- 行内受控 DML Diff 预览与写变更单提交弹窗 -->
     <NModal v-model:show="dmlPreviewVisible" preset="card" title="行内受控数据变更预览（审批提交）" class="w-760px">
       <NSpin :show="dmlPreviewLoading">
         <div v-if="dmlPreview && !dmlPreview.allowed">
@@ -1186,7 +1239,7 @@ function copyAggregateSummary() {
             {{ w }}
           </NAlert>
 
-          <div class="overflow-hidden rd-6px border border-slate-200/80 dark:border-white/10">
+          <div class="overflow-hidden rd-8px border border-slate-200/80 dark:border-white/10">
             <SqlCodeEditor
               :model-value="dmlPreview.generatedSql || ''"
               :dialect="props.dialect"
@@ -1222,6 +1275,30 @@ function copyAggregateSummary() {
 </template>
 
 <style scoped>
+.res-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.res-icon-btn:hover:not(:disabled) {
+  background-color: rgba(148, 163, 184, 0.16);
+  color: #0e42d2;
+}
+
+.res-icon-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
 .wb-dense-grid :deep(.n-data-table-wrapper) {
   border-radius: 0;
   border-left: none;

@@ -6,6 +6,32 @@ import type { DropdownOption, SelectOption, TreeOption } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import jsonLang from 'highlight.js/lib/languages/json';
 import sqlLang from 'highlight.js/lib/languages/sql';
+import IconCarbonAdd from '~icons/carbon/add';
+import IconCarbonAiLaunch from '~icons/carbon/ai-launch';
+import IconCarbonCenterToFit from '~icons/carbon/center-to-fit';
+import IconCarbonChevronDown from '~icons/carbon/chevron-down';
+import IconCarbonChevronUp from '~icons/carbon/chevron-up';
+import IconCarbonClose from '~icons/carbon/close';
+import IconCarbonCode from '~icons/carbon/code';
+import IconCarbonCopy from '~icons/carbon/copy';
+import IconCarbonDocumentView from '~icons/carbon/document-view';
+import IconCarbonFlash from '~icons/carbon/flash';
+import IconCarbonFlowModeler from '~icons/carbon/flow-modeler';
+import IconCarbonLaunch from '~icons/carbon/launch';
+import IconCarbonMaximize from '~icons/carbon/maximize';
+import IconCarbonPin from '~icons/carbon/pin';
+import IconCarbonPinFilled from '~icons/carbon/pin-filled';
+import IconCarbonPlayFilledAlt from '~icons/carbon/play-filled-alt';
+import IconCarbonRenew from '~icons/carbon/renew';
+import IconCarbonSave from '~icons/carbon/save';
+import IconCarbonSearch from '~icons/carbon/search';
+import IconCarbonSettings from '~icons/carbon/settings';
+import IconCarbonSidePanelClose from '~icons/carbon/side-panel-close';
+import IconCarbonSidePanelOpen from '~icons/carbon/side-panel-open';
+import IconCarbonStopFilledAlt from '~icons/carbon/stop-filled-alt';
+import IconCarbonTable from '~icons/carbon/table';
+import IconCarbonTextAlignLeft from '~icons/carbon/text-align-left';
+import IconCarbonTime from '~icons/carbon/time';
 import {
   fetchGetTableDdl,
   fetchTreeDatabases,
@@ -71,7 +97,6 @@ interface ConsoleTabState {
 }
 
 const DRAFT_STORAGE_KEY = 'tianshu_workbench_sql_tabs_v1';
-const ACCENT_PALETTE = ['#0e42d2', '#059669', '#d97706', '#7c3aed', '#0891b2', '#dc2626', '#db2777', '#4f46e5'];
 
 const route = useRoute();
 const router = useRouter();
@@ -89,15 +114,14 @@ const canViewBi = computed(() => hasAuth('workbench:bi:view'));
 const canViewLineage = computed(() => hasAuth('governance:lineage:list'));
 const canManageAiModel = computed(() => hasAuth('workbench:ai:model:manage'));
 
-// 视口宽度（用于控制右侧内嵌停靠面板 vs 窄屏抽屉）
 const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1366);
 function handleWindowResize() {
   viewportWidth.value = window.innerWidth;
 }
 
-// 左侧栏状态（对标 Chat2DB WorkspaceLeft：独立像素宽度 + 拖拽调宽，不被右侧面板挤压）
+// 左侧栏状态（独立像素宽度 + 拖拽调宽）
 const leftVisible = ref(true);
-const leftPanelWidth = ref(typeof window !== 'undefined' && window.innerWidth < 1480 ? 216 : 248);
+const leftPanelWidth = ref(typeof window !== 'undefined' && window.innerWidth < 1480 ? 224 : 252);
 const resizingLeft = ref(false);
 const leftPanel = ref<'assets' | 'scripts' | 'history'>('assets');
 const treeSearchOpen = ref(false);
@@ -112,7 +136,6 @@ const treeExpandedKeys = ref<string[]>([]);
 const treeSelectedKeys = ref<string[]>([]);
 const treeLoading = ref(false);
 
-// 置顶资产 & 脚本 & 历史 & Schema 离线补全缓存
 const pins = ref<Api.Workbench.PinnedAsset[]>([]);
 const folders = ref<Api.Workbench.ScriptFolder[]>([]);
 const scripts = ref<Api.Workbench.ScriptItem[]>([]);
@@ -124,7 +147,7 @@ const historyLoading = ref(false);
 const historyKeyword = ref('');
 const schemaCache = ref<Record<string, Api.Workbench.SchemaContextResp>>({});
 
-// 中央多标签工作区（SQL / TABLE_DATA / TABLE_OVERVIEW）
+// 多标签工作区
 const tabs = ref<ConsoleTabState[]>([]);
 const closedTabStack = ref<ConsoleTabState[]>([]);
 const activeTabId = ref('');
@@ -140,28 +163,22 @@ const formatting = ref(false);
 const exporting = ref(false);
 const cursorMetrics = ref<SqlCursorMetrics>({ line: 1, col: 1, selectedChars: 0, totalLines: 1 });
 
-// 上下分割自动收起 / 弹开状态（无结果时编辑器 100% 满屏）
 const resultPaneOpen = ref(false);
 const verticalSplitSize = ref(0.48);
-
-// 表总览 Tab 搜索框
 const overviewKeyword = ref('');
 
-// 右侧内嵌停靠面板（对标 Chat2DB WorkspaceRight + 最右 36px 竖向工具条）
+// 右侧内嵌停靠面板
 const rightPanel = ref<RightPanelType>('none');
-const rightPanelWidth = ref(typeof window !== 'undefined' && window.innerWidth < 1480 ? 320 : 360);
+const rightPanelWidth = ref(typeof window !== 'undefined' && window.innerWidth < 1480 ? 328 : 364);
 const resizingRight = ref(false);
 
-// 行详情检视器（支持停靠右侧栏 <-> 宽弹窗一键切换）
 const inspectedPayload = ref<RowInspectPayload | null>(null);
 const inspectorModalOpen = ref(false);
 
-// 对象 DDL 面板状态
 const ddlLoading = ref(false);
 const ddlTitle = ref('');
 const ddlContent = ref('');
 
-// 右键上下文菜单（左侧树节点 & 顶部标签页）
 const treeMenuShow = ref(false);
 const treeMenuX = ref(0);
 const treeMenuY = ref(0);
@@ -172,7 +189,6 @@ const tabMenuX = ref(0);
 const tabMenuY = ref(0);
 const tabMenuTargetId = ref('');
 
-// 保存脚本 / 新建目录弹窗
 const saveModalVisible = ref(false);
 const savingScript = ref(false);
 const saveForm = ref({
@@ -189,20 +205,7 @@ const folderForm = ref({
   scopeType: 'PERSONAL' as Api.Workbench.ScopeType
 });
 
-// ==================== 辅助工具函数 ====================
-
-function getDsAccentColor(dsId: CommonType.IdType | null | undefined, dsType?: string): string {
-  const t = (dsType || '').toLowerCase();
-  if (t.includes('oracle')) return '#dc2626';
-  if (t.includes('doris')) return '#059669';
-  if (t === 'dm' || t.includes('dameng')) return '#2563eb';
-  const key = String(dsId || '0');
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash * 31 + key.charCodeAt(i)) % 997;
-  }
-  return ACCENT_PALETTE[Math.abs(hash) % ACCENT_PALETTE.length];
-}
+// ==================== 辅助工具 ====================
 
 function getDatasourceTypeById(dsId: CommonType.IdType | null | undefined): string {
   if (!dsId) return 'postgresql';
@@ -257,8 +260,6 @@ function renderDatasourceSelectLabel(option: SelectOption) {
 }
 
 const activeDialect = computed(() => getDatasourceTypeById(activeTab.value?.dsId));
-
-const activeAccentColor = computed(() => getDsAccentColor(activeTab.value?.dsId, activeDialect.value));
 
 const latestStatementError = computed(() => {
   const results = activeTab.value?.results || [];
@@ -335,7 +336,7 @@ const overviewTables = computed(() => {
   });
 });
 
-// ==================== 草稿持久化与多标签管理 ====================
+// ==================== 草稿与标签管理 ====================
 
 function persistDrafts() {
   try {
@@ -359,7 +360,7 @@ function persistDrafts() {
     }));
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ activeTabId: activeTabId.value, tabs: slim }));
   } catch {
-    // ignore storage quota errors
+    // ignore storage errors
   }
 }
 
@@ -390,7 +391,7 @@ function restoreDrafts() {
       return true;
     }
   } catch {
-    // ignore corrupt draft
+    // ignore
   }
   return false;
 }
@@ -521,7 +522,6 @@ function handleTabMenuSelect(key: string) {
     startRenameTab(target);
   } else if (key === 'toggle_pin') {
     target.pinned = !target.pinned;
-    // 固定标签自动前置
     tabs.value = [...tabs.value.filter(t => t.pinned), ...tabs.value.filter(t => !t.pinned)];
     persistDrafts();
   } else if (key === 'duplicate') {
@@ -616,7 +616,6 @@ async function runSql(customSql?: string, explainOnly = false, pageNum = 1, targ
   }
 }
 
-/** 对标 Chat2DB 双击表：打开专属「表数据直看/直编」标签页（免写 SQL + WHERE/ORDER BY 过滤条） */
 function openTableDataTab(
   dsId: CommonType.IdType,
   tableName: string,
@@ -662,7 +661,6 @@ function openTableDataTab(
   }
 }
 
-/** 对标 Chat2DB 双击 Schema/目录：打开「表概览」标签页 */
 async function openTableOverviewTab(dsId: CommonType.IdType, schemaName = '', dbName = '') {
   await ensureSchemaLoaded(dsId);
   const title = schemaName ? `表总览 · ${schemaName}` : `表总览 · ${dbName || '全部'}`;
@@ -798,7 +796,7 @@ function handleChangeResultPage(statementIndex: number, nextPage: number) {
   }
 }
 
-// ==================== 右侧内嵌停靠面板联动（AI / 行详情 / DDL / 历史） ====================
+// ==================== 右侧停靠面板 ====================
 
 function toggleRightPanel(panel: Exclude<RightPanelType, 'none'>) {
   if (rightPanel.value === panel) {
@@ -854,7 +852,7 @@ function handleApplyAiSql(sql: string) {
   tab.sql = sql;
   tab.dirty = true;
   persistDrafts();
-  message.success('已回填候选 SQL 至编辑器，请人工核对后再点击「执行」');
+  message.success('已回填候选 SQL 至编辑器，请人工核对后再点击「运行」');
 }
 
 function handleOpenAiSqlTab(sql: string, title?: string) {
@@ -920,7 +918,6 @@ function copyTextWithToast(text: string, label: string) {
   message.success(`已复制${label}`);
 }
 
-// 左侧对象树 5px 拖拽调宽（拖拽 <110px 自动吸附折叠）
 function startResizeLeft(e: MouseEvent) {
   e.preventDefault();
   resizingLeft.value = true;
@@ -932,7 +929,7 @@ function startResizeLeft(e: MouseEvent) {
       leftVisible.value = false;
       return;
     }
-    leftPanelWidth.value = Math.min(360, Math.max(176, next));
+    leftPanelWidth.value = Math.min(360, Math.max(180, next));
   };
   const onUp = () => {
     resizingLeft.value = false;
@@ -943,7 +940,6 @@ function startResizeLeft(e: MouseEvent) {
   window.addEventListener('mouseup', onUp);
 }
 
-// 右侧停靠栏 5px 拖拽调宽
 function startResizeRight(e: MouseEvent) {
   e.preventDefault();
   resizingRight.value = true;
@@ -951,7 +947,7 @@ function startResizeRight(e: MouseEvent) {
   const startW = rightPanelWidth.value;
   const onMove = (mv: MouseEvent) => {
     const delta = startX - mv.clientX;
-    rightPanelWidth.value = Math.min(560, Math.max(280, startW + delta));
+    rightPanelWidth.value = Math.min(560, Math.max(296, startW + delta));
   };
   const onUp = () => {
     resizingRight.value = false;
@@ -962,7 +958,7 @@ function startResizeRight(e: MouseEvent) {
   window.addEventListener('mouseup', onUp);
 }
 
-// ==================== 左侧元数据 5 级懒加载对象树（数据源 -> 库 -> 模式 -> 表 -> 列/主键） ====================
+// ==================== 左侧对象树 ====================
 
 interface TreeNodeMeta {
   dsId?: CommonType.IdType;
@@ -1036,7 +1032,6 @@ async function handleTreeLoad(option: TreeOption) {
   } else if (raw.nodeType === 'SCHEMA') {
     const { data, error } = await fetchTreeTables(raw.id);
     const list = !error && data ? data : [];
-    // 置顶表优先置顶展示（对标 Chat2DB Pin Table）
     const sorted = [...list].sort((a, b) => {
       const aPin = isTablePinned(meta?.dsId, a.label) ? 0 : 1;
       const bPin = isTablePinned(meta?.dsId, b.label) ? 0 : 1;
@@ -1045,7 +1040,6 @@ async function handleTreeLoad(option: TreeOption) {
     });
     option.children = sorted.map(item => toTreeOption(item, meta));
   } else if (raw.nodeType === 'TABLE' && meta?.dsId) {
-    // 展开表直接列出列与主键（复用缓存 Schema 上下文，零额外接口）
     const ctx = await ensureSchemaLoaded(meta.dsId);
     const tbl = ctx?.tables.find(
       t => String(t.tableId) === String(raw.id) || t.tableName.toLowerCase() === raw.label.toLowerCase()
@@ -1084,7 +1078,6 @@ async function handleTogglePin(payload: {
   }
 }
 
-/** 定位当前激活标签页在左侧树中的对应数据源节点 */
 function locateActiveTabInTree() {
   const tab = activeTab.value;
   if (!tab?.dsId) {
@@ -1100,11 +1093,11 @@ function locateActiveTabInTree() {
   message.success(`已定位数据源：${activeDatasourceMeta.value?.label || tab.dsId}`);
 }
 
+/** 极简克制树图标：去掉花哨彩色竖条，直接使用 DatasourceTypeIcon + Carbon 线性矢量图标 */
 function renderTreePrefix({ option }: { option: TreeOption }) {
-  const raw = option.raw as { nodeType?: string; id?: CommonType.IdType } | undefined;
+  const raw = option.raw as { nodeType?: string } | undefined;
   const meta = option.meta as TreeNodeMeta | undefined;
   const nt = raw?.nodeType || '';
-  const accent = getDsAccentColor(meta?.dsId, meta?.dsType);
 
   let iconKind: DbIconKind = 'folder';
   if (nt === 'DATASOURCE') iconKind = 'datasource';
@@ -1113,18 +1106,7 @@ function renderTreePrefix({ option }: { option: TreeOption }) {
   else if (nt === 'TABLE') iconKind = isTablePinned(meta?.dsId, String(option.label || '')) ? 'table-pin' : 'table';
   else if (nt === 'COLUMN') iconKind = meta?.isPk ? 'pk' : 'column';
 
-  return h('div', { class: 'flex items-center gap-5px' }, [
-    h('span', {
-      class: 'inline-block shrink-0 rd-2px',
-      style: {
-        width: nt === 'DATASOURCE' ? '3px' : '1.5px',
-        height: '14px',
-        backgroundColor: accent,
-        opacity: nt === 'DATASOURCE' ? '0.92' : '0.42'
-      }
-    }),
-    h(DbBrandIcon, { kind: iconKind, dsType: meta?.dsType || 'postgresql', size: 15 })
-  ]);
+  return h(DbBrandIcon, { kind: iconKind, dsType: meta?.dsType || 'postgresql', size: 15 });
 }
 
 function renderTreeLabel({ option }: { option: TreeOption }) {
@@ -1134,10 +1116,15 @@ function renderTreeLabel({ option }: { option: TreeOption }) {
   const count = Array.isArray(option.children) ? option.children.length : null;
 
   if (nt === 'COLUMN') {
-    return h('div', { class: 'flex min-w-0 items-center gap-6px text-12px' }, [
-      h('span', { class: 'truncate font-mono text-slate-700 dark:text-slate-200' }, String(option.label || '')),
-      meta?.colType ? h('span', { class: 'shrink-0 text-10.5px text-slate-400 font-mono' }, meta.colType) : null,
-      meta?.colComment ? h('span', { class: 'truncate text-10.5px text-slate-400/80' }, meta.colComment) : null
+    const colLabel = String(option.label || '');
+    const colTitle = [colLabel, meta?.colType ? `(${meta.colType})` : '', meta?.colComment || '']
+      .filter(Boolean)
+      .join(' ');
+    return h('div', { class: 'flex min-w-0 w-full items-center justify-between gap-6px text-12px', title: colTitle }, [
+      h('span', { class: 'min-w-0 flex-1 truncate font-mono text-slate-700 dark:text-slate-200' }, colLabel),
+      meta?.colType
+        ? h('span', { class: 'shrink-0 max-w-68px truncate text-10px text-slate-400 font-mono' }, meta.colType)
+        : null
     ]);
   }
 
@@ -1155,7 +1142,6 @@ function renderTreeLabel({ option }: { option: TreeOption }) {
   ]);
 }
 
-/** 仅在行 Hover 时显示极简动作（彻底消除常驻文字按钮噪声） */
 function renderTreeSuffix({ option }: { option: TreeOption }) {
   const raw = option.raw as Api.Metadata.CatalogTreeNode | undefined;
   const meta = option.meta as TreeNodeMeta | undefined;
@@ -1170,20 +1156,20 @@ function renderTreeSuffix({ option }: { option: TreeOption }) {
     },
     [
       h(
-        NButton,
+        'button',
         {
-          text: true,
-          size: 'tiny',
+          type: 'button',
+          class: 'wb-mini-action',
           title: '打开表数据（直看/直编）',
           onClick: () => openTableDataTab(meta.dsId!, raw.label, meta.dbName || '', meta.schemaName || '', raw.id)
         },
-        () => '⊞'
+        [h(IconCarbonTable, { class: 'h-13px w-13px' })]
       ),
       h(
-        NButton,
+        'button',
         {
-          text: true,
-          size: 'tiny',
+          type: 'button',
+          class: `wb-mini-action ${pinned ? 'text-amber-500' : ''}`,
           title: pinned ? '取消置顶' : '置顶表',
           onClick: () =>
             handleTogglePin({
@@ -1195,7 +1181,7 @@ function renderTreeSuffix({ option }: { option: TreeOption }) {
               tableId: raw.id
             })
         },
-        () => (pinned ? '★' : '☆')
+        [h(pinned ? IconCarbonPinFilled : IconCarbonPin, { class: 'h-13px w-13px' })]
       )
     ]
   );
@@ -1250,18 +1236,10 @@ const treeContextOptions = computed<DropdownOption[]>(() => {
       { label: '复制全限定表名', key: 'copy_fqn' }
     ];
     const extra: DropdownOption[] = [];
-    if (canDesignDdl.value) {
-      extra.push({ label: '贯标改表 / 质检导入 →', key: 'goto_designer' });
-    }
-    if (canViewLineage.value) {
-      extra.push({ label: '查看血缘影响图谱 →', key: 'goto_lineage' });
-    }
-    if (canExploreMetadata.value) {
-      extra.push({ label: '前往元数据探索 →', key: 'goto_explorer' });
-    }
-    if (extra.length) {
-      list.push({ type: 'divider', key: 'd2' }, ...extra);
-    }
+    if (canDesignDdl.value) extra.push({ label: '贯标改表 / 质检导入', key: 'goto_designer' });
+    if (canViewLineage.value) extra.push({ label: '查看血缘影响图谱', key: 'goto_lineage' });
+    if (canExploreMetadata.value) extra.push({ label: '前往元数据探索', key: 'goto_explorer' });
+    if (extra.length) list.push({ type: 'divider', key: 'd2' }, ...extra);
     return list;
   }
 
@@ -1271,8 +1249,8 @@ const treeContextOptions = computed<DropdownOption[]>(() => {
       { label: '新建 SQL 查询标签', key: 'new_sql_scope' },
       { label: '复制名称', key: 'copy_name' }
     ];
-    if (canViewEr.value) list.push({ label: '查看 ER 实体关系图 →', key: 'goto_er' });
-    if (canDesignDdl.value) list.push({ label: 'Schema 结构比对 →', key: 'goto_designer' });
+    if (canViewEr.value) list.push({ label: '查看 ER 实体关系图', key: 'goto_er' });
+    if (canDesignDdl.value) list.push({ label: 'Schema 结构比对', key: 'goto_designer' });
     return list;
   }
 
@@ -1283,8 +1261,8 @@ const treeContextOptions = computed<DropdownOption[]>(() => {
       { label: '复制数据源名称', key: 'copy_name' },
       { label: '刷新资产树', key: 'refresh_tree' }
     ];
-    if (canViewEr.value) list.push({ label: '查看 ER 实体关系图 →', key: 'goto_er' });
-    if (canExploreMetadata.value) list.push({ label: '前往元数据探索 →', key: 'goto_explorer' });
+    if (canViewEr.value) list.push({ label: '查看 ER 实体关系图', key: 'goto_er' });
+    if (canExploreMetadata.value) list.push({ label: '前往元数据探索', key: 'goto_explorer' });
     return list;
   }
 
@@ -1369,14 +1347,26 @@ const filteredTreeState = computed(() => {
 });
 
 const leftPanelDropdownOptions: DropdownOption[] = [
-  { label: '数据源对象树', key: 'assets' },
-  { label: '已保存脚本库', key: 'scripts' },
-  { label: '个人执行历史', key: 'history' }
+  { label: '数据源对象', key: 'assets' },
+  { label: '已保存脚本', key: 'scripts' },
+  { label: '执行历史', key: 'history' }
 ];
 
+const sqlEditToolsOptions: DropdownOption[] = [
+  { label: '切换大小写 (Ctrl + Shift + U)', key: 'toggle_case' },
+  { label: '注释 / 取消注释行 (Ctrl + /)', key: 'toggle_comment' },
+  { label: '剪贴板多行粘贴为 SQL IN (...)', key: 'paste_in' }
+];
+
+function handleSqlEditToolSelect(key: string) {
+  if (key === 'toggle_case') editorRef.value?.toggleCase();
+  else if (key === 'toggle_comment') editorRef.value?.toggleComment();
+  else if (key === 'paste_in') handlePasteInClause();
+}
+
 const leftPanelLabel = computed(() => {
-  if (leftPanel.value === 'scripts') return '已保存脚本库';
-  if (leftPanel.value === 'history') return '个人执行历史';
+  if (leftPanel.value === 'scripts') return '已保存脚本';
+  if (leftPanel.value === 'history') return '执行历史';
   return '数据源对象';
 });
 
@@ -1543,7 +1533,7 @@ async function handleDeleteFolder(folderId: CommonType.IdType) {
   }
 }
 
-// ==================== 响应式监听与初始化 ====================
+// ==================== 监听与挂载 ====================
 
 watch(
   () => activeTab.value?.dsId,
@@ -1567,7 +1557,6 @@ watch(leftPanel, val => {
   else if (val === 'history') loadHistory();
 });
 
-// KeepAlive 路由深链：从元数据探索/血缘/工单跳入自动新建标签页
 watch(
   () =>
     [route.query.dsId, route.query.tableName, route.query.schemaName, route.query.dbName, route.query.autoRun] as const,
@@ -1610,1140 +1599,1211 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 边到边全屏桌面级 IDE 外壳（!p-0 覆写 GlobalContent 16px 内边距，0px 锐利直角无缝拼接） -->
+  <!-- 融入天枢全局 Apple HIG 表面层级：外围 12px 呼吸留白 + 统一 rd-12px 悬浮工作台容器 -->
   <div
-    class="wb-ide-shell !p-0 h-[calc(100vh-100px)] min-h-560px flex overflow-hidden bg-white dark:bg-[#131418]"
+    class="wb-ide-page h-[calc(100vh-100px)] min-h-560px flex flex-col !p-12px"
     :class="resizingRight || resizingLeft ? 'select-none' : ''"
   >
-    <!-- ==================== 左侧：Chat2DB 式独立像素宽高密度对象树 ==================== -->
-    <template v-if="leftVisible">
-      <div
-        class="h-full shrink-0 flex flex-col border-r border-slate-200/90 bg-[#f6f8fa]/70 dark:border-white/8 dark:bg-[#16181d]"
-        :style="{ width: `${leftPanelWidth}px` }"
-      >
-        <!-- 36px 顶栏（与中央 Tab 栏与右侧面板严格水平齐平） -->
+    <div
+      class="min-h-0 flex-1 flex overflow-hidden rd-12px border border-slate-200/80 bg-white shadow-xs dark:border-white/8 dark:bg-[#1c1c1e]"
+    >
+      <!-- ==================== 左侧：独立像素宽对象树 / 脚本 / 历史 ==================== -->
+      <template v-if="leftVisible">
         <div
-          class="h-36px flex shrink-0 items-center justify-between gap-4px border-b border-slate-200/90 bg-[#f6f8fa] px-8px dark:border-white/8 dark:bg-[#181a1f]"
+          class="h-full shrink-0 flex flex-col border-r border-slate-200/75 bg-slate-50/55 dark:border-white/8 dark:bg-[#18191d]"
+          :style="{ width: `${leftPanelWidth}px` }"
         >
-          <NDropdown
-            v-if="!treeSearchOpen"
-            trigger="click"
-            :options="leftPanelDropdownOptions"
-            @select="k => (leftPanel = k as 'assets' | 'scripts' | 'history')"
-          >
-            <button
-              type="button"
-              class="inline-flex cursor-pointer items-center gap-4px rd-4px border-none bg-transparent px-4px py-2px text-13px text-slate-800 font-600 hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/6"
-            >
-              <span>{{ leftPanelLabel }}</span>
-              <span class="text-10px text-slate-400">▾</span>
-            </button>
-          </NDropdown>
-
-          <!-- 折叠式紧凑搜索条（对标 Chat2DB WorkspaceHeaderSearch） -->
-          <div v-else class="min-w-0 flex flex-1 items-center gap-4px">
-            <NInput
-              v-model:value="treeSearch"
-              size="tiny"
-              autofocus
-              clearable
-              placeholder="过滤库/表/列..."
-              class="flex-1"
-            />
-            <span v-if="treeSearch.trim()" class="shrink-0 text-10.5px text-slate-400 tabular-nums">
-              {{ filteredTreeState.hits }}
-            </span>
-          </div>
-
-          <div class="flex shrink-0 items-center gap-2px">
-            <NButton
-              v-if="leftPanel === 'assets'"
-              size="tiny"
-              quaternary
-              :title="treeSearchOpen ? '收起搜索' : '搜索对象树'"
-              @click="
-                treeSearchOpen = !treeSearchOpen;
-                if (!treeSearchOpen) treeSearch = '';
-              "
-            >
-              {{ treeSearchOpen ? '×' : '⌕' }}
-            </NButton>
-            <NButton size="tiny" quaternary title="收起左侧栏" @click="leftVisible = false">⇤</NButton>
-          </div>
-        </div>
-
-        <!-- 32px 纯图标微工具条（对标 WorkspaceLeftActionBar） -->
-        <div
-          class="h-32px flex shrink-0 items-center justify-between border-b border-slate-200/75 px-6px dark:border-white/6"
-        >
-          <div class="flex items-center gap-2px">
-            <NTooltip v-if="leftPanel === 'assets'" trigger="hover">
-              <template #trigger>
-                <NButton size="tiny" quaternary @click="loadDatasourcesAndTree">↻</NButton>
-              </template>
-              刷新数据源与对象树
-            </NTooltip>
-            <NTooltip v-if="leftPanel === 'assets'" trigger="hover">
-              <template #trigger>
-                <NButton size="tiny" quaternary @click="locateActiveTabInTree">⌖</NButton>
-              </template>
-              定位当前激活标签页所属数据源
-            </NTooltip>
-            <NButton
-              v-if="leftPanel === 'scripts' && canManageScript"
-              size="tiny"
-              quaternary
-              type="primary"
-              @click="folderModalVisible = true"
-            >
-              + 目录
-            </NButton>
-            <NButton v-if="leftPanel === 'history'" size="tiny" quaternary @click="loadHistory">↻ 刷新</NButton>
-          </div>
-
-          <div class="flex items-center gap-2px text-10.5px text-slate-400">
-            <span v-if="leftPanel === 'assets'" class="tabular-nums">{{ datasources.length }} 个数据源</span>
-            <NSelect
-              v-else-if="leftPanel === 'scripts'"
-              v-model:value="scriptScope"
-              size="tiny"
-              :bordered="false"
-              class="!w-78px"
-              :options="[
-                { label: '全部', value: 'ALL' },
-                { label: '个人', value: 'PERSONAL' },
-                { label: '团队', value: 'TEAM' }
-              ]"
-              @update:value="loadScriptsAndFolders"
-            />
-          </div>
-        </div>
-
-        <!-- 1. 数据源对象树（26px 超密行 + 彩色品牌图标 + 双击直开表数据 + 右键全量菜单） -->
-        <div v-if="leftPanel === 'assets'" class="min-h-0 flex-1 flex flex-col overflow-hidden">
-          <!-- 置顶表快速芯片区 -->
+          <!-- 40px 水平齐平顶栏 -->
           <div
-            v-if="pins.length > 0"
-            class="shrink-0 border-b border-slate-200/70 bg-amber-50/40 px-8px py-6px dark:border-white/6 dark:bg-amber-500/6"
+            class="h-40px flex shrink-0 items-center justify-between gap-4px border-b border-slate-200/75 px-10px dark:border-white/8"
           >
-            <div
-              class="mb-4px flex items-center justify-between text-10.5px text-slate-500 font-600 dark:text-slate-400"
+            <NDropdown
+              v-if="!treeSearchOpen"
+              trigger="click"
+              :options="leftPanelDropdownOptions"
+              @select="k => (leftPanel = k as 'assets' | 'scripts' | 'history')"
             >
-              <span>置顶常用表</span>
-              <span class="tabular-nums">{{ pins.length }}</span>
-            </div>
-            <div class="flex flex-wrap gap-4px">
-              <NTag
-                v-for="p in pins"
-                :key="String(p.pinId)"
+              <button
+                type="button"
+                class="inline-flex cursor-pointer items-center gap-4px rd-6px border-none bg-transparent px-4px py-3px text-13px text-slate-800 font-600 transition-colors hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/6"
+              >
+                <span>{{ leftPanelLabel }}</span>
+                <IconCarbonChevronDown class="h-13px w-13px text-slate-400" />
+              </button>
+            </NDropdown>
+
+            <div v-else class="min-w-0 flex flex-1 items-center gap-4px">
+              <NInput
+                v-model:value="treeSearch"
                 size="tiny"
-                closable
-                class="cursor-pointer"
-                @click="openTableDataTab(p.dsId, p.tableName, p.dbName, p.schemaName, p.tableId)"
-                @close="
-                  handleTogglePin({
-                    dsId: p.dsId,
-                    dsName: p.dsName,
-                    dbName: p.dbName,
-                    schemaName: p.schemaName,
-                    tableName: p.tableName,
-                    tableId: p.tableId
-                  })
+                autofocus
+                clearable
+                placeholder="搜索库 / 表 / 列..."
+                class="flex-1"
+              />
+              <span v-if="treeSearch.trim()" class="shrink-0 text-10.5px text-slate-400 tabular-nums">
+                {{ filteredTreeState.hits }}
+              </span>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-2px">
+              <button
+                v-if="leftPanel === 'assets'"
+                type="button"
+                class="wb-icon-btn"
+                :title="treeSearchOpen ? '收起搜索' : '搜索对象树'"
+                :aria-label="treeSearchOpen ? '收起搜索' : '搜索对象树'"
+                @click="
+                  treeSearchOpen = !treeSearchOpen;
+                  if (!treeSearchOpen) treeSearch = '';
                 "
               >
-                <template #icon>
-                  <DbBrandIcon kind="table-pin" :size="11" />
-                </template>
-                {{ p.tableName }}
-              </NTag>
+                <IconCarbonClose v-if="treeSearchOpen" class="h-15px w-15px" />
+                <IconCarbonSearch v-else class="h-15px w-15px" />
+              </button>
+              <button
+                type="button"
+                class="wb-icon-btn"
+                title="收起左侧栏"
+                aria-label="收起左侧栏"
+                @click="leftVisible = false"
+              >
+                <IconCarbonSidePanelClose class="h-15px w-15px" />
+              </button>
             </div>
           </div>
 
-          <div class="wb-ide-tree wb-ide-scroll min-h-0 flex-1 overflow-y-auto px-4px py-4px">
-            <NSpin :show="treeLoading">
-              <NTree
-                v-model:expanded-keys="treeExpandedKeys"
-                v-model:selected-keys="treeSelectedKeys"
-                block-line
-                :indent="14"
-                :data="filteredTreeState.nodes"
-                :on-load="handleTreeLoad"
-                :render-prefix="renderTreePrefix"
-                :render-label="renderTreeLabel"
-                :render-suffix="renderTreeSuffix"
-                :node-props="createTreeNodeProps"
+          <!-- 34px 极简工具条 -->
+          <div
+            class="h-34px flex shrink-0 items-center justify-between border-b border-slate-200/65 px-8px dark:border-white/6"
+          >
+            <div class="flex items-center gap-2px">
+              <NTooltip v-if="leftPanel === 'assets'" trigger="hover">
+                <template #trigger>
+                  <button type="button" class="wb-icon-btn" aria-label="刷新对象树" @click="loadDatasourcesAndTree">
+                    <IconCarbonRenew class="h-14px w-14px" />
+                  </button>
+                </template>
+                刷新数据源与对象树
+              </NTooltip>
+              <NTooltip v-if="leftPanel === 'assets'" trigger="hover">
+                <template #trigger>
+                  <button type="button" class="wb-icon-btn" aria-label="定位当前数据源" @click="locateActiveTabInTree">
+                    <IconCarbonCenterToFit class="h-14px w-14px" />
+                  </button>
+                </template>
+                定位当前激活标签页所属数据源
+              </NTooltip>
+              <NButton
+                v-if="leftPanel === 'scripts' && canManageScript"
+                size="tiny"
+                quaternary
+                type="primary"
+                @click="folderModalVisible = true"
+              >
+                <template #icon>
+                  <IconCarbonAdd class="h-13px w-13px" />
+                </template>
+                新建目录
+              </NButton>
+              <NButton v-if="leftPanel === 'history'" size="tiny" quaternary @click="loadHistory">
+                <template #icon>
+                  <IconCarbonRenew class="h-13px w-13px" />
+                </template>
+                刷新
+              </NButton>
+            </div>
+
+            <div class="flex items-center gap-2px text-11px text-slate-400">
+              <span v-if="leftPanel === 'assets'" class="tabular-nums">{{ datasources.length }} 个数据源</span>
+              <NSelect
+                v-else-if="leftPanel === 'scripts'"
+                v-model:value="scriptScope"
+                size="tiny"
+                :bordered="false"
+                class="!w-78px"
+                :options="[
+                  { label: '全部', value: 'ALL' },
+                  { label: '个人', value: 'PERSONAL' },
+                  { label: '团队', value: 'TEAM' }
+                ]"
+                @update:value="loadScriptsAndFolders"
               />
-            </NSpin>
+            </div>
           </div>
-        </div>
 
-        <!-- 2. 脚本库 -->
-        <div v-else-if="leftPanel === 'scripts'" class="min-h-0 flex-1 flex flex-col gap-6px p-8px">
-          <NInput
-            v-model:value="scriptKeyword"
-            size="tiny"
-            clearable
-            placeholder="搜索脚本名或用途..."
-            @keyup.enter="loadScriptsAndFolders"
-          />
-          <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto">
-            <NSpin :show="scriptLoading">
-              <div v-if="folders.length > 0" class="mb-6px flex flex-col gap-3px">
-                <div
-                  v-for="f in folders"
-                  :key="String(f.folderId)"
-                  class="flex items-center justify-between rd-4px bg-black/3 px-6px py-4px text-12px dark:bg-white/4"
-                >
-                  <span class="flex items-center gap-4px truncate font-500">
-                    <DbBrandIcon kind="folder" :size="14" />
-                    <span class="truncate">{{ f.folderName }}</span>
-                  </span>
-                  <NPopconfirm v-if="canManageScript" @positive-click="handleDeleteFolder(f.folderId)">
-                    <template #trigger>
-                      <NButton text size="tiny" type="error">删</NButton>
-                    </template>
-                    确认删除空目录「{{ f.folderName }}」？
-                  </NPopconfirm>
-                </div>
+          <!-- 1. 数据源对象树 -->
+          <div v-if="leftPanel === 'assets'" class="min-h-0 flex-1 flex flex-col overflow-hidden">
+            <div
+              v-if="pins.length > 0"
+              class="shrink-0 border-b border-slate-200/70 bg-amber-50/40 px-10px py-7px dark:border-white/6 dark:bg-amber-500/8"
+            >
+              <div
+                class="mb-4px flex items-center justify-between text-11px text-slate-500 font-500 dark:text-slate-400"
+              >
+                <span>置顶常用表</span>
+                <span class="tabular-nums">{{ pins.length }}</span>
               </div>
-              <NEmpty v-if="scripts.length === 0" description="暂无已保存脚本" class="py-24px" />
-              <div v-else class="flex flex-col gap-4px">
-                <div
-                  v-for="s in scripts"
-                  :key="String(s.scriptId)"
-                  class="cursor-pointer rd-6px border border-slate-200/75 bg-white px-8px py-6px transition-colors hover:border-blue-500/50 dark:border-white/8 dark:bg-[#1c1e24]"
-                  @click="openSavedScript(s)"
-                >
-                  <div class="flex items-center justify-between gap-4px">
-                    <span class="flex items-center gap-4px truncate text-12px font-600">
-                      <DbBrandIcon kind="sql" :size="13" />
-                      <span class="truncate">{{ s.scriptName }}</span>
-                    </span>
-                    <div class="flex shrink-0 items-center gap-4px" @click.stop>
-                      <NTag size="tiny" :bordered="false" :type="s.scopeType === 'TEAM' ? 'info' : 'default'">
-                        {{ s.scopeType === 'TEAM' ? '团队' : '个人' }}
-                      </NTag>
-                      <NPopconfirm v-if="canManageScript" @positive-click="handleDeleteScript(s.scriptId)">
-                        <template #trigger>
-                          <NButton text size="tiny" type="error">删</NButton>
-                        </template>
-                        确认删除脚本「{{ s.scriptName }}」？
-                      </NPopconfirm>
-                    </div>
-                  </div>
-                  <div class="mt-2px truncate text-11px text-slate-400">
-                    {{ s.description || s.sqlContent.slice(0, 60) }}
-                  </div>
-                </div>
-              </div>
-            </NSpin>
-          </div>
-        </div>
-
-        <!-- 3. 个人执行历史 -->
-        <div v-else class="min-h-0 flex-1 flex flex-col gap-6px p-8px">
-          <NInput
-            v-model:value="historyKeyword"
-            size="tiny"
-            clearable
-            placeholder="搜索历史 SQL / 表名..."
-            @keyup.enter="loadHistory"
-          />
-          <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto">
-            <NSpin :show="historyLoading">
-              <NEmpty v-if="historyRows.length === 0" description="暂无执行历史" class="py-24px" />
-              <div v-else class="flex flex-col gap-5px">
-                <div
-                  v-for="hRow in historyRows"
-                  :key="String(hRow.auditId)"
-                  class="cursor-pointer rd-6px border border-slate-200/75 bg-white p-7px hover:border-blue-500/50 dark:border-white/8 dark:bg-[#1c1e24]"
-                  @click="
-                    createTab({
-                      kind: 'SQL',
-                      title: `历史_${hRow.dsName || 'SQL'}`,
-                      dsId: hRow.dsId ?? null,
-                      dbName: hRow.dbName || '',
-                      schemaName: hRow.schemaName || '',
-                      sql: hRow.sqlText || ''
+              <div class="flex flex-wrap gap-4px">
+                <NTag
+                  v-for="p in pins"
+                  :key="String(p.pinId)"
+                  size="tiny"
+                  closable
+                  class="cursor-pointer"
+                  @click="openTableDataTab(p.dsId, p.tableName, p.dbName, p.schemaName, p.tableId)"
+                  @close="
+                    handleTogglePin({
+                      dsId: p.dsId,
+                      dsName: p.dsName,
+                      dbName: p.dbName,
+                      schemaName: p.schemaName,
+                      tableName: p.tableName,
+                      tableId: p.tableId
                     })
                   "
                 >
-                  <div class="flex items-center justify-between text-10.5px">
-                    <NTag
-                      size="tiny"
-                      :bordered="false"
-                      :type="
-                        hRow.execStatus === 'SUCCESS' ? 'success' : hRow.execStatus === 'BLOCKED' ? 'error' : 'warning'
-                      "
-                    >
-                      {{
-                        hRow.execStatus === 'SUCCESS'
-                          ? '成功'
-                          : hRow.execStatus === 'BLOCKED'
-                            ? '安全拦截'
-                            : hRow.execStatus === 'CANCELLED'
-                              ? '已取消'
-                              : '失败'
-                      }}
-                    </NTag>
-                    <span class="text-slate-400 tabular-nums">{{ hRow.rowCount }}行 · {{ hRow.durationMs }}ms</span>
-                  </div>
-                  <div class="mt-3px line-clamp-2 text-11px text-slate-700 font-mono dark:text-slate-300">
-                    {{ hRow.sqlText }}
-                  </div>
-                  <div class="mt-2px text-10px text-slate-400 tabular-nums">
-                    {{ hRow.dsName }} · {{ hRow.execTime }}
-                  </div>
-                </div>
-              </div>
-            </NSpin>
-          </div>
-        </div>
-      </div>
-      <!-- 左侧树 1px 视觉线 + 5px 拖拽热区 -->
-      <div
-        class="wb-right-resizer w-5px shrink-0 cursor-col-resize -mx-2px"
-        title="拖拽调整左侧对象树宽度"
-        @mousedown="startResizeLeft"
-      />
-    </template>
-
-    <!-- ==================== 中央工作区：36px 融合 Tab 栏 + 34px 极简执行栏 + 满铺编辑器/结果 ==================== -->
-    <div v-if="activeTab" class="h-full min-w-0 flex-1 flex flex-col overflow-hidden bg-white dark:bg-[#131418]">
-      <!-- 36px 融合多标签 Tab 栏（对标 Chat2DB WorkspaceTabs：2px 顶部环境色条 + 底部无缝遮线） -->
-      <div
-        class="h-36px flex shrink-0 items-center justify-between border-b border-slate-200/90 bg-[#f6f8fa] dark:border-white/8 dark:bg-[#181a1f]"
-      >
-        <div class="wb-ide-scroll h-full min-w-0 flex flex-1 items-center overflow-x-auto">
-          <NButton
-            v-if="!leftVisible"
-            size="tiny"
-            quaternary
-            class="mx-4px shrink-0"
-            title="展开左侧对象树"
-            @click="leftVisible = true"
-          >
-            ⇥
-          </NButton>
-
-          <div
-            v-for="tab in tabs"
-            :key="tab.id"
-            class="relative h-full inline-flex shrink-0 cursor-pointer items-center gap-5px border-r border-slate-200/80 border-t-2px px-10px text-12px transition-colors dark:border-r-white/8"
-            :style="
-              tab.id === activeTabId
-                ? { borderTopColor: getDsAccentColor(tab.dsId, getDatasourceTypeById(tab.dsId)) }
-                : undefined
-            "
-            :class="
-              tab.id === activeTabId
-                ? 'bg-white text-slate-900 font-600 dark:bg-[#131418] dark:text-slate-100'
-                : 'border-t-transparent bg-transparent text-slate-600 hover:bg-black/4 dark:text-slate-400 dark:hover:bg-white/5'
-            "
-            @click="activeTabId = tab.id"
-            @auxclick="e => e.button === 1 && closeTab(tab.id)"
-            @dblclick="startRenameTab(tab)"
-            @contextmenu="e => openTabContextMenu(e, tab.id)"
-          >
-            <DbBrandIcon
-              :kind="
-                tab.kind === 'TABLE_DATA' ? 'table-data' : tab.kind === 'TABLE_OVERVIEW' ? 'overview' : 'datasource'
-              "
-              :ds-type="getDatasourceTypeById(tab.dsId)"
-              :size="14"
-            />
-            <span v-if="tab.pinned" class="text-10px text-amber-500" title="已固定">📌</span>
-            <input
-              v-if="renamingTabId === tab.id"
-              v-model="renamingTitle"
-              class="h-20px w-110px rd-3px border border-blue-500 bg-transparent px-4px text-12px outline-none"
-              @click.stop
-              @blur="commitRenameTab"
-              @keyup.enter="commitRenameTab"
-              @keyup.esc="renamingTabId = ''"
-            />
-            <span v-else class="max-w-140px truncate">{{ tab.title }}</span>
-            <span v-if="tab.dirty" class="text-9px text-amber-500">●</span>
-            <button
-              v-if="!tab.pinned"
-              type="button"
-              class="ml-2px cursor-pointer border-none bg-transparent p-0 text-12px text-slate-400 leading-none hover:text-rose-500"
-              title="关闭标签页 (中键)"
-              @click.stop="closeTab(tab.id)"
-            >
-              ×
-            </button>
-            <!-- 激活态底部 2px 遮线伪条，无缝融合下方工具栏 -->
-            <span
-              v-if="tab.id === activeTabId"
-              class="pointer-events-none absolute inset-x-0 -bottom-1px h-2px bg-white dark:bg-[#131418]"
-            />
-          </div>
-
-          <!-- + 新建 SQL 标签按钮 -->
-          <button
-            type="button"
-            class="h-full w-32px flex shrink-0 cursor-pointer items-center justify-center border-r border-slate-200/80 border-none bg-transparent text-15px text-slate-500 hover:bg-black/5 hover:text-slate-900 dark:border-r-white/8 dark:text-slate-400 dark:hover:bg-white/6 dark:hover:text-slate-100"
-            title="新建 SQL 查询标签"
-            @click="createTab({ kind: 'SQL' })"
-          >
-            +
-          </button>
-        </div>
-
-        <!-- 最右：所有标签页快搜下拉（对标 Chat2DB Tab Overflow Menu） -->
-        <NPopover trigger="click" placement="bottom-end">
-          <template #trigger>
-            <button
-              type="button"
-              class="h-full w-30px flex shrink-0 cursor-pointer items-center justify-center border-l border-slate-200/80 border-b-0 border-r-0 border-t-0 bg-transparent text-11px text-slate-500 hover:bg-black/5 dark:border-l-white/8 dark:text-slate-400 dark:hover:bg-white/6"
-              title="搜索全部已打开标签页"
-            >
-              ▾
-            </button>
-          </template>
-          <div class="w-230px flex flex-col gap-6px">
-            <NInput v-model:value="tabSearchKeyword" size="tiny" clearable placeholder="快速检索标签页..." />
-            <div class="max-h-240px flex flex-col gap-2px overflow-y-auto">
-              <div
-                v-for="t in filteredAllTabs"
-                :key="t.id"
-                class="flex cursor-pointer items-center justify-between rd-4px px-6px py-4px text-12px hover:bg-slate-100 dark:hover:bg-white/8"
-                :class="
-                  t.id === activeTabId ? 'bg-blue-50 text-blue-700 font-600 dark:bg-sky-500/15 dark:text-sky-300' : ''
-                "
-                @click="activeTabId = t.id"
-              >
-                <span class="truncate">{{ t.title }}</span>
-                <span v-if="!t.pinned" class="text-slate-400 hover:text-rose-500" @click.stop="closeTab(t.id)">×</span>
+                  <template #icon>
+                    <DbBrandIcon kind="table-pin" :size="11" />
+                  </template>
+                  {{ p.tableName }}
+                </NTag>
               </div>
             </div>
+
+            <div class="wb-ide-tree wb-ide-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-6px py-6px">
+              <NSpin :show="treeLoading">
+                <NTree
+                  v-model:expanded-keys="treeExpandedKeys"
+                  v-model:selected-keys="treeSelectedKeys"
+                  block-line
+                  :indent="14"
+                  :data="filteredTreeState.nodes"
+                  :on-load="handleTreeLoad"
+                  :render-prefix="renderTreePrefix"
+                  :render-label="renderTreeLabel"
+                  :render-suffix="renderTreeSuffix"
+                  :node-props="createTreeNodeProps"
+                />
+              </NSpin>
+            </div>
           </div>
-        </NPopover>
-      </div>
 
-      <!-- ==================== A. SQL 控制台模式 ==================== -->
-      <template v-if="activeTab.kind === 'SQL'">
-        <!-- 34px 单行纯图标微执行栏（对标 Chat2DB OperationLine，1366 永不折行！） -->
+          <!-- 2. 脚本库 -->
+          <div v-else-if="leftPanel === 'scripts'" class="min-h-0 flex-1 flex flex-col gap-6px p-8px">
+            <NInput
+              v-model:value="scriptKeyword"
+              size="tiny"
+              clearable
+              placeholder="搜索脚本名或用途..."
+              @keyup.enter="loadScriptsAndFolders"
+            />
+            <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto">
+              <NSpin :show="scriptLoading">
+                <div v-if="folders.length > 0" class="mb-6px flex flex-col gap-4px">
+                  <div
+                    v-for="f in folders"
+                    :key="String(f.folderId)"
+                    class="flex items-center justify-between rd-6px bg-black/3 px-8px py-5px text-12px dark:bg-white/4"
+                  >
+                    <span class="flex items-center gap-6px truncate font-500">
+                      <DbBrandIcon kind="folder" :size="14" />
+                      <span class="truncate">{{ f.folderName }}</span>
+                    </span>
+                    <NPopconfirm v-if="canManageScript" @positive-click="handleDeleteFolder(f.folderId)">
+                      <template #trigger>
+                        <NButton text size="tiny" type="error">删</NButton>
+                      </template>
+                      确认删除空目录「{{ f.folderName }}」？
+                    </NPopconfirm>
+                  </div>
+                </div>
+                <NEmpty v-if="scripts.length === 0" description="暂无已保存脚本" class="py-24px" />
+                <div v-else class="flex flex-col gap-5px">
+                  <div
+                    v-for="s in scripts"
+                    :key="String(s.scriptId)"
+                    class="cursor-pointer rd-8px border border-slate-200/75 bg-white px-9px py-7px transition-colors hover:border-blue-500/50 dark:border-white/8 dark:bg-[#1c1c1e]"
+                    @click="openSavedScript(s)"
+                  >
+                    <div class="flex items-center justify-between gap-4px">
+                      <span class="flex items-center gap-5px truncate text-12px font-600">
+                        <DbBrandIcon kind="sql" :size="14" />
+                        <span class="truncate">{{ s.scriptName }}</span>
+                      </span>
+                      <div class="flex shrink-0 items-center gap-4px" @click.stop>
+                        <NTag size="tiny" :bordered="false" :type="s.scopeType === 'TEAM' ? 'info' : 'default'">
+                          {{ s.scopeType === 'TEAM' ? '团队' : '个人' }}
+                        </NTag>
+                        <NPopconfirm v-if="canManageScript" @positive-click="handleDeleteScript(s.scriptId)">
+                          <template #trigger>
+                            <NButton text size="tiny" type="error">删</NButton>
+                          </template>
+                          确认删除脚本「{{ s.scriptName }}」？
+                        </NPopconfirm>
+                      </div>
+                    </div>
+                    <div class="mt-2px truncate text-11px text-slate-400">
+                      {{ s.description || s.sqlContent.slice(0, 60) }}
+                    </div>
+                  </div>
+                </div>
+              </NSpin>
+            </div>
+          </div>
+
+          <!-- 3. 个人执行历史 -->
+          <div v-else class="min-h-0 flex-1 flex flex-col gap-6px p-8px">
+            <NInput
+              v-model:value="historyKeyword"
+              size="tiny"
+              clearable
+              placeholder="搜索历史 SQL / 表名..."
+              @keyup.enter="loadHistory"
+            />
+            <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto">
+              <NSpin :show="historyLoading">
+                <NEmpty v-if="historyRows.length === 0" description="暂无执行历史" class="py-24px" />
+                <div v-else class="flex flex-col gap-5px">
+                  <div
+                    v-for="hRow in historyRows"
+                    :key="String(hRow.auditId)"
+                    class="cursor-pointer rd-8px border border-slate-200/75 bg-white p-8px hover:border-blue-500/50 dark:border-white/8 dark:bg-[#1c1c1e]"
+                    @click="
+                      createTab({
+                        kind: 'SQL',
+                        title: `历史_${hRow.dsName || 'SQL'}`,
+                        dsId: hRow.dsId ?? null,
+                        dbName: hRow.dbName || '',
+                        schemaName: hRow.schemaName || '',
+                        sql: hRow.sqlText || ''
+                      })
+                    "
+                  >
+                    <div class="flex items-center justify-between text-10.5px">
+                      <NTag
+                        size="tiny"
+                        :bordered="false"
+                        :type="
+                          hRow.execStatus === 'SUCCESS'
+                            ? 'success'
+                            : hRow.execStatus === 'BLOCKED'
+                              ? 'error'
+                              : 'warning'
+                        "
+                      >
+                        {{
+                          hRow.execStatus === 'SUCCESS'
+                            ? '成功'
+                            : hRow.execStatus === 'BLOCKED'
+                              ? '安全拦截'
+                              : hRow.execStatus === 'CANCELLED'
+                                ? '已取消'
+                                : '失败'
+                        }}
+                      </NTag>
+                      <span class="text-slate-400 tabular-nums">{{ hRow.rowCount }}行 · {{ hRow.durationMs }}ms</span>
+                    </div>
+                    <div class="mt-3px line-clamp-2 text-11px text-slate-700 font-mono dark:text-slate-300">
+                      {{ hRow.sqlText }}
+                    </div>
+                    <div class="mt-2px text-10px text-slate-400 tabular-nums">
+                      {{ hRow.dsName }} · {{ hRow.execTime }}
+                    </div>
+                  </div>
+                </div>
+              </NSpin>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5px 拖拽调宽隐形热区 -->
         <div
-          class="h-34px flex shrink-0 items-center justify-between gap-6px border-b border-slate-200/90 bg-white px-8px dark:border-white/8 dark:bg-[#131418]"
+          class="wb-right-resizer w-5px shrink-0 cursor-col-resize -mx-2px"
+          title="拖拽调整左侧对象树宽度"
+          @mousedown="startResizeLeft"
+        />
+      </template>
+
+      <!-- ==================== 中央工作区：40px 融合标签栏 + 38px 工具栏 + 满铺编辑器/结果 ==================== -->
+      <div v-if="activeTab" class="h-full min-w-0 flex-1 flex flex-col overflow-hidden bg-white dark:bg-[#1c1c1e]">
+        <!-- 40px 多标签 Tab 栏 -->
+        <div
+          class="h-40px flex shrink-0 items-center justify-between border-b border-slate-200/75 bg-slate-50/70 dark:border-white/8 dark:bg-[#18191d]"
         >
-          <!-- 左侧：纯图标微按钮组（唯一绿色高亮播放键） -->
-          <div class="flex shrink-0 items-center gap-3px">
-            <NTooltip v-if="canExecute && !running" trigger="hover">
-              <template #trigger>
-                <button
-                  type="button"
-                  class="h-24px inline-flex cursor-pointer items-center gap-4px rd-4px border-none bg-emerald-600/12 px-7px text-12px text-emerald-700 font-600 transition-colors hover:bg-emerald-600/20 dark:bg-emerald-500/18 dark:text-emerald-400 dark:hover:bg-emerald-500/28"
-                  @click="runSql(undefined, false, 1)"
+          <div class="wb-ide-scroll h-full min-w-0 flex flex-1 items-center overflow-x-auto overflow-y-hidden">
+            <button
+              v-if="!leftVisible"
+              type="button"
+              class="wb-icon-btn mx-4px shrink-0"
+              title="展开左侧对象树"
+              aria-label="展开左侧对象树"
+              @click="leftVisible = true"
+            >
+              <IconCarbonSidePanelOpen class="h-15px w-15px" />
+            </button>
+
+            <div
+              v-for="tab in tabs"
+              :key="tab.id"
+              class="relative h-full inline-flex shrink-0 cursor-pointer items-center gap-6px border-r border-slate-200/75 border-t-2px px-12px text-12.5px transition-colors dark:border-r-white/8"
+              :class="
+                tab.id === activeTabId
+                  ? 'border-t-[#0e42d2] bg-white text-slate-900 font-600 dark:border-t-sky-400 dark:bg-[#1c1c1e] dark:text-slate-100'
+                  : 'border-t-transparent bg-transparent text-slate-500 hover:bg-black/3 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/4 dark:hover:text-slate-200'
+              "
+              @click="activeTabId = tab.id"
+              @auxclick="e => e.button === 1 && closeTab(tab.id)"
+              @dblclick="startRenameTab(tab)"
+              @contextmenu="e => openTabContextMenu(e, tab.id)"
+            >
+              <DbBrandIcon
+                :kind="
+                  tab.kind === 'TABLE_DATA' ? 'table-data' : tab.kind === 'TABLE_OVERVIEW' ? 'overview' : 'datasource'
+                "
+                :ds-type="getDatasourceTypeById(tab.dsId)"
+                :size="14"
+              />
+              <IconCarbonPinFilled v-if="tab.pinned" class="h-12px w-12px text-amber-500" />
+              <input
+                v-if="renamingTabId === tab.id"
+                v-model="renamingTitle"
+                class="h-22px w-110px rd-4px border border-blue-500 bg-transparent px-4px text-12px outline-none"
+                @click.stop
+                @blur="commitRenameTab"
+                @keyup.enter="commitRenameTab"
+                @keyup.esc="renamingTabId = ''"
+              />
+              <span v-else class="max-w-140px truncate">{{ tab.title }}</span>
+              <span v-if="tab.dirty" class="h-5px w-5px shrink-0 rd-full bg-amber-500" />
+              <button
+                v-if="!tab.pinned"
+                type="button"
+                class="ml-2px inline-flex h-18px w-18px cursor-pointer items-center justify-center rd-4px border-none bg-transparent p-0 text-slate-400 hover:bg-black/6 hover:text-rose-500 dark:hover:bg-white/10"
+                title="关闭标签页 (中键)"
+                aria-label="关闭标签页"
+                @click.stop="closeTab(tab.id)"
+              >
+                <IconCarbonClose class="h-12px w-12px" />
+              </button>
+              <span
+                v-if="tab.id === activeTabId"
+                class="pointer-events-none absolute inset-x-0 bottom-0 h-1px bg-white dark:bg-[#1c1c1e]"
+              />
+            </div>
+
+            <button
+              type="button"
+              class="h-full w-34px flex shrink-0 cursor-pointer items-center justify-center border-r border-slate-200/75 border-none bg-transparent text-slate-500 hover:bg-black/4 hover:text-slate-900 dark:border-r-white/8 dark:text-slate-400 dark:hover:bg-white/6 dark:hover:text-slate-100"
+              title="新建 SQL 查询标签"
+              aria-label="新建 SQL 查询标签"
+              @click="createTab({ kind: 'SQL' })"
+            >
+              <IconCarbonAdd class="h-15px w-15px" />
+            </button>
+          </div>
+
+          <NPopover trigger="click" placement="bottom-end">
+            <template #trigger>
+              <button
+                type="button"
+                class="h-full w-34px flex shrink-0 cursor-pointer items-center justify-center border-l border-slate-200/75 border-b-0 border-r-0 border-t-0 bg-transparent text-slate-500 hover:bg-black/4 dark:border-l-white/8 dark:text-slate-400 dark:hover:bg-white/6"
+                title="搜索全部已打开标签页"
+                aria-label="搜索全部已打开标签页"
+              >
+                <IconCarbonChevronDown class="h-14px w-14px" />
+              </button>
+            </template>
+            <div class="w-230px flex flex-col gap-6px">
+              <NInput v-model:value="tabSearchKeyword" size="tiny" clearable placeholder="快速检索标签页..." />
+              <div class="max-h-240px flex flex-col gap-2px overflow-y-auto">
+                <div
+                  v-for="t in filteredAllTabs"
+                  :key="t.id"
+                  class="flex cursor-pointer items-center justify-between rd-6px px-8px py-5px text-12px hover:bg-slate-100 dark:hover:bg-white/8"
+                  :class="
+                    t.id === activeTabId ? 'bg-blue-50 text-blue-700 font-600 dark:bg-sky-500/15 dark:text-sky-300' : ''
+                  "
+                  @click="activeTabId = t.id"
                 >
-                  <span>▶</span>
-                  <span>运行</span>
-                </button>
-              </template>
-              执行当前语句或选中 SQL (Ctrl/Cmd + Enter)
-            </NTooltip>
+                  <span class="truncate">{{ t.title }}</span>
+                  <button
+                    v-if="!t.pinned"
+                    type="button"
+                    class="inline-flex cursor-pointer border-none bg-transparent p-0 text-slate-400 hover:text-rose-500"
+                    @click.stop="closeTab(t.id)"
+                  >
+                    <IconCarbonClose class="h-12px w-12px" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </NPopover>
+        </div>
 
-            <NTooltip v-else-if="running && canCancel" trigger="hover">
-              <template #trigger>
-                <button
-                  type="button"
-                  class="h-24px inline-flex cursor-pointer items-center gap-4px rd-4px border-none bg-rose-600/15 px-7px text-12px text-rose-600 font-600 hover:bg-rose-600/25 dark:text-rose-400"
-                  @click="handleCancelRunning"
-                >
-                  <span>■</span>
-                  <span>中止</span>
-                </button>
-              </template>
-              立即向数据库发送取消指令
-            </NTooltip>
+        <!-- ==================== A. SQL 控制台模式 ==================== -->
+        <template v-if="activeTab.kind === 'SQL'">
+          <!-- 38px 工具栏（遵循 Apple HIG：至多 3 组逻辑分组 + 单一突出主动作 + 28×28 舒适点按热区） -->
+          <div
+            class="h-38px flex shrink-0 items-center justify-between gap-8px border-b border-slate-200/75 bg-white px-10px dark:border-white/8 dark:bg-[#1c1c1e]"
+          >
+            <!-- 左侧：执行 + 编辑工具组（统一 Carbon 线性图标） -->
+            <div class="flex shrink-0 items-center gap-3px">
+              <NTooltip v-if="canExecute && !running" trigger="hover">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="h-26px inline-flex cursor-pointer items-center gap-5px rd-6px border-none bg-[#0e42d2] px-10px text-12px text-white font-500 transition-opacity hover:opacity-90 dark:bg-[#2563eb]"
+                    @click="runSql(undefined, false, 1)"
+                  >
+                    <IconCarbonPlayFilledAlt class="h-12px w-12px" />
+                    <span>运行</span>
+                  </button>
+                </template>
+                执行当前语句或选中 SQL (Ctrl/Cmd + Enter)
+              </NTooltip>
 
-            <NTooltip v-if="canExecute" trigger="hover">
-              <template #trigger>
-                <button type="button" class="wb-icon-btn" :disabled="running" @click="runSql(undefined, true, 1)">
-                  ⚡
-                </button>
-              </template>
-              查看执行计划 (EXPLAIN)
-            </NTooltip>
+              <NTooltip v-else-if="running && canCancel" trigger="hover">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="h-26px inline-flex cursor-pointer items-center gap-5px rd-6px border-none bg-rose-600 px-10px text-12px text-white font-500 hover:opacity-90"
+                    @click="handleCancelRunning"
+                  >
+                    <IconCarbonStopFilledAlt class="h-12px w-12px" />
+                    <span>中止</span>
+                  </button>
+                </template>
+                立即向数据库发送取消指令
+              </NTooltip>
 
-            <span class="mx-3px h-14px w-1px bg-slate-200 dark:bg-white/10" />
+              <NTooltip v-if="canExecute" trigger="hover">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="wb-icon-btn"
+                    :disabled="running"
+                    aria-label="执行计划"
+                    @click="runSql(undefined, true, 1)"
+                  >
+                    <IconCarbonFlash class="h-15px w-15px" />
+                  </button>
+                </template>
+                查看执行计划 (EXPLAIN)
+              </NTooltip>
 
-            <NTooltip trigger="hover">
-              <template #trigger>
-                <button type="button" class="wb-icon-btn" :disabled="formatting" @click="handleFormatSql">≡</button>
-              </template>
-              格式化 SQL (Ctrl + Shift + F)
-            </NTooltip>
+              <span class="mx-4px h-14px w-1px bg-slate-200 dark:bg-white/10" />
 
-            <NTooltip trigger="hover">
-              <template #trigger>
-                <button type="button" class="wb-icon-btn text-11px font-mono" @click="editorRef?.toggleCase()">
-                  Aa
-                </button>
-              </template>
-              切换选中词大小写 (Ctrl + Shift + U)
-            </NTooltip>
-
-            <NTooltip trigger="hover">
-              <template #trigger>
-                <button type="button" class="wb-icon-btn text-11px font-mono" @click="editorRef?.toggleComment()">
-                  //
-                </button>
-              </template>
-              注释 / 取消注释当前行 (Ctrl + /)
-            </NTooltip>
-
-            <NTooltip trigger="hover">
-              <template #trigger>
-                <button type="button" class="wb-icon-btn text-10.5px font-mono" @click="handlePasteInClause">IN</button>
-              </template>
-              将剪贴板多行值粘贴为 SQL IN 列表
-            </NTooltip>
-
-            <NTooltip v-if="canManageScript" trigger="hover">
-              <template #trigger>
-                <button type="button" class="wb-icon-btn" :disabled="savingScript" @click="openSaveModal">💾</button>
-              </template>
-              保存脚本至云端脚本库 (Ctrl + S)
-            </NTooltip>
-
-            <template v-if="canUseAi">
-              <span class="mx-2px h-14px w-1px bg-slate-200 dark:bg-white/10" />
               <NTooltip trigger="hover">
                 <template #trigger>
                   <button
                     type="button"
-                    class="wb-icon-btn text-blue-600 dark:text-sky-400"
-                    @click="handleAiOptimizeToolbar"
+                    class="wb-icon-btn"
+                    :disabled="formatting"
+                    aria-label="格式化 SQL"
+                    @click="handleFormatSql"
                   >
-                    ✦
+                    <IconCarbonTextAlignLeft class="h-15px w-15px" />
                   </button>
                 </template>
-                唤起右侧内网 AI 副驾分析或优化当前 SQL（0 样本外泄）
+                格式化 SQL (Ctrl + Shift + F)
               </NTooltip>
-            </template>
-          </div>
 
-          <!-- 右侧：透明幽灵态级联选择器（复用数据源管理统一品牌图标） -->
-          <div class="min-w-0 flex items-center gap-4px">
-            <NSelect
-              v-model:value="activeTab.dsId"
-              size="tiny"
-              :bordered="false"
-              filterable
-              placeholder="选择数据源"
-              class="!min-w-138px !w-164px"
-              :options="datasourceSelectOptions"
-              :render-label="renderDatasourceSelectLabel"
-              @update:value="persistDrafts"
-            />
-            <span class="shrink-0 text-11px text-slate-300 dark:text-slate-600">/</span>
-            <NSelect
-              v-if="activeSchemaOptions.length > 0"
-              v-model:value="activeTab.schemaName"
-              size="tiny"
-              :bordered="false"
-              clearable
-              filterable
-              tag
-              placeholder="Schema"
-              class="!w-86px"
-              :options="activeSchemaOptions"
-              @update:value="persistDrafts"
-            />
-            <NInput
-              v-else
-              v-model:value="activeTab.schemaName"
-              size="tiny"
-              :bordered="false"
-              clearable
-              placeholder="Schema"
-              class="!w-82px"
-              @update:value="persistDrafts"
-            />
-            <span class="mx-1px h-14px w-1px shrink-0 bg-slate-200 dark:bg-white/10" />
-            <NPopover trigger="click" placement="bottom-end">
-              <template #trigger>
+              <NDropdown trigger="click" :options="sqlEditToolsOptions" @select="handleSqlEditToolSelect">
                 <button
                   type="button"
-                  class="h-24px inline-flex shrink-0 cursor-pointer items-center gap-3px rd-4px border-none bg-transparent px-6px text-11px text-slate-600 whitespace-nowrap hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/8"
-                  title="查询每页上限与字典码值显示模式"
+                  class="wb-icon-btn"
+                  title="代码辅助（大小写切换 / 行注释 / 粘贴 IN 列表）"
+                  aria-label="代码辅助工具"
                 >
-                  <span class="tabular-nums">{{ activeTab.pageSize }}行</span>
-                  <span class="text-slate-400">·</span>
-                  <span>{{ codeModeOptions.find(o => o.value === activeTab.codeMode)?.label || '原码' }}</span>
-                  <span class="text-10px text-slate-400">▾</span>
+                  <IconCarbonCode class="h-15px w-15px" />
                 </button>
-              </template>
-              <div class="w-196px flex flex-col gap-8px text-12px">
-                <div class="flex items-center justify-between gap-8px">
-                  <span class="shrink-0 text-slate-500">每页上限</span>
-                  <NSelect
-                    v-model:value="activeTab.pageSize"
-                    size="tiny"
-                    class="!w-116px"
-                    :options="pageSizeOptions"
-                    @update:value="persistDrafts"
-                  />
-                </div>
-                <div class="flex items-center justify-between gap-8px">
-                  <span class="shrink-0 text-slate-500">码值显示</span>
-                  <NSelect
-                    v-model:value="activeTab.codeMode"
-                    size="tiny"
-                    class="!w-116px"
-                    :options="codeModeOptions"
-                    @update:value="persistDrafts"
-                  />
-                </div>
-              </div>
-            </NPopover>
-          </div>
-        </div>
+              </NDropdown>
 
-        <!-- 编辑器 + 自动折叠结果集区 -->
-        <div class="min-h-0 flex-1 overflow-hidden">
-          <!-- 1. 结果集展开态：可拖拽上下 NSplit -->
-          <NSplit
-            v-if="resultPaneOpen"
-            v-model:size="verticalSplitSize"
-            direction="vertical"
-            :min="0.18"
-            :max="0.82"
-            class="h-full"
-          >
-            <template #1>
-              <div class="h-full flex flex-col overflow-hidden">
-                <div class="min-h-0 flex-1 overflow-hidden">
-                  <SqlCodeEditor
-                    ref="editorRef"
-                    v-model="activeTab.sql"
-                    borderless
-                    :dialect="activeDialect"
-                    :tables="activeSchemaTables"
-                    @update:model-value="
-                      activeTab.dirty = true;
-                      persistDrafts();
-                    "
-                    @execute="sqlStr => canExecute && runSql(sqlStr, false, 1)"
-                    @format="handleFormatSql"
-                    @save="canManageScript && openSaveModal()"
-                    @cursor-change="m => (cursorMetrics = m)"
-                  />
-                </div>
-                <!-- 24px 编辑器融合底栏（含正中收起结果拉耳 + 光标行列 + 安全许可微标） -->
-                <div
-                  class="relative h-24px flex shrink-0 items-center justify-between border-t border-slate-200/75 bg-[#f6f8fa] px-10px text-11px text-slate-500 tabular-nums dark:border-white/6 dark:bg-[#181a1f] dark:text-slate-400"
-                >
-                  <div class="flex items-center gap-10px">
-                    <span>Ln {{ cursorMetrics.line }}, Col {{ cursorMetrics.col }}</span>
-                    <span v-if="cursorMetrics.selectedChars > 0">已选 {{ cursorMetrics.selectedChars }} 字符</span>
-                    <span class="uppercase">{{ activeDialect }}</span>
-                  </div>
-                  <!-- 悬浮收起结果面板拉耳（对标 Chat2DB SplitPaneUnpack） -->
+              <NTooltip v-if="canManageScript" trigger="hover">
+                <template #trigger>
                   <button
                     type="button"
-                    class="cursor-pointer rd-4px border border-slate-200/80 bg-white px-8px py-0 text-10.5px text-slate-500 hover:border-blue-400 hover:text-blue-600 dark:border-white/10 dark:bg-[#23252a] dark:text-slate-300 dark:hover:text-sky-400"
-                    title="收起结果面板，让 SQL 编辑器全高显示"
-                    @click="resultPaneOpen = false"
+                    class="wb-icon-btn"
+                    :disabled="savingScript"
+                    aria-label="保存脚本"
+                    @click="openSaveModal"
                   >
-                    ▼ 收起结果
+                    <IconCarbonSave class="h-15px w-15px" />
                   </button>
-                  <div class="flex items-center gap-8px">
-                    <span class="text-emerald-700 dark:text-emerald-400">● 只读安全模式</span>
-                    <span v-if="subjectProfile">
-                      许可 {{ subjectProfile.clearanceLevel }} · 上限 {{ subjectProfile.maxPageSize }} 行
-                    </span>
-                    <span v-if="subjectProfile?.vendorRestricted" class="text-amber-600 dark:text-amber-400">
-                      外协受限
-                    </span>
+                </template>
+                保存脚本至云端脚本库 (Ctrl + S)
+              </NTooltip>
+
+              <template v-if="canUseAi">
+                <span class="mx-4px h-14px w-1px bg-slate-200 dark:bg-white/10" />
+                <NTooltip trigger="hover">
+                  <template #trigger>
+                    <button
+                      type="button"
+                      class="wb-icon-btn text-blue-600 dark:text-sky-400"
+                      aria-label="AI 副驾分析"
+                      @click="handleAiOptimizeToolbar"
+                    >
+                      <IconCarbonAiLaunch class="h-15px w-15px" />
+                    </button>
+                  </template>
+                  唤起右侧内网 AI 副驾分析或优化当前 SQL（0 样本外泄）
+                </NTooltip>
+              </template>
+            </div>
+
+            <!-- 右侧：数据源上下文选择（复用数据源管理图标 + 下拉自适应宽度，确保三栏同开 0 裁剪） -->
+            <div class="min-w-0 flex items-center gap-3px">
+              <NSelect
+                v-model:value="activeTab.dsId"
+                size="tiny"
+                :bordered="false"
+                :consistent-menu-width="false"
+                filterable
+                placeholder="选择数据源"
+                class="!min-w-108px !w-132px"
+                :options="datasourceSelectOptions"
+                :render-label="renderDatasourceSelectLabel"
+                @update:value="persistDrafts"
+              />
+              <span class="shrink-0 text-11px text-slate-300 dark:text-slate-600">/</span>
+              <NSelect
+                v-if="activeSchemaOptions.length > 0"
+                v-model:value="activeTab.schemaName"
+                size="tiny"
+                :bordered="false"
+                :consistent-menu-width="false"
+                clearable
+                filterable
+                tag
+                placeholder="Schema"
+                class="!w-76px"
+                :options="activeSchemaOptions"
+                @update:value="persistDrafts"
+              />
+              <NInput
+                v-else
+                v-model:value="activeTab.schemaName"
+                size="tiny"
+                :bordered="false"
+                clearable
+                placeholder="Schema"
+                class="!w-74px"
+                @update:value="persistDrafts"
+              />
+              <NPopover trigger="click" placement="bottom-end">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="wb-icon-btn shrink-0"
+                    :title="`查询设置：${activeTab.pageSize}行 · ${codeModeOptions.find(o => o.value === activeTab.codeMode)?.label || '原码'}`"
+                    aria-label="查询每页上限与码值设置"
+                  >
+                    <IconCarbonSettings class="h-15px w-15px" />
+                  </button>
+                </template>
+                <div class="w-196px flex flex-col gap-8px text-12px">
+                  <div class="flex items-center justify-between gap-8px">
+                    <span class="shrink-0 text-slate-500">每页上限</span>
+                    <NSelect
+                      v-model:value="activeTab.pageSize"
+                      size="tiny"
+                      class="!w-116px"
+                      :options="pageSizeOptions"
+                      @update:value="persistDrafts"
+                    />
+                  </div>
+                  <div class="flex items-center justify-between gap-8px">
+                    <span class="shrink-0 text-slate-500">码值显示</span>
+                    <NSelect
+                      v-model:value="activeTab.codeMode"
+                      size="tiny"
+                      class="!w-116px"
+                      :options="codeModeOptions"
+                      @update:value="persistDrafts"
+                    />
+                  </div>
+                </div>
+              </NPopover>
+            </div>
+          </div>
+
+          <!-- 编辑器 + 自动折叠结果区 -->
+          <div class="min-h-0 flex-1 overflow-hidden">
+            <NSplit
+              v-if="resultPaneOpen"
+              v-model:size="verticalSplitSize"
+              direction="vertical"
+              :min="0.18"
+              :max="0.82"
+              class="h-full"
+            >
+              <template #1>
+                <div class="h-full flex flex-col overflow-hidden">
+                  <div class="min-h-0 flex-1 overflow-hidden">
+                    <SqlCodeEditor
+                      ref="editorRef"
+                      v-model="activeTab.sql"
+                      borderless
+                      :dialect="activeDialect"
+                      :tables="activeSchemaTables"
+                      @update:model-value="
+                        activeTab.dirty = true;
+                        persistDrafts();
+                      "
+                      @execute="sqlStr => canExecute && runSql(sqlStr, false, 1)"
+                      @format="handleFormatSql"
+                      @save="canManageScript && openSaveModal()"
+                      @cursor-change="m => (cursorMetrics = m)"
+                    />
+                  </div>
+                  <div
+                    class="h-26px flex shrink-0 items-center justify-between border-t border-slate-200/75 bg-slate-50/70 px-12px text-11px text-slate-500 tabular-nums dark:border-white/8 dark:bg-[#18191d] dark:text-slate-400"
+                  >
+                    <div class="flex items-center gap-10px">
+                      <span>Ln {{ cursorMetrics.line }}, Col {{ cursorMetrics.col }}</span>
+                      <span v-if="cursorMetrics.selectedChars > 0">已选 {{ cursorMetrics.selectedChars }} 字符</span>
+                      <span class="uppercase">{{ activeDialect }}</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="inline-flex cursor-pointer items-center gap-4px rd-6px border border-slate-200/80 bg-white px-8px py-1px text-11px text-slate-500 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-white/10 dark:bg-[#232428] dark:text-slate-300 dark:hover:text-sky-400"
+                      title="收起结果面板，让 SQL 编辑器全高显示"
+                      @click="resultPaneOpen = false"
+                    >
+                      <IconCarbonChevronDown class="h-12px w-12px" />
+                      <span>收起结果</span>
+                    </button>
+                    <div class="flex items-center gap-8px">
+                      <span class="text-emerald-700 dark:text-emerald-400">只读安全模式</span>
+                      <span v-if="subjectProfile">
+                        许可 {{ subjectProfile.clearanceLevel }} · 上限 {{ subjectProfile.maxPageSize }} 行
+                      </span>
+                      <span v-if="subjectProfile?.vendorRestricted" class="text-amber-600 dark:text-amber-400">
+                        外协受限
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #2>
+                <WorkbenchResultPanel
+                  mode="sql"
+                  :results="activeTab.results"
+                  :loading="running"
+                  :can-export="effectiveCanExport"
+                  :exporting="exporting"
+                  :can-edit="canInlineEdit"
+                  :can-use-ai="canUseAi"
+                  :ds-id="activeTab.dsId"
+                  :db-name="activeTab.dbName"
+                  :schema-name="activeTab.schemaName"
+                  :dialect="activeDialect"
+                  @change-page="handleChangeResultPage"
+                  @export="handleExportStatement"
+                  @open-changes="router.push('/workbench/changes')"
+                  @inspect-row="handleInspectRow"
+                  @ai-diagnose="handleAiDiagnose"
+                  @open-bi="handleOpenBiWithSql"
+                />
+              </template>
+            </NSplit>
+
+            <!-- 无结果折叠态：编辑器全高铺满 -->
+            <div v-else class="h-full flex flex-col overflow-hidden">
+              <div class="min-h-0 flex-1 overflow-hidden">
+                <SqlCodeEditor
+                  ref="editorRef"
+                  v-model="activeTab.sql"
+                  borderless
+                  :dialect="activeDialect"
+                  :tables="activeSchemaTables"
+                  @update:model-value="
+                    activeTab.dirty = true;
+                    persistDrafts();
+                  "
+                  @execute="sqlStr => canExecute && runSql(sqlStr, false, 1)"
+                  @format="handleFormatSql"
+                  @save="canManageScript && openSaveModal()"
+                  @cursor-change="m => (cursorMetrics = m)"
+                />
+              </div>
+              <div
+                class="h-26px flex shrink-0 items-center justify-between border-t border-slate-200/75 bg-slate-50/70 px-12px text-11px text-slate-500 tabular-nums dark:border-white/8 dark:bg-[#18191d] dark:text-slate-400"
+              >
+                <div class="flex items-center gap-10px">
+                  <span>Ln {{ cursorMetrics.line }}, Col {{ cursorMetrics.col }}</span>
+                  <span v-if="cursorMetrics.selectedChars > 0">已选 {{ cursorMetrics.selectedChars }} 字符</span>
+                  <span class="uppercase">{{ activeDialect }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex cursor-pointer items-center gap-4px rd-6px border border-slate-200/80 bg-white px-8px py-1px text-11px text-slate-500 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-white/10 dark:bg-[#232428] dark:text-slate-300 dark:hover:text-sky-400"
+                  title="展开结果面板"
+                  @click="resultPaneOpen = true"
+                >
+                  <IconCarbonChevronUp class="h-12px w-12px" />
+                  <span>展开结果面板{{ activeTab.results.length ? ` (${activeTab.results.length})` : '' }}</span>
+                </button>
+                <div class="flex items-center gap-8px">
+                  <span class="text-emerald-700 dark:text-emerald-400">只读安全模式</span>
+                  <span v-if="subjectProfile">
+                    许可 {{ subjectProfile.clearanceLevel }} · 上限 {{ subjectProfile.maxPageSize }} 行
+                  </span>
+                  <span v-if="subjectProfile?.vendorRestricted" class="text-amber-600 dark:text-amber-400">
+                    外协受限·禁导出
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- ==================== B. 表数据直看标签页 ==================== -->
+        <WorkbenchResultPanel
+          v-else-if="activeTab.kind === 'TABLE_DATA'"
+          mode="table"
+          :results="activeTab.results"
+          :loading="running"
+          :can-export="effectiveCanExport"
+          :exporting="exporting"
+          :can-edit="canInlineEdit"
+          :can-use-ai="canUseAi"
+          :ds-id="activeTab.dsId"
+          :db-name="activeTab.dbName"
+          :schema-name="activeTab.schemaName"
+          :table-name="activeTab.tableName"
+          :dialect="activeDialect"
+          :where-clause="activeTab.whereClause"
+          :order-by-clause="activeTab.orderByClause"
+          :page-size="activeTab.pageSize"
+          :page-size-options="pageSizeOptions"
+          :code-mode="activeTab.codeMode"
+          @change-page="handleChangeResultPage"
+          @export="handleExportStatement"
+          @open-changes="router.push('/workbench/changes')"
+          @inspect-row="handleInspectRow"
+          @ai-diagnose="handleAiDiagnose"
+          @open-bi="handleOpenBiWithSql"
+          @refresh-table="handleTableRefresh"
+          @convert-table-to-sql="handleConvertTableToSql"
+          @update:page-size="
+            v => {
+              activeTab.pageSize = v;
+              handleTableRefresh(activeTab.whereClause || '', activeTab.orderByClause || '', 1);
+            }
+          "
+          @update:code-mode="
+            v => {
+              activeTab.codeMode = v;
+              handleTableRefresh(activeTab.whereClause || '', activeTab.orderByClause || '', 1);
+            }
+          "
+        />
+
+        <!-- ==================== C. 表总览标签页 ==================== -->
+        <div v-else class="min-h-0 flex-1 flex flex-col overflow-hidden bg-white dark:bg-[#1c1c1e]">
+          <div
+            class="h-38px flex shrink-0 items-center justify-between gap-8px border-b border-slate-200/75 px-12px dark:border-white/8"
+          >
+            <div class="flex items-center gap-8px">
+              <span class="text-13px font-600">物理表元数据总览</span>
+              <NTag size="tiny" :bordered="false" type="info">{{ overviewTables.length }} 张表</NTag>
+            </div>
+            <div class="flex items-center gap-6px">
+              <NInput
+                v-model:value="overviewKeyword"
+                size="tiny"
+                clearable
+                placeholder="过滤表名或中文名..."
+                class="!w-180px"
+              />
+              <NButton
+                v-if="canViewEr && activeTab.dsId"
+                size="tiny"
+                secondary
+                type="primary"
+                @click="
+                  router.push({
+                    path: '/workbench/er',
+                    query: { dsId: String(activeTab.dsId), schemaName: activeTab.schemaName || undefined }
+                  })
+                "
+              >
+                <template #icon>
+                  <IconCarbonFlowModeler class="h-13px w-13px" />
+                </template>
+                查看 ER 图
+              </NButton>
+            </div>
+          </div>
+          <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-12px">
+            <div class="grid grid-cols-1 gap-10px md:grid-cols-2 xl:grid-cols-3">
+              <div
+                v-for="tbl in overviewTables"
+                :key="String(tbl.tableId)"
+                class="cursor-pointer rd-10px border border-slate-200/75 bg-slate-50/60 p-12px transition-colors hover:border-blue-500/50 dark:border-white/8 dark:bg-[#18191d]"
+                @dblclick="
+                  activeTab.dsId &&
+                  openTableDataTab(activeTab.dsId, tbl.tableName, tbl.dbName, tbl.schemaName, tbl.tableId)
+                "
+              >
+                <div class="flex items-center justify-between gap-6px">
+                  <div class="min-w-0 flex items-center gap-6px">
+                    <DbBrandIcon kind="table" :size="15" />
+                    <span class="truncate text-12.5px font-600 font-mono">{{ tbl.tableName }}</span>
+                  </div>
+                  <NTag v-if="tbl.sensitivityLevel" size="tiny" :bordered="false" type="info">
+                    {{ tbl.sensitivityLevel }}
+                  </NTag>
+                </div>
+                <div class="mt-4px truncate text-11.5px text-slate-500 dark:text-slate-400">
+                  {{ tbl.displayName || '暂无中文业务名' }} · {{ tbl.columns?.length || 0 }} 列
+                </div>
+                <div class="mt-8px flex items-center gap-6px">
+                  <NButton
+                    size="tiny"
+                    type="primary"
+                    quaternary
+                    @click="
+                      activeTab.dsId &&
+                      openTableDataTab(activeTab.dsId, tbl.tableName, tbl.dbName, tbl.schemaName, tbl.tableId)
+                    "
+                  >
+                    看数据
+                  </NButton>
+                  <NButton
+                    size="tiny"
+                    quaternary
+                    @click="
+                      activeTab.dsId && openTableQuery(activeTab.dsId, tbl.tableName, tbl.dbName, tbl.schemaName, true)
+                    "
+                  >
+                    查 SQL
+                  </NButton>
+                  <NButton size="tiny" quaternary @click="openTableDdl(tbl.tableId, tbl.tableName)">DDL</NButton>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 右侧内嵌可拖拽停靠面板 ==================== -->
+      <template v-if="useEmbeddedRightPanel && rightPanel !== 'none'">
+        <div
+          class="wb-right-resizer w-5px shrink-0 cursor-col-resize -mx-2px"
+          title="拖拽调整右侧面板宽度"
+          @mousedown="startResizeRight"
+        />
+        <div
+          class="h-full shrink-0 overflow-hidden border-l border-slate-200/75 bg-white dark:border-white/8 dark:bg-[#1c1c1e]"
+          :style="{ width: `${rightPanelWidth}px` }"
+        >
+          <WorkbenchAiDrawer
+            v-show="rightPanel === 'ai'"
+            ref="aiPanelRef"
+            v-model:show="aiShowProp"
+            embedded
+            :ds-id="activeTab?.dsId ?? null"
+            :ds-name="activeDatasourceMeta?.label || ''"
+            :db-name="activeTab?.dbName || ''"
+            :schema-name="activeTab?.schemaName || ''"
+            :dialect="activeDialect"
+            :current-sql="activeTab?.sql || ''"
+            :last-error="latestStatementError"
+            @apply-sql="handleApplyAiSql"
+            @open-sql-tab="handleOpenAiSqlTab"
+            @open-table="handleOpenTableFromAi"
+          />
+
+          <!-- 内嵌行详情检查器 -->
+          <div v-if="rightPanel === 'inspector'" class="h-full flex flex-col overflow-hidden">
+            <div
+              class="h-40px flex shrink-0 items-center justify-between border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
+            >
+              <div class="min-w-0 flex items-center gap-6px">
+                <IconCarbonDocumentView class="h-15px w-15px shrink-0 text-slate-500 dark:text-slate-400" />
+                <span class="truncate text-13px font-600">
+                  行详情检视{{ inspectedPayload ? ` · ${inspectedPayload.colName}` : '' }}
+                </span>
+              </div>
+              <div class="flex shrink-0 items-center gap-2px">
+                <button
+                  v-if="inspectedPayload"
+                  type="button"
+                  class="wb-icon-btn"
+                  title="弹窗放大查看"
+                  aria-label="弹窗放大查看"
+                  @click="inspectorModalOpen = true"
+                >
+                  <IconCarbonMaximize class="h-14px w-14px" />
+                </button>
+                <button type="button" class="wb-icon-btn" aria-label="收起行详情" @click="rightPanel = 'none'">
+                  <IconCarbonClose class="h-15px w-15px" />
+                </button>
+              </div>
+            </div>
+            <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-12px">
+              <NEmpty v-if="!inspectedPayload" description="双击任意结果单元格即可在此检视详情" class="py-32px" />
+              <div v-else class="flex flex-col gap-12px">
+                <div>
+                  <div class="mb-6px flex items-center justify-between text-12px font-600">
+                    <span>当前字段值（{{ inspectedPayload.colName }}）</span>
+                    <NButton size="tiny" quaternary @click="copyTextWithToast(formattedInspectorVal, '字段值')">
+                      <template #icon>
+                        <IconCarbonCopy class="h-12px w-12px" />
+                      </template>
+                      复制
+                    </NButton>
+                  </div>
+                  <div
+                    class="max-h-220px overflow-auto rd-8px border border-slate-200/75 bg-slate-50/70 p-10px text-11.5px dark:border-white/10 dark:bg-[#18191d]"
+                  >
+                    <NCode
+                      :code="formattedInspectorVal"
+                      :language="isInspectorJson ? 'json' : 'text'"
+                      :hljs="hljs"
+                      word-wrap
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div class="mb-6px text-12px font-600">整行记录（第 {{ inspectedPayload.rowIndex + 1 }} 行）</div>
+                  <div
+                    class="flex flex-col divide-y divide-slate-200/70 rd-8px border border-slate-200/75 dark:divide-white/6 dark:border-white/8"
+                  >
+                    <div
+                      v-for="(val, key) in inspectedPayload.row"
+                      :key="String(key)"
+                      class="flex flex-col gap-2px px-10px py-7px text-11.5px"
+                    >
+                      <span class="text-slate-400 font-500 font-mono">{{ key }}</span>
+                      <span class="break-all text-slate-800 font-mono dark:text-slate-200">
+                        {{ val === null || val === undefined ? 'NULL' : val }}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
-            </template>
-            <template #2>
-              <WorkbenchResultPanel
-                mode="sql"
-                :results="activeTab.results"
-                :loading="running"
-                :can-export="effectiveCanExport"
-                :exporting="exporting"
-                :can-edit="canInlineEdit"
-                :can-use-ai="canUseAi"
-                :ds-id="activeTab.dsId"
-                :db-name="activeTab.dbName"
-                :schema-name="activeTab.schemaName"
-                :dialect="activeDialect"
-                :accent-color="activeAccentColor"
-                @change-page="handleChangeResultPage"
-                @export="handleExportStatement"
-                @open-changes="router.push('/workbench/changes')"
-                @inspect-row="handleInspectRow"
-                @ai-diagnose="handleAiDiagnose"
-                @open-bi="handleOpenBiWithSql"
-              />
-            </template>
-          </NSplit>
-
-          <!-- 2. 无结果/折叠态：编辑器 100% 满屏铺开（消除 55% 黑空浪费！） -->
-          <div v-else class="h-full flex flex-col overflow-hidden">
-            <div class="min-h-0 flex-1 overflow-hidden">
-              <SqlCodeEditor
-                ref="editorRef"
-                v-model="activeTab.sql"
-                borderless
-                :dialect="activeDialect"
-                :tables="activeSchemaTables"
-                @update:model-value="
-                  activeTab.dirty = true;
-                  persistDrafts();
-                "
-                @execute="sqlStr => canExecute && runSql(sqlStr, false, 1)"
-                @format="handleFormatSql"
-                @save="canManageScript && openSaveModal()"
-                @cursor-change="m => (cursorMetrics = m)"
-              />
             </div>
+          </div>
+
+          <!-- 内嵌对象 DDL 速览 -->
+          <div v-if="rightPanel === 'ddl'" class="h-full flex flex-col overflow-hidden">
             <div
-              class="h-24px flex shrink-0 items-center justify-between border-t border-slate-200/80 bg-[#f6f8fa] px-10px text-11px text-slate-500 tabular-nums dark:border-white/8 dark:bg-[#181a1f] dark:text-slate-400"
+              class="h-40px flex shrink-0 items-center justify-between border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
             >
-              <div class="flex items-center gap-10px">
-                <span>Ln {{ cursorMetrics.line }}, Col {{ cursorMetrics.col }}</span>
-                <span v-if="cursorMetrics.selectedChars > 0">已选 {{ cursorMetrics.selectedChars }} 字符</span>
-                <span class="uppercase">{{ activeDialect }}</span>
+              <div class="min-w-0 flex items-center gap-6px">
+                <IconCarbonCode class="h-15px w-15px shrink-0 text-slate-500 dark:text-slate-400" />
+                <span class="truncate text-13px font-600">{{ ddlTitle || '对象 DDL 速览' }}</span>
               </div>
-              <button
-                type="button"
-                class="cursor-pointer rd-4px border border-slate-200/80 bg-white px-8px py-0 text-10.5px text-slate-500 hover:border-blue-400 hover:text-blue-600 dark:border-white/10 dark:bg-[#23252a] dark:text-slate-300 dark:hover:text-sky-400"
-                title="展开结果面板"
-                @click="resultPaneOpen = true"
-              >
-                ▲ 展开结果面板{{ activeTab.results.length ? ` (${activeTab.results.length})` : '' }}
-              </button>
-              <div class="flex items-center gap-8px">
-                <span class="text-emerald-700 dark:text-emerald-400">● 只读安全模式</span>
-                <span v-if="subjectProfile">
-                  许可 {{ subjectProfile.clearanceLevel }} · 上限 {{ subjectProfile.maxPageSize }} 行
-                </span>
-                <span v-if="subjectProfile?.vendorRestricted" class="text-amber-600 dark:text-amber-400">
-                  外协受限·禁导出
-                </span>
+              <div class="flex shrink-0 items-center gap-2px">
+                <button
+                  v-if="ddlContent"
+                  type="button"
+                  class="wb-icon-btn"
+                  title="复制 DDL"
+                  aria-label="复制 DDL"
+                  @click="copyTextWithToast(ddlContent, 'DDL')"
+                >
+                  <IconCarbonCopy class="h-14px w-14px" />
+                </button>
+                <button type="button" class="wb-icon-btn" aria-label="收起 DDL" @click="rightPanel = 'none'">
+                  <IconCarbonClose class="h-15px w-15px" />
+                </button>
               </div>
+            </div>
+            <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-12px">
+              <NSpin :show="ddlLoading">
+                <NEmpty
+                  v-if="!ddlContent && !ddlLoading"
+                  description="在左侧单击或右键任意表即可查看 DDL"
+                  class="py-32px"
+                />
+                <div
+                  v-else
+                  class="rd-8px border border-slate-200/75 bg-slate-50/70 p-10px text-11.5px dark:border-white/10 dark:bg-[#18191d]"
+                >
+                  <NCode :code="ddlContent" language="sql" :hljs="hljs" word-wrap />
+                </div>
+              </NSpin>
+            </div>
+          </div>
+
+          <!-- 内嵌执行历史 -->
+          <div v-if="rightPanel === 'history'" class="h-full flex flex-col overflow-hidden">
+            <div
+              class="h-40px flex shrink-0 items-center justify-between border-b border-slate-200/75 bg-slate-50/70 px-12px dark:border-white/8 dark:bg-[#18191d]"
+            >
+              <div class="flex items-center gap-6px">
+                <IconCarbonTime class="h-15px w-15px text-slate-500 dark:text-slate-400" />
+                <span class="text-13px font-600">最近执行历史</span>
+              </div>
+              <div class="flex items-center gap-2px">
+                <button type="button" class="wb-icon-btn" title="刷新历史" aria-label="刷新历史" @click="loadHistory">
+                  <IconCarbonRenew class="h-14px w-14px" />
+                </button>
+                <button type="button" class="wb-icon-btn" aria-label="收起历史" @click="rightPanel = 'none'">
+                  <IconCarbonClose class="h-15px w-15px" />
+                </button>
+              </div>
+            </div>
+            <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-10px">
+              <NSpin :show="historyLoading">
+                <NEmpty v-if="historyRows.length === 0" description="暂无历史记录" class="py-28px" />
+                <div v-else class="flex flex-col gap-6px">
+                  <div
+                    v-for="hRow in historyRows"
+                    :key="String(hRow.auditId)"
+                    class="cursor-pointer rd-8px border border-slate-200/75 p-9px transition-colors hover:border-blue-500/50 dark:border-white/8"
+                    @click="
+                      createTab({
+                        kind: 'SQL',
+                        title: `历史_${hRow.dsName || 'SQL'}`,
+                        dsId: hRow.dsId ?? null,
+                        dbName: hRow.dbName || '',
+                        schemaName: hRow.schemaName || '',
+                        sql: hRow.sqlText || ''
+                      })
+                    "
+                  >
+                    <div class="flex items-center justify-between text-10.5px">
+                      <NTag size="tiny" :bordered="false" :type="hRow.execStatus === 'SUCCESS' ? 'success' : 'error'">
+                        {{ hRow.execStatus === 'SUCCESS' ? '成功' : '拦截/失败' }}
+                      </NTag>
+                      <span class="text-slate-400 tabular-nums">{{ hRow.durationMs }}ms</span>
+                    </div>
+                    <div class="mt-4px line-clamp-2 text-11px font-mono">{{ hRow.sqlText }}</div>
+                  </div>
+                </div>
+              </NSpin>
             </div>
           </div>
         </div>
       </template>
 
-      <!-- ==================== B. 双击表直开「表数据」专属标签页 ==================== -->
-      <WorkbenchResultPanel
-        v-else-if="activeTab.kind === 'TABLE_DATA'"
-        mode="table"
-        :results="activeTab.results"
-        :loading="running"
-        :can-export="effectiveCanExport"
-        :exporting="exporting"
-        :can-edit="canInlineEdit"
-        :can-use-ai="canUseAi"
-        :ds-id="activeTab.dsId"
-        :db-name="activeTab.dbName"
-        :schema-name="activeTab.schemaName"
-        :table-name="activeTab.tableName"
+      <!-- 窄屏兜底 AI 抽屉 -->
+      <WorkbenchAiDrawer
+        v-if="!useEmbeddedRightPanel"
+        ref="aiPanelRef"
+        v-model:show="aiShowProp"
+        :embedded="false"
+        :ds-id="activeTab?.dsId ?? null"
+        :ds-name="activeDatasourceMeta?.label || ''"
+        :db-name="activeTab?.dbName || ''"
+        :schema-name="activeTab?.schemaName || ''"
         :dialect="activeDialect"
-        :accent-color="activeAccentColor"
-        :where-clause="activeTab.whereClause"
-        :order-by-clause="activeTab.orderByClause"
-        :page-size="activeTab.pageSize"
-        :page-size-options="pageSizeOptions"
-        :code-mode="activeTab.codeMode"
-        @change-page="handleChangeResultPage"
-        @export="handleExportStatement"
-        @open-changes="router.push('/workbench/changes')"
-        @inspect-row="handleInspectRow"
-        @ai-diagnose="handleAiDiagnose"
-        @open-bi="handleOpenBiWithSql"
-        @refresh-table="handleTableRefresh"
-        @convert-table-to-sql="handleConvertTableToSql"
-        @update:page-size="
-          v => {
-            activeTab.pageSize = v;
-            handleTableRefresh(activeTab.whereClause || '', activeTab.orderByClause || '', 1);
-          }
-        "
-        @update:code-mode="
-          v => {
-            activeTab.codeMode = v;
-            handleTableRefresh(activeTab.whereClause || '', activeTab.orderByClause || '', 1);
-          }
-        "
+        :current-sql="activeTab?.sql || ''"
+        :last-error="latestStatementError"
+        @apply-sql="handleApplyAiSql"
+        @open-sql-tab="handleOpenAiSqlTab"
+        @open-table="handleOpenTableFromAi"
       />
 
-      <!-- ==================== C. 双击 Schema/目录「表总览」专属标签页 ==================== -->
-      <div v-else class="min-h-0 flex-1 flex flex-col overflow-hidden bg-white dark:bg-[#131418]">
-        <div
-          class="h-34px flex shrink-0 items-center justify-between gap-8px border-b border-slate-200/80 px-10px dark:border-white/8"
-        >
-          <div class="flex items-center gap-8px">
-            <span class="text-12.5px font-600">物理表元数据总览</span>
-            <NTag size="tiny" :bordered="false" type="info">{{ overviewTables.length }} 张表</NTag>
-          </div>
-          <div class="flex items-center gap-6px">
-            <NInput
-              v-model:value="overviewKeyword"
-              size="tiny"
-              clearable
-              placeholder="过滤表名或中文名..."
-              class="!w-180px"
-            />
-            <NButton
-              v-if="canViewEr && activeTab.dsId"
-              size="tiny"
-              secondary
-              type="primary"
-              @click="
-                router.push({
-                  path: '/workbench/er',
-                  query: { dsId: String(activeTab.dsId), schemaName: activeTab.schemaName || undefined }
-                })
-              "
-            >
-              查看 ER 图
-            </NButton>
-          </div>
-        </div>
-        <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-10px">
-          <div class="grid grid-cols-1 gap-8px md:grid-cols-2 xl:grid-cols-3">
-            <div
-              v-for="tbl in overviewTables"
-              :key="String(tbl.tableId)"
-              class="cursor-pointer rd-6px border border-slate-200/80 bg-[#f8fafc] p-10px transition-colors hover:border-blue-500/60 dark:border-white/8 dark:bg-[#181a1f]"
-              @dblclick="
-                activeTab.dsId &&
-                openTableDataTab(activeTab.dsId, tbl.tableName, tbl.dbName, tbl.schemaName, tbl.tableId)
-              "
-            >
-              <div class="flex items-center justify-between gap-6px">
-                <div class="min-w-0 flex items-center gap-5px">
-                  <DbBrandIcon kind="table" :size="14" />
-                  <span class="truncate text-12.5px font-600 font-mono">{{ tbl.tableName }}</span>
-                </div>
-                <NTag v-if="tbl.sensitivityLevel" size="tiny" :bordered="false" type="info">
-                  {{ tbl.sensitivityLevel }}
-                </NTag>
-              </div>
-              <div class="mt-4px truncate text-11.5px text-slate-500 dark:text-slate-400">
-                {{ tbl.displayName || '暂无中文业务名' }} · {{ tbl.columns?.length || 0 }} 列
-              </div>
-              <div class="mt-6px flex items-center gap-6px">
-                <NButton
-                  size="tiny"
-                  type="primary"
-                  quaternary
-                  @click="
-                    activeTab.dsId &&
-                    openTableDataTab(activeTab.dsId, tbl.tableName, tbl.dbName, tbl.schemaName, tbl.tableId)
-                  "
-                >
-                  看数据
-                </NButton>
-                <NButton
-                  size="tiny"
-                  quaternary
-                  @click="
-                    activeTab.dsId && openTableQuery(activeTab.dsId, tbl.tableName, tbl.dbName, tbl.schemaName, true)
-                  "
-                >
-                  查 SQL
-                </NButton>
-                <NButton size="tiny" quaternary @click="openTableDdl(tbl.tableId, tbl.tableName)">DDL</NButton>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ==================== 右侧内嵌可拖拽停靠面板（AI 副驾 / 行详情 / DDL / 历史） ==================== -->
-    <template v-if="useEmbeddedRightPanel && rightPanel !== 'none'">
-      <!-- 1px 视觉线 + 5px 拖拽热区 -->
+      <!-- ==================== 最右 40px 竖向停靠栏（统一 Carbon 线性图标 + 28×28 舒适热区） ==================== -->
       <div
-        class="wb-right-resizer w-5px shrink-0 cursor-col-resize -mx-2px"
-        title="拖拽调整右侧面板宽度"
-        @mousedown="startResizeRight"
-      />
-      <div
-        class="h-full shrink-0 overflow-hidden border-l border-slate-200/90 bg-white dark:border-white/8 dark:bg-[#131418]"
-        :style="{ width: `${rightPanelWidth}px` }"
+        class="w-40px flex shrink-0 flex-col items-center gap-6px border-l border-slate-200/75 bg-slate-50/70 py-8px dark:border-white/8 dark:bg-[#18191d]"
       >
-        <!-- 1. 内嵌 AI 副驾 -->
-        <WorkbenchAiDrawer
-          v-show="rightPanel === 'ai'"
-          ref="aiPanelRef"
-          v-model:show="aiShowProp"
-          embedded
-          :ds-id="activeTab?.dsId ?? null"
-          :ds-name="activeDatasourceMeta?.label || ''"
-          :db-name="activeTab?.dbName || ''"
-          :schema-name="activeTab?.schemaName || ''"
-          :dialect="activeDialect"
-          :current-sql="activeTab?.sql || ''"
-          :last-error="latestStatementError"
-          @apply-sql="handleApplyAiSql"
-          @open-sql-tab="handleOpenAiSqlTab"
-          @open-table="handleOpenTableFromAi"
-        />
-
-        <!-- 2. 内嵌行详情 / JSON 检查器 -->
-        <div v-if="rightPanel === 'inspector'" class="h-full flex flex-col overflow-hidden">
-          <div
-            class="h-36px flex shrink-0 items-center justify-between border-b border-slate-200/90 bg-[#f6f8fa] px-10px dark:border-white/8 dark:bg-[#181a1f]"
-          >
-            <span class="truncate text-13px font-600">
-              行详情检视{{ inspectedPayload ? ` · ${inspectedPayload.colName}` : '' }}
-            </span>
-            <div class="flex items-center gap-2px">
-              <NButton
-                v-if="inspectedPayload"
-                size="tiny"
-                quaternary
-                title="弹窗放大查看"
-                @click="inspectorModalOpen = true"
-              >
-                ⤢
-              </NButton>
-              <NButton size="tiny" quaternary @click="rightPanel = 'none'">×</NButton>
-            </div>
-          </div>
-          <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-10px">
-            <NEmpty v-if="!inspectedPayload" description="双击任意结果单元格即可在此检视详情" class="py-32px" />
-            <div v-else class="flex flex-col gap-12px">
-              <div>
-                <div class="mb-4px flex items-center justify-between text-11.5px font-600">
-                  <span>当前字段值（{{ inspectedPayload.colName }}）</span>
-                  <NButton size="tiny" quaternary @click="copyTextWithToast(formattedInspectorVal, '字段值')">
-                    复制
-                  </NButton>
-                </div>
-                <div
-                  class="max-h-220px overflow-auto rd-6px border border-slate-200/80 bg-[#f6f8fa] p-8px text-11.5px dark:border-white/10 dark:bg-[#1e1e1e]"
-                >
-                  <NCode
-                    :code="formattedInspectorVal"
-                    :language="isInspectorJson ? 'json' : 'text'"
-                    :hljs="hljs"
-                    word-wrap
-                  />
-                </div>
-              </div>
-              <div>
-                <div class="mb-4px text-11.5px font-600">整行记录（第 {{ inspectedPayload.rowIndex + 1 }} 行）</div>
-                <div
-                  class="flex flex-col divide-y divide-slate-200/70 rd-6px border border-slate-200/80 dark:divide-white/6 dark:border-white/8"
-                >
-                  <div
-                    v-for="(val, key) in inspectedPayload.row"
-                    :key="String(key)"
-                    class="flex flex-col gap-2px px-8px py-6px text-11.5px"
-                  >
-                    <span class="text-slate-400 font-500 font-mono">{{ key }}</span>
-                    <span class="break-all text-slate-800 font-mono dark:text-slate-200">
-                      {{ val === null || val === undefined ? 'NULL' : val }}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. 内嵌对象 DDL 速览 -->
-        <div v-if="rightPanel === 'ddl'" class="h-full flex flex-col overflow-hidden">
-          <div
-            class="h-36px flex shrink-0 items-center justify-between border-b border-slate-200/90 bg-[#f6f8fa] px-10px dark:border-white/8 dark:bg-[#181a1f]"
-          >
-            <span class="truncate text-13px font-600">{{ ddlTitle || '对象 DDL 速览' }}</span>
-            <div class="flex items-center gap-2px">
-              <NButton v-if="ddlContent" size="tiny" quaternary @click="copyTextWithToast(ddlContent, 'DDL')">
-                复制
-              </NButton>
-              <NButton size="tiny" quaternary @click="rightPanel = 'none'">×</NButton>
-            </div>
-          </div>
-          <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-10px">
-            <NSpin :show="ddlLoading">
-              <NEmpty
-                v-if="!ddlContent && !ddlLoading"
-                description="在左侧单击或右键任意表即可查看 DDL"
-                class="py-32px"
-              />
-              <div
-                v-else
-                class="rd-6px border border-slate-200/80 bg-[#f6f8fa] p-8px text-11.5px dark:border-white/10 dark:bg-[#1e1e1e]"
-              >
-                <NCode :code="ddlContent" language="sql" :hljs="hljs" word-wrap />
-              </div>
-            </NSpin>
-          </div>
-        </div>
-
-        <!-- 4. 内嵌执行历史快览 -->
-        <div v-if="rightPanel === 'history'" class="h-full flex flex-col overflow-hidden">
-          <div
-            class="h-36px flex shrink-0 items-center justify-between border-b border-slate-200/90 bg-[#f6f8fa] px-10px dark:border-white/8 dark:bg-[#181a1f]"
-          >
-            <span class="text-13px font-600">最近执行历史</span>
-            <div class="flex items-center gap-2px">
-              <NButton size="tiny" quaternary @click="loadHistory">↻</NButton>
-              <NButton size="tiny" quaternary @click="rightPanel = 'none'">×</NButton>
-            </div>
-          </div>
-          <div class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-8px">
-            <NSpin :show="historyLoading">
-              <NEmpty v-if="historyRows.length === 0" description="暂无历史记录" class="py-28px" />
-              <div v-else class="flex flex-col gap-6px">
-                <div
-                  v-for="hRow in historyRows"
-                  :key="String(hRow.auditId)"
-                  class="cursor-pointer rd-6px border border-slate-200/80 p-8px hover:border-blue-500/60 dark:border-white/8"
-                  @click="
-                    createTab({
-                      kind: 'SQL',
-                      title: `历史_${hRow.dsName || 'SQL'}`,
-                      dsId: hRow.dsId ?? null,
-                      dbName: hRow.dbName || '',
-                      schemaName: hRow.schemaName || '',
-                      sql: hRow.sqlText || ''
-                    })
-                  "
-                >
-                  <div class="flex items-center justify-between text-10.5px">
-                    <NTag size="tiny" :bordered="false" :type="hRow.execStatus === 'SUCCESS' ? 'success' : 'error'">
-                      {{ hRow.execStatus === 'SUCCESS' ? '成功' : '拦截/失败' }}
-                    </NTag>
-                    <span class="text-slate-400 tabular-nums">{{ hRow.durationMs }}ms</span>
-                  </div>
-                  <div class="mt-3px line-clamp-2 text-11px font-mono">{{ hRow.sqlText }}</div>
-                </div>
-              </div>
-            </NSpin>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <!-- 窄屏模式下的 AI 兜底抽屉 -->
-    <WorkbenchAiDrawer
-      v-if="!useEmbeddedRightPanel"
-      ref="aiPanelRef"
-      v-model:show="aiShowProp"
-      :embedded="false"
-      :ds-id="activeTab?.dsId ?? null"
-      :ds-name="activeDatasourceMeta?.label || ''"
-      :db-name="activeTab?.dbName || ''"
-      :schema-name="activeTab?.schemaName || ''"
-      :dialect="activeDialect"
-      :current-sql="activeTab?.sql || ''"
-      :last-error="latestStatementError"
-      @apply-sql="handleApplyAiSql"
-      @open-sql-tab="handleOpenAiSqlTab"
-      @open-table="handleOpenTableFromAi"
-    />
-
-    <!-- ==================== 最右 36px 竖向停靠工具条（对标 Chat2DB WorkspaceExtendNav） ==================== -->
-    <div
-      class="w-36px flex shrink-0 flex-col items-center gap-6px border-l border-slate-200/90 bg-[#f6f8fa] py-8px dark:border-white/8 dark:bg-[#181a1f]"
-    >
-      <NTooltip v-if="canUseAi || canManageAiModel" trigger="hover" placement="left">
-        <template #trigger>
-          <button
-            type="button"
-            class="wb-rail-btn"
-            :class="rightPanel === 'ai' ? 'is-active' : ''"
-            @click="toggleRightPanel('ai')"
-          >
-            ✦
-          </button>
-        </template>
-        纯内网 AI SQL 副驾
-      </NTooltip>
-
-      <NTooltip trigger="hover" placement="left">
-        <template #trigger>
-          <button
-            type="button"
-            class="wb-rail-btn"
-            :class="rightPanel === 'inspector' ? 'is-active' : ''"
-            @click="toggleRightPanel('inspector')"
-          >
-            ☷
-          </button>
-        </template>
-        行详情 / JSON 检视器
-      </NTooltip>
-
-      <NTooltip trigger="hover" placement="left">
-        <template #trigger>
-          <button
-            type="button"
-            class="wb-rail-btn text-11px font-mono"
-            :class="rightPanel === 'ddl' ? 'is-active' : ''"
-            @click="toggleRightPanel('ddl')"
-          >
-            {}
-          </button>
-        </template>
-        对象 DDL 速览
-      </NTooltip>
-
-      <NTooltip trigger="hover" placement="left">
-        <template #trigger>
-          <button
-            type="button"
-            class="wb-rail-btn"
-            :class="rightPanel === 'history' ? 'is-active' : ''"
-            @click="toggleRightPanel('history')"
-          >
-            ⏱
-          </button>
-        </template>
-        个人执行历史
-      </NTooltip>
-
-      <div class="mt-auto flex flex-col items-center gap-6px">
-        <NTooltip v-if="canViewEr && activeTab?.dsId" trigger="hover" placement="left">
-          <template #trigger>
-            <button
-              type="button"
-              class="wb-rail-btn text-10.5px font-mono"
-              @click="
-                router.push({
-                  path: '/workbench/er',
-                  query: { dsId: String(activeTab.dsId), schemaName: activeTab.schemaName || undefined }
-                })
-              "
-            >
-              ER
-            </button>
-          </template>
-          打开当前数据源 ER 实体关系图
-        </NTooltip>
-
-        <NTooltip v-if="canExploreMetadata && activeTab?.dsId" trigger="hover" placement="left">
+        <NTooltip v-if="canUseAi || canManageAiModel" trigger="hover" placement="left">
           <template #trigger>
             <button
               type="button"
               class="wb-rail-btn"
-              @click="router.push({ path: '/metadata/explorer', query: { dsId: String(activeTab.dsId) } })"
+              :class="rightPanel === 'ai' ? 'is-active' : ''"
+              aria-label="纯内网 AI SQL 副驾"
+              @click="toggleRightPanel('ai')"
             >
-              ↗
+              <IconCarbonAiLaunch class="h-16px w-16px" />
             </button>
           </template>
-          前往元数据探索
+          纯内网 AI SQL 副驾
         </NTooltip>
+
+        <NTooltip trigger="hover" placement="left">
+          <template #trigger>
+            <button
+              type="button"
+              class="wb-rail-btn"
+              :class="rightPanel === 'inspector' ? 'is-active' : ''"
+              aria-label="行详情检视器"
+              @click="toggleRightPanel('inspector')"
+            >
+              <IconCarbonDocumentView class="h-16px w-16px" />
+            </button>
+          </template>
+          行详情 / JSON 检视器
+        </NTooltip>
+
+        <NTooltip trigger="hover" placement="left">
+          <template #trigger>
+            <button
+              type="button"
+              class="wb-rail-btn"
+              :class="rightPanel === 'ddl' ? 'is-active' : ''"
+              aria-label="对象 DDL 速览"
+              @click="toggleRightPanel('ddl')"
+            >
+              <IconCarbonCode class="h-16px w-16px" />
+            </button>
+          </template>
+          对象 DDL 速览
+        </NTooltip>
+
+        <NTooltip trigger="hover" placement="left">
+          <template #trigger>
+            <button
+              type="button"
+              class="wb-rail-btn"
+              :class="rightPanel === 'history' ? 'is-active' : ''"
+              aria-label="个人执行历史"
+              @click="toggleRightPanel('history')"
+            >
+              <IconCarbonTime class="h-16px w-16px" />
+            </button>
+          </template>
+          个人执行历史
+        </NTooltip>
+
+        <div class="mt-auto flex flex-col items-center gap-6px">
+          <NTooltip v-if="canViewEr && activeTab?.dsId" trigger="hover" placement="left">
+            <template #trigger>
+              <button
+                type="button"
+                class="wb-rail-btn"
+                aria-label="ER 实体关系图"
+                @click="
+                  router.push({
+                    path: '/workbench/er',
+                    query: { dsId: String(activeTab.dsId), schemaName: activeTab.schemaName || undefined }
+                  })
+                "
+              >
+                <IconCarbonFlowModeler class="h-16px w-16px" />
+              </button>
+            </template>
+            打开当前数据源 ER 实体关系图
+          </NTooltip>
+
+          <NTooltip v-if="canExploreMetadata && activeTab?.dsId" trigger="hover" placement="left">
+            <template #trigger>
+              <button
+                type="button"
+                class="wb-rail-btn"
+                aria-label="前往元数据探索"
+                @click="router.push({ path: '/metadata/explorer', query: { dsId: String(activeTab.dsId) } })"
+              >
+                <IconCarbonLaunch class="h-16px w-16px" />
+              </button>
+            </template>
+            前往元数据探索
+          </NTooltip>
+        </div>
       </div>
     </div>
 
-    <!-- 右键菜单（左侧树节点 & 顶部标签页） -->
+    <!-- 右键菜单 -->
     <NDropdown
       placement="bottom-start"
       trigger="manual"
@@ -2766,14 +2826,19 @@ onBeforeUnmount(() => {
       @select="handleTabMenuSelect"
     />
 
-    <!-- 行详情放大弹窗（侧栏 <-> 弹窗双态切换） -->
+    <!-- 行详情放大弹窗 -->
     <NModal v-model:show="inspectorModalOpen" preset="card" title="单元格与整行详情检视" class="w-720px max-w-[92vw]">
       <div v-if="inspectedPayload" class="flex flex-col gap-12px">
         <div class="flex items-center justify-between text-12px font-600">
           <span>当前字段（{{ inspectedPayload.colName }}）</span>
-          <NButton size="tiny" quaternary @click="copyTextWithToast(formattedInspectorVal, '字段值')">复制</NButton>
+          <NButton size="tiny" quaternary @click="copyTextWithToast(formattedInspectorVal, '字段值')">
+            <template #icon>
+              <IconCarbonCopy class="h-12px w-12px" />
+            </template>
+            复制
+          </NButton>
         </div>
-        <div class="max-h-240px overflow-auto rd-6px border border-slate-200/80 p-10px dark:border-white/10">
+        <div class="max-h-240px overflow-auto rd-8px border border-slate-200/80 p-10px dark:border-white/10">
           <NCode :code="formattedInspectorVal" :language="isInspectorJson ? 'json' : 'text'" :hljs="hljs" word-wrap />
         </div>
         <NDescriptions :column="1" label-placement="left" bordered size="small">
@@ -2845,24 +2910,43 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   border: none;
   background: transparent;
-  color: inherit;
+  color: #64748b;
   cursor: pointer;
-  font-size: 13px;
-  transition: background-color 0.15s ease;
+  transition: all 0.15s ease;
 }
 
-.wb-icon-btn:hover {
+.wb-icon-btn:hover:not(:disabled) {
   background-color: rgba(148, 163, 184, 0.16);
+  color: #0e42d2;
 }
 
 .wb-icon-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
+}
+
+.wb-mini-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.wb-mini-action:hover {
+  background-color: rgba(148, 163, 184, 0.18);
+  color: #0e42d2;
 }
 
 .wb-rail-btn {
@@ -2871,12 +2955,11 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: 7px;
   border: none;
   background: transparent;
   color: #64748b;
   cursor: pointer;
-  font-size: 14px;
   transition: all 0.15s ease;
 }
 
@@ -2886,9 +2969,8 @@ onBeforeUnmount(() => {
 }
 
 .wb-rail-btn.is-active {
-  background-color: rgba(59, 130, 246, 0.18);
+  background-color: rgba(59, 130, 246, 0.16);
   color: #3b82f6;
-  font-weight: 600;
 }
 
 .wb-right-resizer {
@@ -2897,22 +2979,27 @@ onBeforeUnmount(() => {
 }
 
 .wb-right-resizer:hover {
-  background-color: rgba(14, 66, 210, 0.28);
+  background-color: rgba(14, 66, 210, 0.22);
 }
 
-/* 26px 高密度对象树 + Hover 才显极简微图标 */
 .wb-ide-tree :deep(.n-tree-node-wrapper) {
   padding: 1px 0;
 }
 
 .wb-ide-tree :deep(.n-tree-node) {
-  height: 26px;
-  border-radius: 4px;
+  height: 28px;
+  border-radius: 6px;
 }
 
 .wb-ide-tree :deep(.n-tree-node-content) {
-  min-height: 26px;
-  padding: 0 4px;
+  min-height: 28px;
+  min-width: 0;
+  padding: 0 5px;
+}
+
+.wb-ide-tree :deep(.n-tree-node-content__text) {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .wb-ide-tree :deep(.wb-tree-hover-actions) {
@@ -2924,7 +3011,6 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-/* 零侵入悬停细滚动条 */
 .wb-ide-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;

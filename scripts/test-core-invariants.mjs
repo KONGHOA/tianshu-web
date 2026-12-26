@@ -1058,12 +1058,13 @@ function transpileAndRun(source, extraGlobals = {}) {
   const editorSrc = fs.readFileSync(path.join(rootDir, 'src/components/custom/sql-code-editor.vue'), 'utf8');
 
   assert.ok(
-    wbSqlSrc.includes('!p-0') &&
+    wbSqlSrc.includes('rd-12px') &&
+      wbSqlSrc.includes('~icons/carbon/') &&
       wbSqlSrc.includes('openTableDataTab') &&
       wbSqlSrc.includes('DbBrandIcon') &&
       wbSqlSrc.includes('resultPaneOpen') &&
       wbSqlSrc.includes('treeContextOptions'),
-    'workbench/sql/index.vue 必须保持边到边 !p-0 全屏 IDE 外壳、双击直开表数据 Tab、离线数据库品牌图标、结果自动折叠与右键菜单'
+    'workbench/sql/index.vue 必须保持天枢统一 rd-12px 卡片外壳、Carbon 矢量图标体系、双击直开表数据 Tab、数据库品牌图标、结果自动折叠与右键菜单'
   );
   assert.ok(
     wbResultSrc.includes('flex-height') &&
@@ -1077,8 +1078,14 @@ function transpileAndRun(source, extraGlobals = {}) {
     'sql-code-editor.vue 必须具备中文标点自动转半角、大小写切换与实时光标行列事件'
   );
   assert.ok(
-    dbIconSrc.includes('DatasourceTypeIcon'),
-    'db-brand-icon.vue 必须复用数据源管理统一的 DatasourceTypeIcon，严禁另画不一致的数据库图标'
+    dbIconSrc.includes('DatasourceTypeIcon') && dbIconSrc.includes('~icons/carbon/'),
+    'db-brand-icon.vue 必须复用数据源管理统一的 DatasourceTypeIcon，并以 Carbon 单色矢量图标统一对象树/标签页图元'
+  );
+  const workbenchVisualBundle = `${wbSqlSrc}\n${wbResultSrc}\n${aiDrawerSrc}\n${dbIconSrc}`;
+  assert.equal(
+    /[💾⚡📌✦☷⏱⌖⌕⇤⇥↻≡⚙⊞★☆⤢↗]/u.test(workbenchVisualBundle),
+    false,
+    'SQL 工作台各组件严禁混用 Emoji 或零散 Unicode 符号充当按钮/标题图标，须统一使用 Carbon 矢量图标'
   );
   assert.equal(
     /https?:\/\/|\bv-html\s*=|:global\(\.dark\)/.test(dbIconSrc),
