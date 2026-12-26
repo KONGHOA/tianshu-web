@@ -1063,13 +1063,124 @@ function transpileAndRun(source, extraGlobals = {}) {
       wbSqlSrc.includes('~icons/lucide/') &&
       !wbSqlSrc.includes('~icons/carbon/') &&
       wbSqlSrc.includes('openTableDataTab') &&
+      wbSqlSrc.includes('isSameTableDataTarget') &&
+      wbSqlSrc.includes('nextConsoleTabTitle') &&
+      wbSqlSrc.includes('getTabContextLabel') &&
       wbSqlSrc.includes('DbBrandIcon') &&
       wbSqlSrc.includes('resultPaneOpen') &&
       wbSqlSrc.includes('treeContextOptions') &&
       wbSqlSrc.includes('treeDisplayPrefs') &&
       wbSqlSrc.includes('showTableComment') &&
       wbSqlSrc.includes('showColumnComment'),
-    'workbench/sql/index.vue 必须保持天枢统一 rd-12px 卡片外壳、Lucide 圆润矢量图标体系、双击直开表数据 Tab、数据库品牌图标、结果自动折叠、右键菜单与对象树表/字段注释显示开关'
+    'workbench/sql/index.vue 必须保持天枢统一 rd-12px 卡片外壳、Lucide 圆润矢量图标体系、DataGrip 页签命名与四元组去重、双击直开表数据 Tab、数据库品牌图标、结果自动折叠、右键菜单与对象树表/字段注释显示开关'
+  );
+
+  // 16c. DataGrip 风格页签命名、按库独立递增不重号、四元组防撞车与动态来源细化单测
+  const tabNamingSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/tab-naming.ts'), 'utf8');
+  const tabNaming = transpileAndRun(tabNamingSrc);
+  const dsNameMap = {
+    101: '警务综合业务库',
+    102: '公安数仓·明细原始库'
+  };
+  const resolveDs = id => dsNameMap[String(id)] || '';
+
+  // 按数据源独立生成 console / console_2 / console_3，关闭中间编号可复用且不撞号
+  const sqlTabs = [
+    { id: 't1', kind: 'SQL', title: 'console', dsId: '101', dbName: 'demo_zhyy', schemaName: 'public' },
+    { id: 't2', kind: 'SQL', title: 'console_3', dsId: '101', dbName: 'demo_zhyy', schemaName: 'public' }
+  ];
+  assert.equal(tabNaming.nextConsoleTabTitle(sqlTabs, '101'), 'console_2', '同数据源缺号应优先填补 console_2 不撞号');
+  assert.equal(tabNaming.nextConsoleTabTitle(sqlTabs, '102'), 'console', '另一数据源应独立从 console 开始编号');
+
+  // 四元组去重：同数据源不同库（dbName）同名表不可误合并，完全一致时准确去重
+  const tblProd = {
+    id: 'tb1',
+    kind: 'TABLE_DATA',
+    title: 'users',
+    dsId: '101',
+    dbName: 'db_prod',
+    schemaName: 'public',
+    tableName: 'users'
+  };
+  assert.equal(
+    tabNaming.isSameTableDataTarget(tblProd, '101', 'db_bak', 'public', 'users'),
+    false,
+    '同数据源不同 dbName 的同名表不可误判为同一页签'
+  );
+  assert.equal(
+    tabNaming.isSameTableDataTarget(tblProd, '101', 'DB_PROD', 'PUBLIC', 'USERS'),
+    true,
+    '数据源/库/Schema/表名一致（忽略大小写）应准确去重'
+  );
+
+  // 动态来源后缀：无冲突显示 [数据源]，同数据源跨库或跨 Schema 重名自动细化
+  const tblOtherDs = {
+    id: 'tb2',
+    kind: 'TABLE_DATA',
+    title: 'users',
+    dsId: '102',
+    dbName: 'internal',
+    schemaName: 'fl_dwd',
+    tableName: 'users'
+  };
+  assert.equal(
+    tabNaming.getTabContextLabel(tblProd, [tblProd, tblOtherDs], resolveDs),
+    '警务综合业务库',
+    '不同数据源同名表常规仅展示各自数据源名称'
+  );
+  const tblSameDsDiffSchema = {
+    id: 'tb3',
+    kind: 'TABLE_DATA',
+    title: 'users',
+    dsId: '101',
+    dbName: 'db_prod',
+    schemaName: 'archive',
+    tableName: 'users'
+  };
+  assert.equal(
+    tabNaming.getTabContextLabel(tblProd, [tblProd, tblSameDsDiffSchema], resolveDs),
+    'public · 警务综合业务库',
+    '同数据源不同 Schema 同名表应自动补齐 schema 前缀'
+  );
+  const tblSameDsDiffDb = {
+    id: 'tb4',
+    kind: 'TABLE_DATA',
+    title: 'users',
+    dsId: '101',
+    dbName: 'db_bak',
+    schemaName: 'public',
+    tableName: 'users'
+  };
+  assert.equal(
+    tabNaming.getTabContextLabel(tblProd, [tblProd, tblSameDsDiffDb], resolveDs),
+    'db_prod.public · 警务综合业务库',
+    '同数据源不同 dbName 同名表应自动补齐 db.schema 前缀'
+  );
+  assert.equal(
+    tabNaming.getTabTooltip(tblProd, resolveDs),
+    'users — 警务综合业务库 / db_prod / public / users',
+    '页签悬浮提示必须展示完整四级对象路径'
+  );
+
+  // 置顶表作用域隔离（兼顾旧记录兼容）
+  const mockPins = [
+    { dsId: '101', dbName: 'db_prod', schemaName: 'public', tableName: 'users' },
+    { dsId: '102', dbName: '', schemaName: '', tableName: 'legacy_tbl' }
+  ];
+  assert.equal(
+    tabNaming.matchesPinnedTableScope(mockPins, '101', 'users', 'db_bak', 'public'),
+    false,
+    '同数据源不同 dbName 的同名表不可误标置顶'
+  );
+  assert.equal(
+    tabNaming.matchesPinnedTableScope(mockPins, '101', 'users', 'db_prod', 'public'),
+    true,
+    '四元组一致的置顶表应命中'
+  );
+  assert.equal(
+    tabNaming.matchesPinnedTableScope(mockPins, '102', 'legacy_tbl', 'internal', 'fl_dwd'),
+    true,
+    '历史未记录 dbName/schemaName 的置顶记录应向后兼容'
   );
   assert.ok(
     wbResultSrc.includes('flex-height') &&

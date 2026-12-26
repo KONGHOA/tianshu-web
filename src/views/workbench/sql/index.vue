@@ -66,6 +66,14 @@ import type { DbIconKind } from './components/db-brand-icon.vue';
 import WorkbenchResultPanel from './modules/workbench-result-panel.vue';
 import type { RowInspectPayload } from './modules/workbench-result-panel.vue';
 import WorkbenchAiDrawer from './modules/workbench-ai-drawer.vue';
+import {
+  getTabContextLabel,
+  getTabTooltip,
+  isSameOverviewTarget,
+  isSameTableDataTarget,
+  matchesPinnedTableScope,
+  nextConsoleTabTitle
+} from './tab-naming';
 
 defineOptions({
   name: 'WorkbenchSqlStudio'
@@ -273,9 +281,27 @@ function getDatasourceTypeById(dsId: CommonType.IdType | null | undefined): stri
   return hit?.dsType || 'postgresql';
 }
 
-function isTablePinned(dsId: CommonType.IdType | null | undefined, tableName: string): boolean {
-  if (!dsId || !tableName) return false;
-  return pins.value.some(p => String(p.dsId) === String(dsId) && p.tableName.toLowerCase() === tableName.toLowerCase());
+function getDatasourceNameById(dsId: CommonType.IdType | null | undefined): string {
+  if (!dsId) return '';
+  const hit = datasources.value.find(d => String(d.id) === String(dsId));
+  return hit?.label || '';
+}
+
+function getTabContextText(tab: ConsoleTabState): string {
+  return getTabContextLabel(tab, tabs.value, getDatasourceNameById);
+}
+
+function getTabTooltipText(tab: ConsoleTabState): string {
+  return getTabTooltip(tab, getDatasourceNameById);
+}
+
+function isTablePinned(
+  dsId: CommonType.IdType | null | undefined,
+  tableName: string,
+  dbName?: string,
+  schemaName?: string
+): boolean {
+  return matchesPinnedTableScope(pins.value, dsId, tableName, dbName, schemaName);
 }
 
 const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value) || tabs.value[0] || null);
@@ -422,6 +448,15 @@ function persistDrafts() {
   }
 }
 
+function handleActiveDatasourceChange(nextDsId: CommonType.IdType | null) {
+  const tab = activeTab.value;
+  if (!tab) return;
+  tab.dsId = nextDsId;
+  tab.dbName = '';
+  tab.schemaName = '';
+  persistDrafts();
+}
+
 async function ensureSchemaLoaded(dsId: CommonType.IdType | null) {
   if (!dsId) return null;
   const key = String(dsId);
@@ -457,17 +492,21 @@ function restoreDrafts() {
 function createTab(init?: Partial<ConsoleTabState>) {
   const id = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const kind: TabKind = init?.kind || 'SQL';
-  const defaultDs = init?.dsId ?? activeTab.value?.dsId ?? datasources.value[0]?.id ?? null;
-  const sqlCount = tabs.value.filter(t => t.kind === 'SQL').length + 1;
+  const inheritedActive = init?.dsId === undefined && activeTab.value ? activeTab.value : null;
+  const defaultDs = init?.dsId ?? inheritedActive?.dsId ?? datasources.value[0]?.id ?? null;
+  const defaultDb = init?.dbName !== undefined ? init.dbName : inheritedActive?.dbName || '';
+  const defaultSchema = init?.schemaName !== undefined ? init.schemaName : inheritedActive?.schemaName || '';
+  const defaultTitle =
+    init?.title || (kind === 'SQL' ? nextConsoleTabTitle(tabs.value, defaultDs) : init?.tableName || '表数据');
   const tab: ConsoleTabState = {
     id,
     kind,
-    title: init?.title || (kind === 'SQL' ? `查询 ${sqlCount}` : init?.tableName || '表数据'),
+    title: defaultTitle,
     pinned: Boolean(init?.pinned),
     scriptId: init?.scriptId ?? null,
     dsId: defaultDs,
-    dbName: init?.dbName || '',
-    schemaName: init?.schemaName || '',
+    dbName: defaultDb,
+    schemaName: defaultSchema,
     tableName: init?.tableName || '',
     tableId: init?.tableId ?? null,
     whereClause: init?.whereClause || '',
@@ -602,7 +641,12 @@ function handleTabMenuSelect(key: string) {
 const filteredAllTabs = computed(() => {
   const kw = tabSearchKeyword.value.trim().toLowerCase();
   if (!kw) return tabs.value;
-  return tabs.value.filter(t => t.title.toLowerCase().includes(kw) || (t.tableName || '').toLowerCase().includes(kw));
+  return tabs.value.filter(t =>
+    [t.title, t.tableName || '', t.dbName || '', t.schemaName || '', getTabContextText(t)]
+      .join(' ')
+      .toLowerCase()
+      .includes(kw)
+  );
 });
 
 // ==================== SQL 执行、表数据直看、格式化与导出 ====================
@@ -681,13 +725,7 @@ function openTableDataTab(
   schemaName = '',
   tableId?: CommonType.IdType | null
 ) {
-  const existing = tabs.value.find(
-    t =>
-      t.kind === 'TABLE_DATA' &&
-      String(t.dsId) === String(dsId) &&
-      (t.tableName || '').toLowerCase() === tableName.toLowerCase() &&
-      (t.schemaName || '') === schemaName
-  );
+  const existing = tabs.value.find(t => isSameTableDataTarget(t, dsId, dbName, schemaName, tableName));
   if (existing) {
     activeTabId.value = existing.id;
     if (!existing.results.length && canExecute.value) {
@@ -722,9 +760,7 @@ function openTableDataTab(
 async function openTableOverviewTab(dsId: CommonType.IdType, schemaName = '', dbName = '') {
   await ensureSchemaLoaded(dsId);
   const title = schemaName ? `表总览 · ${schemaName}` : `表总览 · ${dbName || '全部'}`;
-  const existing = tabs.value.find(
-    t => t.kind === 'TABLE_OVERVIEW' && String(t.dsId) === String(dsId) && t.schemaName === schemaName
-  );
+  const existing = tabs.value.find(t => isSameOverviewTarget(t, dsId, dbName, schemaName));
   if (existing) {
     activeTabId.value = existing.id;
     return;
@@ -772,7 +808,7 @@ function handleConvertTableToSql(sql: string) {
   if (!tab) return;
   createTab({
     kind: 'SQL',
-    title: `${tab.tableName || '查询'}_SQL`,
+    title: tab.tableName ? `${tab.tableName}.sql` : nextConsoleTabTitle(tabs.value, tab.dsId),
     dsId: tab.dsId,
     dbName: tab.dbName,
     schemaName: tab.schemaName,
@@ -1093,8 +1129,8 @@ async function handleTreeLoad(option: TreeOption) {
     const { data, error } = await fetchTreeTables(raw.id);
     const list = !error && data ? data : [];
     const sorted = [...list].sort((a, b) => {
-      const aPin = isTablePinned(meta?.dsId, a.label) ? 0 : 1;
-      const bPin = isTablePinned(meta?.dsId, b.label) ? 0 : 1;
+      const aPin = isTablePinned(meta?.dsId, a.label, meta?.dbName, meta?.schemaName) ? 0 : 1;
+      const bPin = isTablePinned(meta?.dsId, b.label, meta?.dbName, meta?.schemaName) ? 0 : 1;
       if (aPin !== bPin) return aPin - bPin;
       return a.label.localeCompare(b.label);
     });
@@ -1165,7 +1201,9 @@ function renderTreePrefix({ option }: { option: TreeOption }) {
   else if (nt === 'SCHEMA') {
     iconKind = treeExpandedKeys.value.includes(String(option.key || '')) ? 'folder-open' : 'schema';
   } else if (nt === 'TABLE') {
-    iconKind = isTablePinned(meta?.dsId, String(option.label || '')) ? 'table-pin' : 'table';
+    iconKind = isTablePinned(meta?.dsId, String(option.label || ''), meta?.dbName, meta?.schemaName)
+      ? 'table-pin'
+      : 'table';
   } else if (nt === 'COLUMN') {
     iconKind = meta?.isPk ? 'pk' : 'column';
   }
@@ -1259,7 +1297,7 @@ function renderTreeSuffix({ option }: { option: TreeOption }) {
   const raw = option.raw as Api.Metadata.CatalogTreeNode | undefined;
   const meta = option.meta as TreeNodeMeta | undefined;
   if (!raw || raw.nodeType !== 'TABLE' || !meta?.dsId) return null;
-  const pinned = isTablePinned(meta.dsId, raw.label);
+  const pinned = isTablePinned(meta.dsId, raw.label, meta.dbName, meta.schemaName);
 
   return h(
     'div',
@@ -1338,7 +1376,7 @@ const treeContextOptions = computed<DropdownOption[]>(() => {
   const nt = raw?.nodeType || '';
 
   if (nt === 'TABLE') {
-    const pinned = isTablePinned(meta?.dsId, String(opt.label || ''));
+    const pinned = isTablePinned(meta?.dsId, String(opt.label || ''), meta?.dbName, meta?.schemaName);
     const list: DropdownOption[] = [
       { label: '打开表数据（直看/直编）', key: 'open_table_data' },
       { label: '新建 SQL 查询标签', key: 'new_sql_table' },
@@ -1693,7 +1731,7 @@ onMounted(async () => {
   await loadDatasourcesAndTree();
   const restored = restoreDrafts();
   if (!restored) {
-    createTab({ kind: 'SQL', title: '查询 1' });
+    createTab({ kind: 'SQL' });
   } else if (activeTab.value?.dsId) {
     ensureSchemaLoaded(activeTab.value.dsId);
   }
@@ -1903,6 +1941,7 @@ onBeforeUnmount(() => {
                   size="tiny"
                   closable
                   class="cursor-pointer"
+                  :title="[p.dsName, p.dbName, p.schemaName, p.tableName].filter(Boolean).join(' / ')"
                   @click="openTableDataTab(p.dsId, p.tableName, p.dbName, p.schemaName, p.tableId)"
                   @close="
                     handleTogglePin({
@@ -2098,6 +2137,7 @@ onBeforeUnmount(() => {
             <div
               v-for="tab in tabs"
               :key="tab.id"
+              :title="getTabTooltipText(tab)"
               class="relative h-full inline-flex shrink-0 cursor-pointer items-center gap-6px border-r border-slate-200/75 border-t-2px px-12px text-12.5px transition-colors dark:border-r-white/8"
               :class="
                 tab.id === activeTabId
@@ -2126,7 +2166,15 @@ onBeforeUnmount(() => {
                 @keyup.enter="commitRenameTab"
                 @keyup.esc="renamingTabId = ''"
               />
-              <span v-else class="max-w-140px truncate">{{ tab.title }}</span>
+              <span v-else class="min-w-0 flex items-baseline gap-4px">
+                <span class="max-w-132px truncate">{{ tab.title }}</span>
+                <span
+                  v-if="getTabContextText(tab)"
+                  class="max-w-120px truncate text-11px text-slate-500 font-400 dark:text-slate-400"
+                >
+                  [{{ getTabContextText(tab) }}]
+                </span>
+              </span>
               <span v-if="tab.dirty" class="h-5px w-5px shrink-0 rd-full bg-amber-500" />
               <button
                 v-if="!tab.pinned"
@@ -2166,19 +2214,28 @@ onBeforeUnmount(() => {
                 <IconLucideChevronDown class="h-14px w-14px" />
               </button>
             </template>
-            <div class="w-230px flex flex-col gap-6px">
-              <NInput v-model:value="tabSearchKeyword" size="tiny" clearable placeholder="快速检索标签页..." />
+            <div class="w-272px flex flex-col gap-6px">
+              <NInput v-model:value="tabSearchKeyword" size="tiny" clearable placeholder="快速检索标签页 / 数据源..." />
               <div class="max-h-240px flex flex-col gap-2px overflow-y-auto">
                 <div
                   v-for="t in filteredAllTabs"
                   :key="t.id"
-                  class="flex cursor-pointer items-center justify-between rd-6px px-8px py-5px text-12px hover:bg-slate-100 dark:hover:bg-white/8"
+                  :title="getTabTooltipText(t)"
+                  class="flex cursor-pointer items-center justify-between gap-6px rd-6px px-8px py-5px text-12px hover:bg-slate-100 dark:hover:bg-white/8"
                   :class="
                     t.id === activeTabId ? 'bg-blue-50 text-blue-700 font-600 dark:bg-sky-500/15 dark:text-sky-300' : ''
                   "
                   @click="activeTabId = t.id"
                 >
-                  <span class="truncate">{{ t.title }}</span>
+                  <span class="min-w-0 flex items-baseline gap-4px truncate">
+                    <span class="truncate">{{ t.title }}</span>
+                    <span
+                      v-if="getTabContextText(t)"
+                      class="shrink-0 text-11px text-slate-500 font-400 dark:text-slate-400"
+                    >
+                      [{{ getTabContextText(t) }}]
+                    </span>
+                  </span>
                   <button
                     v-if="!t.pinned"
                     type="button"
@@ -2308,7 +2365,7 @@ onBeforeUnmount(() => {
             <!-- 右侧：数据源上下文选择（响应式宽度：1366 三栏 0 裁切，1920 宽屏完整显示库名） -->
             <div class="min-w-0 flex items-center gap-3px">
               <NSelect
-                v-model:value="activeTab.dsId"
+                :value="activeTab.dsId"
                 size="tiny"
                 :bordered="false"
                 :consistent-menu-width="false"
@@ -2317,7 +2374,7 @@ onBeforeUnmount(() => {
                 class="!min-w-108px !w-132px 2xl:!w-216px"
                 :options="datasourceSelectOptions"
                 :render-label="renderDatasourceSelectLabel"
-                @update:value="persistDrafts"
+                @update:value="handleActiveDatasourceChange"
               />
               <span class="shrink-0 text-11px text-slate-400 dark:text-slate-500">/</span>
               <NSelect
