@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { useThemeStore } from '@/store/modules/theme';
+import { useAuth } from '@/hooks/business/auth';
 
 defineOptions({
   name: 'HotModelTags'
@@ -11,27 +13,42 @@ const props = defineProps<{
 }>();
 
 const router = useRouter();
+const themeStore = useThemeStore();
+const { hasAuth } = useAuth();
 
-const palette = [
-  '#2563EB',
-  '#06B6D4',
-  '#6366F1',
-  '#10B981',
-  '#F59E0B',
-  '#EC4899',
-  '#8B5CF6',
-  '#0EA5E9',
-  '#14B8A6',
-  '#EF4444'
+const lightPalette = [
+  '#1D4ED8',
+  '#0891B2',
+  '#4F46E5',
+  '#059669',
+  '#D97706',
+  '#DB2777',
+  '#7C3AED',
+  '#0284C7',
+  '#0D9488',
+  '#DC2626'
+];
+const darkPalette = [
+  '#60A5FA',
+  '#22D3EE',
+  '#818CF8',
+  '#34D399',
+  '#FBBF24',
+  '#F472B6',
+  '#A78BFA',
+  '#38BDF8',
+  '#2DD4BF',
+  '#FB7185'
 ];
 
-const renderedTags = computed(() =>
-  (props.items || []).map((item, idx) => ({
+const renderedTags = computed(() => {
+  const pal = themeStore.darkMode ? darkPalette : lightPalette;
+  return (props.items || []).map((item, idx) => ({
     ...item,
     size: (idx < 2 ? 'lg' : idx < 5 ? 'md' : 'sm') as 'lg' | 'md' | 'sm',
-    color: palette[idx % palette.length]
-  }))
-);
+    color: pal[idx % pal.length]
+  }));
+});
 
 const selectedKey = ref<string>('');
 
@@ -49,6 +66,14 @@ const selectedTag = computed(
   () => renderedTags.value.find(t => String(t.serviceId) === selectedKey.value) || renderedTags.value[0]
 );
 
+const ctaTarget = computed(() => {
+  const isAsset = selectedTag.value?.protocolMode === 'ASSET';
+  if (isAsset && hasAuth('governance:catalog:list')) return '/catalog/marketplace';
+  if (hasAuth('service:api:list')) return '/service/studio';
+  if (hasAuth('governance:catalog:list')) return '/catalog/marketplace';
+  return '';
+});
+
 function getSizeClass(size: 'lg' | 'md' | 'sm') {
   if (size === 'lg') return 'px-13px py-6px text-14px font-700';
   if (size === 'md') return 'px-11px py-5px text-13px font-600';
@@ -65,7 +90,7 @@ function getSizeClass(size: 'lg' | 'md' | 'sm') {
         </div>
         <span class="text-16px text-slate-800 font-700 dark:text-slate-100">热点服务与活跃资产</span>
       </div>
-      <NButton size="tiny" quaternary @click="router.push('/service/develop')">TOP 10 实测</NButton>
+      <NButton v-if="ctaTarget" size="tiny" quaternary @click="router.push(ctaTarget)">TOP 10 实测</NButton>
     </div>
 
     <div v-if="renderedTags.length === 0" class="flex flex-1 items-center justify-center text-13px text-slate-400">

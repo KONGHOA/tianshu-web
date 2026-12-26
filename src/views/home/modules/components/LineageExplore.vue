@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useThemeStore } from '@/store/modules/theme';
+import { useAuth } from '@/hooks/business/auth';
 
 defineOptions({
   name: 'LineageExplore'
@@ -13,6 +14,10 @@ const props = defineProps<{
 
 const router = useRouter();
 const themeStore = useThemeStore();
+const { hasAuth } = useAuth();
+const svgUid = useId();
+const arrowId = `lin-arrow-${svgUid}`;
+const canLineage = computed(() => hasAuth('governance:lineage:list'));
 
 const scenes = computed(() => props.spotlight?.scenes || []);
 const activeKey = ref('');
@@ -42,7 +47,13 @@ const positionedNodes = computed(() => {
   });
   targets.slice(0, 3).forEach((n, idx) => {
     const step = targets.length <= 1 ? 78 : 24 + idx * 54;
-    out.push({ name: n.name, role: '下游产出', color: '#2563EB', x: 248, y: step });
+    out.push({
+      name: n.name,
+      role: '下游产出',
+      color: themeStore.darkMode ? '#60A5FA' : '#2563EB',
+      x: 248,
+      y: step
+    });
   });
   return out;
 });
@@ -80,8 +91,13 @@ const positionedEdges = computed(() => {
         size="small"
         :bordered="false"
         :type="(spotlight?.openSecurityAlerts || 0) > 0 ? 'error' : 'success'"
-        class="cursor-pointer"
-        @click="router.push('/governance/lineage')"
+        :class="canLineage ? 'cursor-pointer' : ''"
+        @click="
+          canLineage &&
+          router.push(
+            (spotlight?.openSecurityAlerts || 0) > 0 ? '/governance/lineage?tab=alerts' : '/governance/lineage'
+          )
+        "
       >
         {{
           (spotlight?.openSecurityAlerts || 0) > 0
@@ -95,8 +111,12 @@ const positionedEdges = computed(() => {
       v-if="scenes.length === 0"
       class="flex flex-1 flex-col items-center justify-center gap-8px text-13px text-slate-400"
     >
-      <span>当前暂无已采集的活跃血缘链路</span>
-      <NButton size="tiny" type="primary" secondary @click="router.push('/governance/lineage')">前往血缘分析</NButton>
+      <span>
+        {{ (spotlight as any)?.restricted ? '当前视角已隐藏底层物理血缘拓扑明细' : '当前暂无已采集的活跃血缘链路' }}
+      </span>
+      <NButton v-if="canLineage" size="tiny" type="primary" secondary @click="router.push('/governance/lineage')">
+        前往血缘分析
+      </NButton>
     </div>
 
     <template v-else>
@@ -120,16 +140,19 @@ const positionedEdges = computed(() => {
       <div class="flex flex-1 items-center justify-center">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 198" class="h-full max-h-200px w-full select-none">
           <defs>
-            <marker id="lin-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <marker :id="arrowId" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
               <path d="M 0 1 L 8 5 L 0 9 z" fill="#38BDF8" />
             </marker>
+            <clipPath v-for="(n, idx) in positionedNodes" :id="`${svgUid}-clip-${idx}`" :key="`clip-${idx}`">
+              <rect :x="n.x + 8" :y="n.y + 2" width="136" height="38" />
+            </clipPath>
           </defs>
 
-          <g fill="none" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="1.6" marker-end="url(#lin-arrow)">
+          <g fill="none" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="1.6" :marker-end="`url(#${arrowId})`">
             <path v-for="(d, idx) in positionedEdges" :key="idx" class="lin-flow" :d="d" />
           </g>
 
-          <g v-for="n in positionedNodes" :key="`${activeKey}-${n.name}-${n.x}`">
+          <g v-for="(n, idx) in positionedNodes" :key="`${activeKey}-${n.name}-${n.x}`">
             <rect
               :x="n.x"
               :y="n.y"
@@ -141,25 +164,27 @@ const positionedEdges = computed(() => {
               stroke-width="1.4"
             />
             <rect :x="n.x + 1" :y="n.y + 7" width="3" height="28" rx="1.5" :fill="n.color" />
-            <text
-              :x="n.x + 11"
-              :y="n.y + 18"
-              :fill="themeStore.darkMode ? '#f1f5f9' : '#0f172a'"
-              font-size="10.5"
-              font-weight="600"
-            >
-              {{ n.name }}
-            </text>
-            <text :x="n.x + 11" :y="n.y + 33" :fill="n.color" font-size="9.5" font-weight="500">
-              {{ n.role }}
-            </text>
+            <g :clip-path="`url(#${svgUid}-clip-${idx})`">
+              <text
+                :x="n.x + 11"
+                :y="n.y + 18"
+                :fill="themeStore.darkMode ? '#f1f5f9' : '#0f172a'"
+                font-size="10.5"
+                font-weight="600"
+              >
+                {{ n.name }}
+              </text>
+              <text :x="n.x + 11" :y="n.y + 33" :fill="n.color" font-size="9.5" font-weight="500">
+                {{ n.role }}
+              </text>
+            </g>
           </g>
         </svg>
       </div>
 
       <div class="mt-4px flex items-center justify-between text-11px text-slate-400">
-        <span>点击右上角徽标进入全图血缘影响面分析</span>
-        <NButton size="tiny" quaternary @click="router.push('/governance/lineage')">全量图谱</NButton>
+        <span>{{ canLineage ? '点击右上角徽标进入全图血缘影响面分析' : '核心资产上下游加工链路预览' }}</span>
+        <NButton v-if="canLineage" size="tiny" quaternary @click="router.push('/governance/lineage')">全量图谱</NButton>
       </div>
     </template>
   </div>

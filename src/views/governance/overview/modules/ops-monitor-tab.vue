@@ -17,6 +17,31 @@ const message = useMessage();
 const themeStore = useThemeStore();
 const { hasAuth } = useAuth();
 const canCollectHeartbeat = computed(() => hasAuth('governance:overview:heartbeat'));
+const canViewOpsInstances = computed(() => hasAuth('ops:task:list'));
+
+const STAGE_ROUTE_MAP: Record<number, { path: string; perm: string }> = {
+  1: { path: '/integration/jobs', perm: 'integration:job:list' },
+  2: { path: '/standard/data-element', perm: 'standard:element:list' },
+  3: { path: '/processing/jobs', perm: 'processing:job:list' },
+  4: { path: '/metadata/explorer', perm: 'metadata:catalog:list' },
+  5: { path: '/governance/classification', perm: 'governance:classification:list' },
+  6: { path: '/governance/quality', perm: 'governance:quality:list' },
+  7: { path: '/service/studio', perm: 'service:api:list' },
+  8: { path: '/governance/lifecycle', perm: 'governance:lifecycle:list' },
+  9: { path: '/ops/instances', perm: 'ops:task:list' }
+};
+
+function canNavigateStage(order: number): boolean {
+  const target = STAGE_ROUTE_MAP[order];
+  return Boolean(target && hasAuth(target.perm));
+}
+
+function handleStageClick(order: number) {
+  const target = STAGE_ROUTE_MAP[order];
+  if (target && hasAuth(target.perm)) {
+    router.push(target.path);
+  }
+}
 
 const probeColumns = [
   { title: '通道目标', key: 'targetName', ellipsis: { tooltip: true } },
@@ -160,19 +185,19 @@ onMounted(() => {
 <template>
   <NSpin :show="loading">
     <div class="flex flex-col gap-14px">
-      <!-- 顶部 4 项 233 核心态势卡 -->
+      <!-- 顶部 4 项核心态势卡 -->
       <NGrid :x-gap="14" :y-gap="14" responsive="screen" item-responsive>
         <NGi span="24 s:12 m:6">
           <div class="rd-12px border border-slate-200/75 bg-white p-16px dark:border-white/8 dark:bg-[#1c1c1e]">
-            <div class="flex items-center justify-between text-12px text-slate-500">
+            <div class="flex items-center justify-between text-12px text-slate-600 dark:text-slate-400">
               <span>数据链路积压负载</span>
               <NTag size="tiny" :bordered="false" :type="loadMeta.type">{{ loadMeta.label }}</NTag>
             </div>
             <div class="mt-8px text-26px font-700 leading-none tabular-nums" :style="{ color: loadMeta.color }">
               {{ totalBacklog.toLocaleString() }}
-              <span class="text-12px text-slate-400 font-400">行</span>
+              <span class="text-12px text-slate-500 font-400 dark:text-slate-400">行</span>
             </div>
-            <div class="mt-10px flex justify-between text-11px text-slate-400 tabular-nums">
+            <div class="mt-10px flex justify-between text-11px text-slate-500 tabular-nums dark:text-slate-400">
               <span>接入 {{ latestHb?.ingestBacklogRows ?? 0 }}</span>
               <span>处理 {{ latestHb?.processBacklogRows ?? 0 }}</span>
               <span>差异 {{ latestHb?.storageBacklogRows ?? 0 }}</span>
@@ -182,22 +207,24 @@ onMounted(() => {
 
         <NGi span="24 s:12 m:6">
           <div class="rd-12px border border-slate-200/75 bg-white p-16px dark:border-white/8 dark:bg-[#1c1c1e]">
-            <div class="text-12px text-slate-500">通道联通探活</div>
+            <div class="text-12px text-slate-600 dark:text-slate-400">通道联通探活</div>
             <div class="mt-8px text-26px text-slate-900 font-700 leading-none tabular-nums dark:text-slate-100">
               {{ latestHb?.healthyChannels ?? 0 }}
-              <span class="text-14px text-slate-400 font-500">/ {{ latestHb?.activeChannels ?? 0 }}</span>
+              <span class="text-14px text-slate-500 font-500 dark:text-slate-400">
+                / {{ latestHb?.activeChannels ?? 0 }}
+              </span>
             </div>
-            <div class="mt-10px text-11px text-slate-400">来源数据库与同步通道健康在线数</div>
+            <div class="mt-10px text-11px text-slate-500 dark:text-slate-400">来源数据库与同步通道健康在线数</div>
           </div>
         </NGi>
 
         <NGi span="24 s:12 m:6">
           <div class="rd-12px border border-slate-200/75 bg-white p-16px dark:border-white/8 dark:bg-[#1c1c1e]">
-            <div class="text-12px text-slate-500">数据对账平账率</div>
+            <div class="text-12px text-slate-600 dark:text-slate-400">数据对账平账率</div>
             <div class="mt-8px text-26px text-blue-600 font-700 leading-none tabular-nums dark:text-sky-400">
               {{ reconcilePassRate }}
             </div>
-            <div class="mt-10px text-11px text-slate-400 tabular-nums">
+            <div class="mt-10px text-11px text-slate-500 tabular-nums dark:text-slate-400">
               失败 {{ monitor?.reconcileStats?.failedBills ?? 0 }} 单 · 差异
               {{ monitor?.reconcileStats?.totalDiffRows ?? 0 }} 行
             </div>
@@ -206,27 +233,31 @@ onMounted(() => {
 
         <NGi span="24 s:12 m:6">
           <div class="rd-12px border border-slate-200/75 bg-white p-16px dark:border-white/8 dark:bg-[#1c1c1e]">
-            <div class="text-12px text-slate-500">血缘波及异常任务</div>
+            <div class="text-12px text-slate-600 dark:text-slate-400">血缘波及异常任务</div>
             <div
               class="mt-8px text-26px font-700 leading-none tabular-nums"
               :class="
-                (monitor?.lineageLinkedFaultTasks || 0) > 0 ? 'text-rose-600' : 'text-slate-900 dark:text-slate-100'
+                (monitor?.lineageLinkedFaultTasks || 0) > 0
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-slate-900 dark:text-slate-100'
               "
             >
               {{ monitor?.lineageLinkedFaultTasks ?? 0 }}
-              <span class="text-12px text-slate-400 font-400">项</span>
+              <span class="text-12px text-slate-500 font-400 dark:text-slate-400">项</span>
             </div>
-            <div class="mt-10px text-11px text-slate-400">加工失败实例 + 血缘安全越权告警</div>
+            <div class="mt-10px text-11px text-slate-500 dark:text-slate-400">加工失败实例 + 血缘安全越权告警</div>
           </div>
         </NGi>
       </NGrid>
 
-      <!-- GA/DSJ 233 九大业务环节全链路状态矩阵 -->
+      <!-- 九大业务环节全链路状态矩阵 -->
       <NCard :bordered="false" class="rd-12px border border-slate-200/75 dark:border-white/8">
         <div class="mb-12px flex flex-wrap items-center justify-between gap-8px">
           <span class="text-14px text-slate-800 font-600 dark:text-slate-100">全链路九环节运行态势</span>
           <div class="flex items-center gap-8px">
-            <NButton size="tiny" secondary @click="router.push('/ops/instances')">任务运维中心 →</NButton>
+            <NButton v-if="canViewOpsInstances" size="tiny" secondary @click="router.push('/ops/instances')">
+              任务运维中心 →
+            </NButton>
             <NButton
               v-if="canCollectHeartbeat"
               size="tiny"
@@ -240,21 +271,23 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="grid grid-cols-1 gap-10px sm:grid-cols-3 lg:grid-cols-9">
+        <div class="grid grid-cols-1 gap-10px sm:grid-cols-3 2xl:grid-cols-9">
           <div
             v-for="st in monitor?.stages || []"
             :key="st.order"
-            class="flex flex-col justify-between rd-10px border p-10px"
-            :class="
+            class="flex flex-col justify-between rd-10px border p-10px transition-colors"
+            :class="[
+              canNavigateStage(st.order) ? 'cursor-pointer hover:border-blue-400/70' : '',
               st.status === 'ALERT'
                 ? 'border-rose-300/80 bg-rose-50/45 dark:border-rose-500/35 dark:bg-rose-500/10'
                 : st.status === 'WARN'
                   ? 'border-amber-300/80 bg-amber-50/40 dark:border-amber-500/30 dark:bg-amber-500/8'
                   : 'border-slate-200/75 bg-slate-50/50 dark:border-white/6 dark:bg-white/2'
-            "
+            ]"
+            @click="handleStageClick(st.order)"
           >
             <div class="flex items-center justify-between">
-              <span class="text-11px text-slate-400 tabular-nums">0{{ st.order }}</span>
+              <span class="text-11px text-slate-500 tabular-nums dark:text-slate-400">0{{ st.order }}</span>
               <span
                 class="h-7px w-7px rd-full"
                 :class="
@@ -264,7 +297,7 @@ onMounted(() => {
             </div>
             <div class="mt-6px text-13px text-slate-800 font-600 dark:text-slate-100">{{ st.name }}</div>
             <div class="mt-4px text-12px text-blue-600 font-600 tabular-nums dark:text-sky-400">{{ st.metric }}</div>
-            <div class="mt-4px truncate text-11px text-slate-400" :title="st.sub">{{ st.sub }}</div>
+            <div class="mt-4px truncate text-11px text-slate-500 dark:text-slate-400" :title="st.sub">{{ st.sub }}</div>
           </div>
         </div>
       </NCard>
@@ -295,6 +328,7 @@ onMounted(() => {
               size="small"
               :bordered="false"
               :max-height="220"
+              :scroll-x="420"
               :data="monitor?.channelProbes || []"
               :columns="probeColumns"
             />

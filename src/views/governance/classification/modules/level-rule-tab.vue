@@ -124,6 +124,14 @@ function openLevelModal(row?: Api.GovernanceClassification.SecurityLevel) {
 }
 
 async function saveLevel() {
+  if (!levelForm.levelCode.trim() || !levelForm.levelName.trim()) {
+    window.$message?.warning('级别编码与业务展示名称不能为空');
+    return;
+  }
+  if (!levelForm.gaLevelCode?.trim()) {
+    window.$message?.warning('请填写默认记录级编码');
+    return;
+  }
   levelSaving.value = true;
   try {
     const { error } = await fetchSaveSecurityLevel({ ...levelForm });
@@ -294,6 +302,10 @@ function openTableRuleModal(row?: Api.GovernanceClassification.TableGradingRule)
 }
 
 async function saveTableRule() {
+  if (!tblRuleForm.ruleName.trim() || !tblRuleForm.targetLevelId) {
+    window.$message?.warning('规则名称与命中赋予级别不能为空');
+    return;
+  }
   tblRuleSaving.value = true;
   try {
     const { error } = await fetchSaveTableGradingRule({ ...tblRuleForm });
@@ -481,9 +493,22 @@ function openRecordRuleModal(row?: Api.GovernanceClassification.RecordGradingRul
 }
 
 async function saveRecordRule() {
+  if (!recForm.ruleName.trim() || !recForm.ruleType) {
+    window.$message?.warning('规则名称与规则类型不能为空');
+    return;
+  }
+  if (!recForm.targetGaLevel?.trim()) {
+    window.$message?.warning('请填写命中赋予记录级');
+    return;
+  }
   let parsedConfig: Record<string, any> = {};
   try {
-    parsedConfig = JSON.parse(recConfigText.value || '{}');
+    const raw = JSON.parse(recConfigText.value || '{}');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      window.$message?.warning('匹配配置必须是合法的 JSON 对象');
+      return;
+    }
+    parsedConfig = raw;
   } catch {
     window.$message?.warning('匹配配置必须是合法的 JSON 对象');
     return;
@@ -658,6 +683,16 @@ function openDerivModal(row?: Api.GovernanceClassification.DerivationRule) {
 }
 
 async function saveDerivRule() {
+  if (
+    !derivForm.ruleCode.trim() ||
+    !derivForm.fromCatCode.trim() ||
+    !derivForm.fromCatName.trim() ||
+    !derivForm.toCatCode.trim() ||
+    !derivForm.toCatName.trim()
+  ) {
+    window.$message?.warning('规则编号、起始分类与目标分类信息均不能为空');
+    return;
+  }
   derivSaving.value = true;
   try {
     const { error } = await fetchSaveDerivationRule({ ...derivForm });
@@ -1248,8 +1283,8 @@ onMounted(() => {
           <NSelect
             v-model:value="derivForm.riskLevel"
             :options="[
-              { label: '高风险 (HIGH)', value: 'HIGH' },
-              { label: '中风险 (MEDIUM)', value: 'MEDIUM' }
+              { label: '高风险', value: 'HIGH' },
+              { label: '中风险', value: 'MEDIUM' }
             ]"
           />
         </NFormItem>

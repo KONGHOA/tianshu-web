@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   fetchAutoGradeTables,
@@ -24,7 +24,7 @@ const route = useRoute();
 const { hasAuth } = useAuth();
 
 const canScan = computed(() => hasAuth('governance:classification:manage') || hasAuth('metadata:classification:scan'));
-const canGrade = computed(
+const canAutoGrade = computed(
   () =>
     hasAuth('governance:classification:grade') ||
     hasAuth('governance:classification:manage') ||
@@ -32,6 +32,7 @@ const canGrade = computed(
 );
 
 const activeTab = ref<'ledger' | 'review' | 'category' | 'rules' | 'schedule'>('ledger');
+const selectedLevelFilter = ref<string | null>(null);
 const batchScanVisible = ref(false);
 const autoGrading = ref(false);
 const refreshTick = ref(0);
@@ -65,6 +66,12 @@ function handleGlobalRefresh() {
   refreshTick.value += 1;
 }
 
+function handleSelectLevelPill(levelId: CommonType.IdType) {
+  const target = String(levelId);
+  selectedLevelFilter.value = selectedLevelFilter.value === target ? null : target;
+  activeTab.value = 'ledger';
+}
+
 async function handleGlobalAutoGrade() {
   autoGrading.value = true;
   try {
@@ -80,11 +87,18 @@ async function handleGlobalAutoGrade() {
   }
 }
 
+watch(
+  () => route.query.tab,
+  rawTab => {
+    const qTab = String(rawTab || '');
+    if (['ledger', 'review', 'category', 'rules', 'schedule'].includes(qTab)) {
+      activeTab.value = qTab as typeof activeTab.value;
+    }
+  },
+  { immediate: true }
+);
+
 onMounted(() => {
-  const qTab = String(route.query.tab || '');
-  if (['ledger', 'review', 'category', 'rules', 'schedule'].includes(qTab)) {
-    activeTab.value = qTab as typeof activeTab.value;
-  }
   loadSharedContext();
 });
 </script>
@@ -104,61 +118,73 @@ onMounted(() => {
           <NButton v-if="canScan" size="small" type="info" secondary @click="batchScanVisible = true">
             发起敏感字段扫描
           </NButton>
-          <NButton v-if="canGrade" size="small" type="primary" :loading="autoGrading" @click="handleGlobalAutoGrade">
+          <NButton
+            v-if="canAutoGrade"
+            size="small"
+            type="primary"
+            :loading="autoGrading"
+            @click="handleGlobalAutoGrade"
+          >
             全量自动定级
           </NButton>
           <NButton size="small" @click="handleGlobalRefresh">刷新</NButton>
         </div>
       </div>
 
-      <!-- 6 项核心治理态势 KPI -->
-      <NGrid :cols="6" :x-gap="10" :y-gap="8" responsive="screen" item-responsive class="mt-12px">
+      <!-- 6 项核心治理态势 KPI（1366px 紧凑压缩，首屏直见台账） -->
+      <NGrid :cols="6" :x-gap="8" :y-gap="8" responsive="screen" item-responsive class="mt-10px">
         <NGridItem span="3 m:2 l:1">
-          <div class="rd-8px bg-slate-50 px-12px py-8px dark:bg-white/5">
-            <div class="text-11px text-slate-500">纳管资产表</div>
-            <div class="mt-2px text-20px font-700 tabular-nums">{{ overview?.totalTables ?? 0 }}</div>
+          <div class="rd-8px bg-slate-50 px-10px py-6px dark:bg-white/5">
+            <div class="text-11px text-slate-600 dark:text-slate-400">纳管资产表</div>
+            <div class="mt-2px text-18px font-700 tabular-nums">{{ overview?.totalTables ?? 0 }}</div>
           </div>
         </NGridItem>
         <NGridItem span="3 m:2 l:1">
-          <div class="rd-8px bg-slate-50 px-12px py-8px dark:bg-white/5">
-            <div class="text-11px text-slate-500">已定级覆盖率</div>
-            <div class="mt-2px text-20px text-primary font-700 tabular-nums">{{ overview?.coverageRate ?? 0 }}%</div>
+          <div class="rd-8px bg-slate-50 px-10px py-6px dark:bg-white/5">
+            <div class="text-11px text-slate-600 dark:text-slate-400">已定级覆盖率</div>
+            <div class="mt-2px text-18px text-primary font-700 tabular-nums">{{ overview?.coverageRate ?? 0 }}%</div>
           </div>
         </NGridItem>
         <NGridItem span="3 m:2 l:1">
-          <div class="rd-8px bg-orange-50/70 px-12px py-8px dark:bg-orange-500/10">
+          <div class="rd-8px bg-orange-50/70 px-10px py-6px dark:bg-orange-500/10">
             <div class="text-11px text-orange-700 dark:text-orange-300">重要数据 (L4)</div>
-            <div class="mt-2px text-20px text-orange-600 font-700 tabular-nums">
+            <div class="mt-2px text-18px text-orange-600 font-700 tabular-nums dark:text-orange-400">
               {{ overview?.importantCount ?? 0 }}
             </div>
           </div>
         </NGridItem>
         <NGridItem span="3 m:2 l:1">
-          <div class="rd-8px bg-rose-50/70 px-12px py-8px dark:bg-rose-500/10">
+          <div class="rd-8px bg-rose-50/70 px-10px py-6px dark:bg-rose-500/10">
             <div class="text-11px text-rose-700 dark:text-rose-300">核心数据 (L5)</div>
-            <div class="mt-2px text-20px text-rose-600 font-700 tabular-nums">{{ overview?.coreCount ?? 0 }}</div>
+            <div class="mt-2px text-18px text-rose-600 font-700 tabular-nums dark:text-rose-400">
+              {{ overview?.coreCount ?? 0 }}
+            </div>
           </div>
         </NGridItem>
         <NGridItem span="3 m:2 l:1">
           <div
-            class="cursor-pointer rd-8px bg-amber-50/70 px-12px py-8px hover:bg-amber-100/70 dark:bg-amber-500/10"
+            class="cursor-pointer rd-8px bg-amber-50/70 px-10px py-6px hover:bg-amber-100/70 dark:bg-amber-500/10"
             @click="activeTab = 'review'"
           >
             <div class="text-11px text-amber-700 dark:text-amber-300">待审敏感建议</div>
-            <div class="mt-2px text-20px text-amber-600 font-700 tabular-nums">
+            <div class="mt-2px text-18px text-amber-600 font-700 tabular-nums dark:text-amber-400">
               {{ overview?.pendingReviewCount ?? 0 }}
             </div>
           </div>
         </NGridItem>
         <NGridItem span="3 m:2 l:1">
           <div
-            class="cursor-pointer rd-8px bg-slate-50 px-12px py-8px hover:bg-slate-100 dark:bg-white/5"
+            class="cursor-pointer rd-8px bg-slate-50 px-10px py-6px hover:bg-slate-100 dark:bg-white/5"
             @click="activeTab = 'schedule'"
           >
-            <div class="text-11px text-slate-500">待处置漂移告警</div>
+            <div class="text-11px text-slate-600 dark:text-slate-400">待处置漂移告警</div>
             <div
-              class="mt-2px text-20px font-700 tabular-nums"
-              :class="(overview?.openDriftCount ?? 0) > 0 ? 'text-rose-600' : 'text-emerald-600'"
+              class="mt-2px text-18px font-700 tabular-nums"
+              :class="
+                (overview?.openDriftCount ?? 0) > 0
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-emerald-600 dark:text-emerald-400'
+              "
             >
               {{ overview?.openDriftCount ?? 0 }}
             </div>
@@ -166,18 +192,24 @@ onMounted(() => {
         </NGridItem>
       </NGrid>
 
-      <!-- 安全级别分布胶囊条 -->
-      <div v-if="overview?.levelDistribution?.length" class="mt-10px flex flex-wrap items-center gap-8px text-12px">
-        <span class="text-slate-400">安全级别分布：</span>
-        <span
+      <!-- 安全级别分布胶囊条（点击可快速按密级筛选台账） -->
+      <div v-if="overview?.levelDistribution?.length" class="mt-8px flex flex-wrap items-center gap-6px text-12px">
+        <span class="text-slate-500 dark:text-slate-400">安全级别分布：</span>
+        <button
           v-for="item in overview.levelDistribution"
           :key="String(item.levelId)"
-          class="inline-flex items-center gap-5px rd-full px-8px py-2px text-11px font-500 tabular-nums"
-          :style="{ backgroundColor: `${item.colorHex}16`, color: item.colorHex }"
+          type="button"
+          class="inline-flex cursor-pointer items-center gap-5px rd-full border px-8px py-2px text-11px font-500 tabular-nums transition-all"
+          :style="{
+            backgroundColor: `${item.colorHex}18`,
+            color: item.colorHex,
+            borderColor: selectedLevelFilter === String(item.levelId) ? item.colorHex : 'transparent'
+          }"
+          @click="handleSelectLevelPill(item.levelId)"
         >
           <span class="h-6px w-6px rd-full" :style="{ backgroundColor: item.colorHex }" />
           {{ item.levelCode }} {{ item.levelName }} · {{ item.tableCount }}
-        </span>
+        </button>
       </div>
     </NCard>
 
@@ -190,6 +222,7 @@ onMounted(() => {
             :security-levels="securityLevels"
             :categories="categories"
             :tags="tags"
+            :selected-level-id="selectedLevelFilter"
             :refresh-tick="refreshTick"
             @changed="handleGlobalRefresh"
           />

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useId } from 'vue';
 import { useRouter } from 'vue-router';
 import { useThemeStore } from '@/store/modules/theme';
+import { useAuth } from '@/hooks/business/auth';
 
 defineOptions({
   name: 'DataPipeline'
@@ -13,6 +14,10 @@ const props = defineProps<{
 
 const router = useRouter();
 const themeStore = useThemeStore();
+const { hasAuth } = useAuth();
+const svgUid = useId();
+const arrowId = `pipe-arrow-${svgUid}`;
+const arrowActiveId = `pipe-arrow-active-${svgUid}`;
 
 interface PipelineNode {
   id: string;
@@ -21,11 +26,13 @@ interface PipelineNode {
   sub: string;
   metric: string;
   route: string;
+  perm: string;
   x: number;
   y: number;
   w: number;
   h: number;
   color: string;
+  darkColor: string;
 }
 
 interface PipelineEdge {
@@ -35,10 +42,10 @@ interface PipelineEdge {
 }
 
 const stages = [
-  { index: 0, label: '数据接入', en: 'INGEST', x: 24, w: 162, color: '#2563EB' },
-  { index: 1, label: '数据处理', en: 'PROCESS', x: 230, w: 170, color: '#06B6D4' },
-  { index: 2, label: '数据组织分类', en: 'TAXONOMY', x: 444, w: 170, color: '#F59E0B' },
-  { index: 3, label: '数据服务', en: 'SERVE', x: 658, w: 178, color: '#6366F1' }
+  { index: 0, label: '数据接入', en: '源端汇聚', x: 24, w: 162, color: '#2563EB' },
+  { index: 1, label: '数据处理', en: '加工清洗', x: 230, w: 170, color: '#06B6D4' },
+  { index: 2, label: '数据组织分类', en: '八大分类', x: 444, w: 170, color: '#F59E0B' },
+  { index: 3, label: '数据服务', en: '开放共享', x: 658, w: 178, color: '#6366F1' }
 ];
 
 const baseNodes: Omit<PipelineNode, 'metric'>[] = [
@@ -49,35 +56,41 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     title: '数据探查',
     sub: '源端嗅探',
     route: '/metadata/datasource',
+    perm: 'metadata:datasource:list',
     x: 34,
     y: 58,
     w: 142,
     h: 46,
-    color: '#2563EB'
+    color: '#2563EB',
+    darkColor: '#60A5FA'
   },
   {
     id: 'n2',
     stage: 0,
     title: '数据定义',
     sub: '元模型注册',
-    route: '/metadata/catalog',
+    route: '/metadata/explorer',
+    perm: 'metadata:catalog:list',
     x: 34,
     y: 120,
     w: 142,
     h: 46,
-    color: '#2563EB'
+    color: '#2563EB',
+    darkColor: '#60A5FA'
   },
   {
     id: 'n3',
     stage: 0,
     title: '数据读取',
     sub: '批流同步',
-    route: '/integration/job',
+    route: '/integration/jobs',
+    perm: 'integration:job:list',
     x: 34,
     y: 182,
     w: 142,
     h: 46,
-    color: '#2563EB'
+    color: '#2563EB',
+    darkColor: '#60A5FA'
   },
   {
     id: 'n4',
@@ -85,11 +98,13 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     title: '数据对账',
     sub: '数据核对稽核',
     route: '/governance/reconcile',
+    perm: 'governance:reconcile:list',
     x: 34,
     y: 244,
     w: 142,
     h: 46,
-    color: '#2563EB'
+    color: '#2563EB',
+    darkColor: '#60A5FA'
   },
   // 数据处理
   {
@@ -97,12 +112,14 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     stage: 1,
     title: '数据清洗',
     sub: '去重 / 过滤 / 转换',
-    route: '/processing/task',
+    route: '/processing/tasks',
+    perm: 'processing:task:list',
     x: 240,
     y: 74,
     w: 150,
     h: 56,
-    color: '#06B6D4'
+    color: '#0891B2',
+    darkColor: '#22D3EE'
   },
   {
     id: 'n6',
@@ -110,23 +127,27 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     title: '数据标识',
     sub: '落标 / 分级 / 打标',
     route: '/standard/overview',
+    perm: 'governance:standard:list',
     x: 240,
     y: 154,
     w: 150,
     h: 56,
-    color: '#06B6D4'
+    color: '#0891B2',
+    darkColor: '#22D3EE'
   },
   {
     id: 'n7',
     stage: 1,
     title: '数据分发',
     sub: '路由 / 脱敏 / 推送',
-    route: '/processing/task',
+    route: '/processing/tasks',
+    perm: 'processing:task:list',
     x: 240,
     y: 234,
     w: 150,
     h: 56,
-    color: '#06B6D4'
+    color: '#0891B2',
+    darkColor: '#22D3EE'
   },
   // 数据组织分类（全链路 8 大分类汇聚视图）
   {
@@ -135,11 +156,13 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     title: '汇聚 / 原始库',
     sub: '多源接入与原貌留存',
     route: '/metadata/datasource',
+    perm: 'metadata:datasource:list',
     x: 454,
     y: 58,
     w: 150,
     h: 46,
-    color: '#0284C7'
+    color: '#0284C7',
+    darkColor: '#38BDF8'
   },
   {
     id: 'n9',
@@ -147,11 +170,13 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     title: '资源库',
     sub: '标准化公共明细资产',
     route: '/metadata/datasource',
+    perm: 'metadata:datasource:list',
     x: 454,
     y: 120,
     w: 150,
     h: 46,
-    color: '#4F46E5'
+    color: '#4F46E5',
+    darkColor: '#818CF8'
   },
   {
     id: 'n10',
@@ -159,11 +184,13 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     title: '主题 / 知识库',
     sub: '要素融合宽表与知识图谱',
     route: '/metadata/datasource',
+    perm: 'metadata:datasource:list',
     x: 454,
     y: 182,
     w: 150,
     h: 46,
-    color: '#7C3AED'
+    color: '#7C3AED',
+    darkColor: '#A78BFA'
   },
   {
     id: 'n11',
@@ -171,24 +198,28 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     title: '专题 / 要素索引',
     sub: '实战应用与全局秒级索引',
     route: '/metadata/datasource',
+    perm: 'metadata:datasource:list',
     x: 454,
     y: 244,
     w: 150,
     h: 46,
-    color: '#059669'
+    color: '#059669',
+    darkColor: '#34D399'
   },
   // 数据服务
   {
     id: 'n12',
     stage: 3,
     title: '查询检索',
-    sub: '开放通用 API 网关',
-    route: '/service/develop',
+    sub: '开放通用接口网关',
+    route: '/service/studio',
+    perm: 'service:api:list',
     x: 668,
     y: 74,
     w: 158,
     h: 56,
-    color: '#6366F1'
+    color: '#4F46E5',
+    darkColor: '#818CF8'
   },
   {
     id: 'n13',
@@ -196,25 +227,35 @@ const baseNodes: Omit<PipelineNode, 'metric'>[] = [
     title: '业务协同',
     sub: '订阅比对与交换',
     route: '/service/exchange',
+    perm: 'service:exchange:list',
     x: 668,
     y: 154,
     w: 158,
     h: 56,
-    color: '#6366F1'
+    color: '#4F46E5',
+    darkColor: '#818CF8'
   },
   {
     id: 'n14',
     stage: 3,
     title: '目录共享',
     sub: '数据资源超市',
-    route: '/catalog/resource',
+    route: '/catalog/marketplace',
+    perm: 'governance:catalog:list',
     x: 668,
     y: 234,
     w: 158,
     h: 56,
-    color: '#6366F1'
+    color: '#4F46E5',
+    darkColor: '#818CF8'
   }
 ];
+
+function handleNodeClick(node: PipelineNode) {
+  if (hasAuth(node.perm)) {
+    router.push(node.route);
+  }
+}
 
 const nodes = computed<PipelineNode[]>(() =>
   baseNodes.map(n => ({
@@ -325,13 +366,13 @@ function isNodeActive(id: string) {
 
     <!-- 交互式全流程 SVG 泳道舞台 -->
     <div class="relative flex flex-1 items-center justify-center overflow-x-auto">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 352" class="h-full min-w-680px w-full select-none">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 352" class="h-full min-w-540px w-full select-none">
         <defs>
-          <marker id="pipe-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+          <marker :id="arrowId" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
             <path d="M 0 1 L 8 5 L 0 9 z" fill="#38BDF8" />
           </marker>
           <marker
-            id="pipe-arrow-active"
+            :id="arrowActiveId"
             viewBox="0 0 10 10"
             refX="7"
             refY="5"
@@ -339,7 +380,7 @@ function isNodeActive(id: string) {
             markerHeight="5.5"
             orient="auto"
           >
-            <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB" />
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#60A5FA" />
           </marker>
         </defs>
 
@@ -402,7 +443,7 @@ function isNodeActive(id: string) {
             :stroke-width="isEdgeActive(edge) && activeNodeId ? 2.2 : 1.5"
             class="edge-flow"
             :style="{ animationDelay: `${(idx % 4) * -0.4}s` }"
-            :marker-end="isEdgeActive(edge) && activeNodeId ? 'url(#pipe-arrow-active)' : 'url(#pipe-arrow)'"
+            :marker-end="isEdgeActive(edge) && activeNodeId ? `url(#${arrowActiveId})` : `url(#${arrowId})`"
           />
         </g>
 
@@ -410,11 +451,12 @@ function isNodeActive(id: string) {
         <g
           v-for="node in nodes"
           :key="node.id"
-          class="cursor-pointer transition-opacity duration-200"
+          class="transition-opacity duration-200"
+          :class="hasAuth(node.perm) ? 'cursor-pointer' : 'cursor-default'"
           :opacity="isNodeActive(node.id) ? 1 : 0.28"
           @mouseenter="activeNodeId = node.id"
           @mouseleave="activeNodeId = null"
-          @click="router.push(node.route)"
+          @click="handleNodeClick(node)"
         >
           <rect
             :x="node.x"
@@ -423,11 +465,24 @@ function isNodeActive(id: string) {
             :height="node.h"
             rx="9"
             :fill="themeStore.darkMode ? '#142038' : '#FFFFFF'"
-            :stroke="activeNodeId === node.id ? node.color : `${node.color}66`"
+            :stroke="
+              activeNodeId === node.id
+                ? themeStore.darkMode
+                  ? node.darkColor
+                  : node.color
+                : `${themeStore.darkMode ? node.darkColor : node.color}66`
+            "
             :stroke-width="activeNodeId === node.id ? 2 : 1.2"
           />
           <!-- 左侧色条 -->
-          <rect :x="node.x + 1" :y="node.y + 8" width="3.5" :height="node.h - 16" rx="2" :fill="node.color" />
+          <rect
+            :x="node.x + 1"
+            :y="node.y + 8"
+            width="3.5"
+            :height="node.h - 16"
+            rx="2"
+            :fill="themeStore.darkMode ? node.darkColor : node.color"
+          />
           <text
             :x="node.x + 13"
             :y="node.y + (node.h > 50 ? 22 : 19)"
@@ -449,7 +504,7 @@ function isNodeActive(id: string) {
             :x="node.x + node.w - 10"
             :y="node.y + (node.h > 50 ? 22 : 19)"
             text-anchor="end"
-            :fill="node.color"
+            :fill="themeStore.darkMode ? node.darkColor : node.color"
             font-size="10"
             font-weight="600"
           >

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, h, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { useMessage } from 'naive-ui';
+import { NTag, useMessage } from 'naive-ui';
 import { useAuth } from '@/hooks/business/auth';
 import { useThemeStore } from '@/store/modules/theme';
 import { useEcharts } from '@/hooks/common/echarts';
@@ -24,6 +24,21 @@ const themeStore = useThemeStore();
 const { hasAuth } = useAuth();
 const canEditWeight = computed(() => hasAuth('governance:overview:weight'));
 const canRecalcHealth = computed(() => hasAuth('governance:overview:recalc'));
+const canExploreMetadata = computed(() => hasAuth('metadata:catalog:list'));
+
+const GRADING_STATUS_MAP: Record<string, { label: string; type: 'success' | 'warning' | 'info' | 'default' }> = {
+  LOCKED: { label: '已锁定', type: 'success' },
+  CONFIRMED: { label: '已定级', type: 'success' },
+  AUTO_GRADED: { label: '待复核', type: 'info' },
+  PENDING_REVIEW: { label: '待复核', type: 'warning' },
+  UNGRADED: { label: '未定级', type: 'default' }
+};
+
+function renderGradingTag(status?: string) {
+  const key = String(status || 'UNGRADED').toUpperCase();
+  const meta = GRADING_STATUS_MAP[key] || { label: '未定级', type: 'default' as const };
+  return h(NTag, { size: 'tiny', bordered: false, type: meta.type }, () => meta.label);
+}
 
 const loading = ref(false);
 const recalcing = ref(false);
@@ -209,6 +224,14 @@ function getRankRowProps(row: Api.GovernanceOverview.HealthSnapshot) {
   };
 }
 
+function getTableDrillRowProps(row: Api.GovernanceOverview.TableDrilldownItem) {
+  if (!canExploreMetadata.value || !row.tableId) return {};
+  return {
+    style: 'cursor: pointer',
+    onClick: () => router.push({ path: '/metadata/explorer', query: { tableId: String(row.tableId) } })
+  };
+}
+
 function goRoute(path: string) {
   router.push(path);
 }
@@ -280,7 +303,9 @@ onMounted(() => {
             <div
               class="mt-14px flex items-center justify-between gap-8px border-t border-slate-100 pt-10px dark:border-white/6"
             >
-              <span class="text-11px text-slate-400 tabular-nums">快照 {{ globalSnap?.statDate || '—' }}</span>
+              <span class="text-11px text-slate-500 tabular-nums dark:text-slate-400">
+                快照 {{ globalSnap?.statDate || '—' }}
+              </span>
               <div class="flex items-center gap-6px">
                 <NButton v-if="canEditWeight" size="tiny" quaternary @click="openWeightModal">权重配置</NButton>
                 <NButton
@@ -303,9 +328,9 @@ onMounted(() => {
           <div class="h-full rd-12px border border-slate-200/75 bg-white p-16px dark:border-white/8 dark:bg-[#1c1c1e]">
             <div class="mb-10px flex items-center justify-between">
               <span class="text-14px text-slate-800 font-600 dark:text-slate-100">五维治理分项与目标达成</span>
-              <span class="text-12px text-slate-400">常态灰蓝 · 低于预警阈值自动高亮</span>
+              <span class="text-12px text-slate-500 dark:text-slate-400">常态灰蓝 · 低于预警阈值自动高亮</span>
             </div>
-            <div class="grid grid-cols-1 gap-10px sm:grid-cols-2 lg:grid-cols-5">
+            <div class="grid grid-cols-1 gap-10px sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
               <NTooltip v-for="dim in panorama?.dimensions || []" :key="dim.dimensionCode" trigger="hover">
                 <template #trigger>
                   <div
@@ -319,13 +344,15 @@ onMounted(() => {
                     "
                   >
                     <div class="flex items-center justify-between gap-4px">
-                      <span class="truncate text-12px text-slate-600 font-500 dark:text-slate-300">
+                      <span class="truncate text-12px text-slate-700 font-500 dark:text-slate-200">
                         {{ dim.dimensionName }}
                       </span>
-                      <span class="text-11px text-slate-400 tabular-nums">{{ Number(dim.weightPct).toFixed(0) }}%</span>
+                      <span class="text-11px text-slate-500 tabular-nums dark:text-slate-400">
+                        {{ Number(dim.weightPct).toFixed(0) }}%
+                      </span>
                     </div>
 
-                    <div class="my-8px flex items-baseline justify-between gap-4px tabular-nums">
+                    <div class="my-8px flex flex-wrap items-baseline justify-between gap-4px tabular-nums">
                       <span class="text-22px text-slate-900 font-700 leading-none dark:text-slate-100">
                         {{ Number(dim.score).toFixed(1) }}
                       </span>
@@ -348,7 +375,7 @@ onMounted(() => {
                         :style="{ left: `${Math.min(99, dim.targetScore)}%` }"
                       ></div>
                     </div>
-                    <div class="mt-4px flex justify-between text-11px text-slate-400 tabular-nums">
+                    <div class="mt-4px flex justify-between text-11px text-slate-500 tabular-nums dark:text-slate-400">
                       <span>预警 {{ Number(dim.warnThreshold).toFixed(0) }}</span>
                       <span>目标 {{ Number(dim.targetScore).toFixed(0) }}</span>
                     </div>
@@ -456,7 +483,9 @@ onMounted(() => {
             查看全平台表
           </NButton>
         </div>
-        <span class="text-12px text-slate-400">点击数据源行可下钻定位拉分表</span>
+        <span class="text-12px text-slate-500 dark:text-slate-400">
+          {{ rankTab === 'table' ? '点击物理表行可直达资产详情' : '点击数据源行可下钻定位拉分表' }}
+        </span>
       </div>
 
       <!-- 单位/数据源排名表 -->
@@ -464,6 +493,7 @@ onMounted(() => {
         v-if="rankTab !== 'table'"
         size="small"
         :bordered="false"
+        :scroll-x="880"
         :data="rankTab === 'org' ? panorama?.orgLeaderboard || [] : panorama?.datasourceLeaderboard || []"
         :columns="[
           { title: rankTab === 'org' ? '事权单位 / 警种' : '数据源名称', key: 'scopeName', minWidth: 180 },
@@ -516,8 +546,10 @@ onMounted(() => {
         size="small"
         :loading="tableDrillLoading"
         :bordered="false"
+        :scroll-x="920"
         :data="tableDrillRows"
         :pagination="{ pageSize: 10 }"
+        :row-props="getTableDrillRowProps"
         :columns="[
           { title: '物理表名', key: 'tableName', minWidth: 170 },
           { title: '业务中文名', key: 'displayName', minWidth: 150, render: r => r.displayName || '—' },
@@ -535,7 +567,7 @@ onMounted(() => {
             align: 'right',
             render: r => (r.dqcScore != null ? Number(r.dqcScore).toFixed(1) : '—')
           },
-          { title: '敏感定级', key: 'gradingStatus', width: 100 },
+          { title: '敏感定级', key: 'gradingStatus', width: 92, render: r => renderGradingTag(r.gradingStatus) },
           { title: '注释', key: 'hasComment', width: 70, render: r => (r.hasComment ? '完整' : '缺失') },
           { title: '责任人', key: 'hasOwner', width: 74, render: r => (r.hasOwner ? '已认领' : '无主') },
           { title: '未结工单', key: 'openIncidents', width: 84, align: 'right' },

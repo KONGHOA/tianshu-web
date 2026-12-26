@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from 'vue';
+import { computed, h, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { NButton, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
@@ -15,10 +16,13 @@ import {
   fetchUpdateIncidentProgress,
   fetchVerifyIncidentAndClose
 } from '@/service/api/governance';
+import { fetchGetUserSelect } from '@/service/api/system/user';
 import { useAuth } from '@/hooks/business/auth';
 
 defineOptions({ name: 'GovernanceIncident' });
 
+const route = useRoute();
+const router = useRouter();
 const { hasAuth } = useAuth();
 const canEdit = computed(() => hasAuth('governance:incident:edit'));
 const canAssign = computed(() => hasAuth('governance:incident:assign'));
@@ -26,6 +30,63 @@ const canVerify = computed(() => hasAuth('governance:incident:verify'));
 const canResolve = computed(() => hasAuth('governance:incident:resolve'));
 const canSync = computed(() => hasAuth('governance:incident:sync'));
 const canKb = computed(() => hasAuth('governance:incident:kb'));
+const canOperateDetail = computed(() => canAssign.value || canVerify.value || canResolve.value);
+const canExploreMetadata = computed(() => hasAuth('metadata:catalog:list'));
+
+const TIMELINE_ACTION_LABEL: Record<string, string> = {
+  CREATE: '工单登记创建',
+  ASSIGN: '派单指派',
+  PROGRESS: '整改进度更新',
+  SUBMIT_VERIFY: '提交待复测',
+  VERIFY_PASS: '复测验真通过',
+  VERIFY_FAIL: '复测未通过',
+  RECURRENCE: '问题复发归并',
+  RESOLVE: '人工验收关闭',
+  FALSE_POSITIVE: '误报/豁免关闭',
+  LINK_KB: '沉淀质量知识库',
+  HANDOVER: '离岗责任交接'
+};
+
+const REASON_OPTIONS = [
+  { label: '数据缺失', value: 'MISSING_DATA' },
+  { label: '格式/码值不规范', value: 'FORMAT_ERROR' },
+  { label: '重复入库', value: 'DUPLICATES' },
+  { label: '结构/契约漂移', value: 'SCHEMA_DRIFT' },
+  { label: '安全分级越权', value: 'SECURITY_VIOLATION' },
+  { label: '源头系统故障', value: 'SOURCE_FAULT' },
+  { label: '误报豁免', value: 'FALSE_POSITIVE' }
+];
+
+const REASON_LABEL_MAP: Record<string, string> = Object.fromEntries(REASON_OPTIONS.map(o => [o.value, o.label]));
+
+const SOURCE_ROUTE_MAP: Record<string, { path: string; query?: Record<string, string>; perm: string; label: string }> =
+  {
+    DQC_RULE_FAIL: { path: '/governance/quality', perm: 'governance:quality:list', label: '前往质量检核中心' },
+    STD_DIRTY_QUARANTINE: { path: '/standard/data-element', perm: 'standard:element:list', label: '前往标准贯标中心' },
+    STD_NON_COMPLIANT: { path: '/standard/data-element', perm: 'standard:element:list', label: '前往标准贯标中心' },
+    CLASSIFICATION_DRIFT: {
+      path: '/governance/classification',
+      query: { tab: 'schedule' },
+      perm: 'governance:classification:list',
+      label: '前往分级漂移台账'
+    },
+    LINEAGE_SECURITY_ALERT: {
+      path: '/governance/lineage',
+      query: { tab: 'alerts' },
+      perm: 'governance:lineage:list',
+      label: '前往血缘安全告警'
+    },
+    CATALOG_UPSTREAM_DRIFT: { path: '/catalog/governance', perm: 'governance:catalog:list', label: '前往目录治理中心' },
+    PROFILE_ANOMALY: { path: '/metadata/explorer', perm: 'metadata:catalog:list', label: '前往资产探查详情' },
+    INTEGRATION_PROC_FAULT: { path: '/ops/instances', perm: 'ops:task:list', label: '前往任务运维中心' },
+    LIFECYCLE_CONTRACT_VIOLATION: {
+      path: '/governance/lifecycle',
+      query: { tab: 'storage' },
+      perm: 'governance:lifecycle:list',
+      label: '前往生命周期体检'
+    },
+    SERVICE_GRANT_COMPENSATION: { path: '/service/monitor', perm: 'service:api:list', label: '前往服务运行监控' }
+  };
 
 const sourceLabelMap: Record<string, string> = {
   DQC_RULE_FAIL: '数据质量不达标',
@@ -66,11 +127,15 @@ const rows = ref<Api.GovernanceIncident.Incident[]>([]);
 const page = ref(1);
 const total = ref(0);
 
+// 责任人用户下拉列表（绑定 assigneeUserId + assigneeName，使「仅看指派给我的」准确生效）
+const userOptions = ref<Array<{ label: string; value: CommonType.IdType; nickName: string }>>([]);
+
 // 详情抽屉
 const detailVisible = ref(false);
 const detailLoading = ref(false);
 const detail = ref<Api.GovernanceIncident.IncidentDetail | null>(null);
 const actionLoading = ref(false);
+const assignUserIdInput = ref<CommonType.IdType | null>(null);
 const assignNameInput = ref('');
 const fixPlanInput = ref('');
 const reasonInput = ref('FORMAT_ERROR');
@@ -83,10 +148,51 @@ const createForm = ref({
   title: '',
   severity: 'P2',
   tableName: '',
+  assigneeUserId: null as CommonType.IdType | null,
   assigneeName: '',
   description: '',
   fixPlan: ''
 });
+
+async function loadUsers() {
+  try {
+    const { data, error } = await fetchGetUserSelect();
+    if (!error && Array.isArray(data)) {
+      userOptions.value = data.map(u => {
+        const display = u.nickName || u.userName;
+        return {
+          label: u.userName && u.nickName ? `${u.nickName} (${u.userName})` : display,
+          value: u.userId,
+          nickName: display
+        };
+      });
+    }
+  } catch {
+    // 无系统用户列表权限时自动退化为自由输入
+  }
+}
+
+function handleSelectAssignUser(val: CommonType.IdType | null) {
+  assignUserIdInput.value = val;
+  const hit = userOptions.value.find(u => String(u.value) === String(val));
+  if (hit) assignNameInput.value = hit.nickName;
+}
+
+function handleSelectCreateUser(val: CommonType.IdType | null) {
+  createForm.value.assigneeUserId = val;
+  const hit = userOptions.value.find(u => String(u.value) === String(val));
+  createForm.value.assigneeName = hit ? hit.nickName : '';
+}
+
+function getSourceJumpMeta(inc: Api.GovernanceIncident.Incident) {
+  const cfg = SOURCE_ROUTE_MAP[inc.sourceType];
+  if (!cfg || !hasAuth(cfg.perm)) return null;
+  const q: Record<string, string> = { ...cfg.query };
+  if (inc.sourceType === 'PROFILE_ANOMALY' && inc.tableId) {
+    q.tableId = String(inc.tableId);
+  }
+  return { label: cfg.label, to: { path: cfg.path, query: q } };
+}
 
 async function loadAll() {
   loading.value = true;
@@ -136,6 +242,7 @@ async function openDetail(incidentId: CommonType.IdType) {
     const { data, error } = await fetchGetIncidentDetail(incidentId);
     if (!error && data) {
       detail.value = data;
+      assignUserIdInput.value = data.incident.assigneeUserId ?? null;
       assignNameInput.value = data.incident.assigneeName || '';
       fixPlanInput.value = data.incident.fixPlan || '';
       reasonInput.value = data.incident.failureReasonType || 'FORMAT_ERROR';
@@ -160,7 +267,15 @@ async function handleCreateManual() {
     if (!error) {
       window.$message?.success('整改工单创建成功');
       createVisible.value = false;
-      createForm.value = { title: '', severity: 'P2', tableName: '', assigneeName: '', description: '', fixPlan: '' };
+      createForm.value = {
+        title: '',
+        severity: 'P2',
+        tableName: '',
+        assigneeUserId: null,
+        assigneeName: '',
+        description: '',
+        fixPlan: ''
+      };
       loadAll();
     }
   } finally {
@@ -169,13 +284,14 @@ async function handleCreateManual() {
 }
 
 async function handleAssign() {
-  if (!detail.value || !assignNameInput.value.trim()) {
-    window.$message?.warning('请填写指派责任人姓名或岗位');
+  if (!detail.value || (!assignUserIdInput.value && !assignNameInput.value.trim())) {
+    window.$message?.warning('请选择或填写指派责任人');
     return;
   }
   actionLoading.value = true;
   try {
     const { error } = await fetchAssignIncident(detail.value.incident.incidentId, {
+      assigneeUserId: assignUserIdInput.value || undefined,
       assigneeName: assignNameInput.value.trim(),
       comment: commentInput.value
     });
@@ -355,7 +471,45 @@ const columns: DataTableColumns<Api.GovernanceIncident.Incident> = [
   }
 ];
 
+watch(
+  () =>
+    [
+      route.query.incidentId,
+      route.query.sourceType,
+      route.query.tableName,
+      route.query.keyword,
+      route.query.myTodoOnly
+    ] as const,
+  ([incId, src, tbl, kw, todo]) => {
+    let filterChanged = false;
+    if (typeof src === 'string' && src && sourceFilter.value !== src) {
+      sourceFilter.value = src;
+      filterChanged = true;
+    }
+    const nextKw = (typeof kw === 'string' && kw) || (typeof tbl === 'string' && tbl) || '';
+    if (nextKw && keyword.value !== nextKw) {
+      keyword.value = nextKw;
+      filterChanged = true;
+    }
+    if (todo === '1' || todo === 'true') {
+      if (!myTodoOnly.value) {
+        myTodoOnly.value = true;
+        filterChanged = true;
+      }
+    }
+    if (filterChanged) {
+      page.value = 1;
+      loadAll();
+    }
+    if (typeof incId === 'string' && incId) {
+      openDetail(incId);
+    }
+  },
+  { immediate: true }
+);
+
 onMounted(() => {
+  loadUsers();
   loadAll();
 });
 </script>
@@ -392,7 +546,7 @@ onMounted(() => {
           class="rd-12px border border-slate-200/75 dark:border-white/8"
           content-style="padding: 14px 16px"
         >
-          <div class="text-12px text-slate-500">未结工单 (ACTIVE)</div>
+          <div class="text-12px text-slate-600 dark:text-slate-400">未结工单</div>
           <div class="mt-4px text-24px text-slate-800 font-700 tabular-nums dark:text-slate-100">
             {{ overview?.activeCount ?? 0 }}
           </div>
@@ -552,8 +706,12 @@ onMounted(() => {
     </NCard>
 
     <!-- 工单详情与一键复测闭环抽屉 -->
-    <NDrawer v-model:show="detailVisible" :width="720">
-      <NDrawerContent :title="detail ? `${detail.incident.incidentNo} · 整改闭环详情` : '工单详情'" closable>
+    <NDrawer v-model:show="detailVisible" width="min(740px, 92vw)">
+      <NDrawerContent
+        :title="detail ? `${detail.incident.incidentNo} · 整改闭环详情` : '工单详情'"
+        closable
+        :native-scrollbar="false"
+      >
         <NSpin :show="detailLoading">
           <div v-if="detail" class="flex flex-col gap-14px">
             <div class="rd-8px bg-slate-50 p-14px dark:bg-white/4">
@@ -574,38 +732,70 @@ onMounted(() => {
               <div class="mt-8px text-12px text-slate-600 dark:text-slate-300">
                 {{ detail.incident.description || '无补充说明' }}
               </div>
-              <div class="mt-10px flex flex-wrap gap-14px text-12px text-slate-500 tabular-nums">
-                <span>来源：{{ sourceLabelMap[detail.incident.sourceType] || detail.incident.sourceType }}</span>
-                <span v-if="detail.incident.tableName">受影响表：{{ detail.incident.tableName }}</span>
-                <span>累计触发：{{ detail.incident.recurrenceCount }} 次</span>
-                <span>复测未通过：{{ detail.incident.verifyFailCount }} 次</span>
+              <div
+                class="mt-10px flex flex-wrap items-center justify-between gap-10px text-12px text-slate-600 tabular-nums dark:text-slate-400"
+              >
+                <div class="flex flex-wrap items-center gap-14px">
+                  <span>来源：{{ sourceLabelMap[detail.incident.sourceType] || detail.incident.sourceType }}</span>
+                  <span v-if="detail.incident.tableName">
+                    受影响表：
+                    <NButton
+                      v-if="detail.incident.tableId && canExploreMetadata"
+                      text
+                      size="tiny"
+                      type="primary"
+                      @click="
+                        router.push({
+                          path: '/metadata/explorer',
+                          query: { tableId: String(detail.incident.tableId) }
+                        })
+                      "
+                    >
+                      {{ detail.incident.tableName }}
+                    </NButton>
+                    <span v-else>{{ detail.incident.tableName }}</span>
+                  </span>
+                  <span>累计触发：{{ detail.incident.recurrenceCount }} 次</span>
+                  <span>复测未通过：{{ detail.incident.verifyFailCount }} 次</span>
+                </div>
+                <NButton
+                  v-if="getSourceJumpMeta(detail.incident)"
+                  size="tiny"
+                  type="info"
+                  secondary
+                  @click="router.push(getSourceJumpMeta(detail.incident)!.to)"
+                >
+                  溯源定位 →
+                </NButton>
               </div>
             </div>
 
-            <!-- 活动态操作面板 -->
-            <NCard v-if="detail.incident.state === 'ACTIVE'" size="small" title="整改处置与强制复测验真">
+            <!-- 活动态操作面板（无操作权限时展示只读整改信息） -->
+            <NCard
+              v-if="detail.incident.state === 'ACTIVE' && canOperateDetail"
+              size="small"
+              title="整改处置与强制复测验真"
+            >
               <NForm label-placement="left" label-width="92" size="small">
                 <NFormItem label="指派责任人">
                   <div class="w-full flex gap-8px">
-                    <NInput v-model:value="assignNameInput" placeholder="输入整改责任人/单位" />
+                    <NSelect
+                      v-if="userOptions.length > 0"
+                      :value="assignUserIdInput"
+                      :options="userOptions"
+                      filterable
+                      clearable
+                      placeholder="选择整改责任人（关联我的待办）"
+                      @update:value="handleSelectAssignUser"
+                    />
+                    <NInput v-else v-model:value="assignNameInput" placeholder="输入整改责任人/单位" />
                     <NButton v-if="canAssign" size="small" secondary :loading="actionLoading" @click="handleAssign">
                       派单/改派
                     </NButton>
                   </div>
                 </NFormItem>
                 <NFormItem label="根因归类">
-                  <NSelect
-                    v-model:value="reasonInput"
-                    :options="[
-                      { label: '数据缺失 (MISSING_DATA)', value: 'MISSING_DATA' },
-                      { label: '格式/码值不规范 (FORMAT_ERROR)', value: 'FORMAT_ERROR' },
-                      { label: '重复入库 (DUPLICATES)', value: 'DUPLICATES' },
-                      { label: '结构/契约漂移 (SCHEMA_DRIFT)', value: 'SCHEMA_DRIFT' },
-                      { label: '安全分级越权 (SECURITY_VIOLATION)', value: 'SECURITY_VIOLATION' },
-                      { label: '源头系统故障 (SOURCE_FAULT)', value: 'SOURCE_FAULT' },
-                      { label: '误报豁免 (FALSE_POSITIVE)', value: 'FALSE_POSITIVE' }
-                    ]"
-                  />
+                  <NSelect v-model:value="reasonInput" :options="REASON_OPTIONS" />
                 </NFormItem>
                 <NFormItem label="整改方案">
                   <NInput
@@ -648,33 +838,48 @@ onMounted(() => {
                 >
                   一键实时复测并自动销单
                 </NButton>
-                <NButton
+                <NPopconfirm
                   v-if="canResolve"
-                  size="small"
-                  type="success"
-                  secondary
-                  :loading="actionLoading"
-                  @click="handleResolveManual(false)"
+                  positive-text="确认验收关闭"
+                  negative-text="取消"
+                  @positive-click="handleResolveManual(false)"
                 >
-                  人工验收关闭
-                </NButton>
-                <NButton
+                  <template #trigger>
+                    <NButton size="small" type="success" secondary :loading="actionLoading">人工验收关闭</NButton>
+                  </template>
+                  确认问题已完成整改并人工验收关闭？终态关闭后不可重开。
+                </NPopconfirm>
+                <NPopconfirm
                   v-if="canResolve"
-                  size="small"
-                  quaternary
-                  :loading="actionLoading"
-                  @click="handleResolveManual(true)"
+                  positive-text="确认误报豁免"
+                  negative-text="取消"
+                  @positive-click="handleResolveManual(true)"
                 >
-                  误报/豁免
-                </NButton>
+                  <template #trigger>
+                    <NButton size="small" quaternary :loading="actionLoading">误报/豁免</NButton>
+                  </template>
+                  确认标记为误报/业务豁免并关闭工单？涉及安全红线项需由安全保密员确认。
+                </NPopconfirm>
               </NSpace>
+            </NCard>
+
+            <NCard v-else-if="detail.incident.state === 'ACTIVE'" size="small" title="当前整改进展（只读视图）">
+              <NDescriptions :column="2" label-placement="left" size="small">
+                <NDescriptionsItem label="当前责任人">{{ detail.incident.assigneeName || '待派单' }}</NDescriptionsItem>
+                <NDescriptionsItem label="根因归类">
+                  {{ REASON_LABEL_MAP[detail.incident.failureReasonType || ''] || '待研判' }}
+                </NDescriptionsItem>
+                <NDescriptionsItem label="整改方案" :span="2">
+                  {{ detail.incident.fixPlan || '尚未填写整改方案' }}
+                </NDescriptionsItem>
+              </NDescriptions>
             </NCard>
 
             <!-- 沉淀知识库入口 -->
             <div
               class="flex items-center justify-between rd-8px border border-slate-200/80 px-14px py-10px dark:border-white/10"
             >
-              <span class="text-12px text-slate-500">
+              <span class="text-12px text-slate-600 dark:text-slate-400">
                 {{
                   detail.incident.knowledgeId
                     ? `已关联质量知识库条目 #${detail.incident.knowledgeId}`
@@ -707,7 +912,7 @@ onMounted(() => {
                         ? 'error'
                         : 'info'
                   "
-                  :title="`${lg.actionType} (${lg.operatorName || 'system'})`"
+                  :title="`${TIMELINE_ACTION_LABEL[lg.actionType] || lg.actionType} · ${lg.operatorName || '系统自动'}`"
                   :content="lg.comment"
                   :time="lg.createTime"
                 />
@@ -733,10 +938,19 @@ onMounted(() => {
           </NRadioGroup>
         </NFormItem>
         <NFormItem label="关联表名">
-          <NInput v-model:value="createForm.tableName" placeholder="如 dwd_za_rk" />
+          <NInput v-model:value="createForm.tableName" placeholder="如 人口基础信息表" />
         </NFormItem>
         <NFormItem label="指派责任人">
-          <NInput v-model:value="createForm.assigneeName" placeholder="可选：直接指定整改责任人" />
+          <NSelect
+            v-if="userOptions.length > 0"
+            :value="createForm.assigneeUserId"
+            :options="userOptions"
+            filterable
+            clearable
+            placeholder="可选：直接选择整改责任人"
+            @update:value="handleSelectCreateUser"
+          />
+          <NInput v-else v-model:value="createForm.assigneeName" placeholder="可选：直接指定整改责任人" />
         </NFormItem>
         <NFormItem label="问题描述">
           <NInput v-model:value="createForm.description" type="textarea" :rows="3" />

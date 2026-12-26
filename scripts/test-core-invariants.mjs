@@ -749,6 +749,119 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 12. P1 首页驾驶舱 + 治理全景 + 分类分级 + 生命周期 + 工单中心收口守卫 ----------
+{
+  // 12a. 首页零 404 死链、零装饰性假走势 SVG、角色化快捷工作台
+  const homeIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/home/index.vue'), 'utf8');
+  const homeMetricsSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/home/modules/components/GlobalMetrics.vue'),
+    'utf8'
+  );
+  const homePipeSrc = fs.readFileSync(path.join(rootDir, 'src/views/home/modules/components/DataPipeline.vue'), 'utf8');
+  const homeHotSrc = fs.readFileSync(path.join(rootDir, 'src/views/home/modules/components/HotModelTags.vue'), 'utf8');
+  const homeLineageSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/home/modules/components/LineageExplore.vue'),
+    'utf8'
+  );
+
+  for (const [label, src] of [
+    ['GlobalMetrics', homeMetricsSrc],
+    ['DataPipeline', homePipeSrc],
+    ['HotModelTags', homeHotSrc]
+  ]) {
+    assert.equal(
+      /\/metadata\/catalog|\/integration\/sync|\/service\/develop|\/integration\/datasource|\/governance\/standard|\/governance\/model/.test(
+        src
+      ),
+      false,
+      `home/${label}.vue 禁止回归历史 404 死链路由`
+    );
+  }
+  assert.equal(/<svg[\s\S]*?<path\b/.test(homeMetricsSrc), false, 'GlobalMetrics.vue 禁止回归装饰性假走势 SVG 折线');
+  assert.ok(
+    homeIndexSrc.includes('loadError') && homeIndexSrc.includes('hasAuth('),
+    'home/index.vue 必须具备错误重试态与权限门控'
+  );
+  assert.ok(
+    homePipeSrc.includes('useId(') && homeLineageSrc.includes('useId('),
+    'DataPipeline/LineageExplore 必须使用 useId 隔离 SVG 标记 ID'
+  );
+
+  // 12b. 治理全景中心：汇总中文映射完整、报表删除二次确认、八维审计导出与 1366 布局防挤压
+  const opsReportSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/overview/modules/ops-report-tab.vue'),
+    'utf8'
+  );
+  const opsAuditSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/overview/modules/ops-audit-tab.vue'),
+    'utf8'
+  );
+  const opsMonitorSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/overview/modules/ops-monitor-tab.vue'),
+    'utf8'
+  );
+  assert.ok(
+    opsReportSrc.includes('datasourceCount:') &&
+      opsReportSrc.includes('openDirtyQuarantine:') &&
+      opsReportSrc.includes('NPopconfirm'),
+    'ops-report-tab.vue 必须完整翻译 9 项汇总键并为删除操作增加 NPopconfirm 二次确认'
+  );
+  assert.ok(
+    opsAuditSrc.includes('downloadOpsAuditFile') && opsAuditSrc.includes('businessType'),
+    'ops-audit-tab.vue 必须支持八维操作类型筛选与离线导出'
+  );
+  assert.equal(
+    opsMonitorSrc.includes('lg:grid-cols-9'),
+    false,
+    'ops-monitor-tab.vue 禁止回归 lg:grid-cols-9 导致 1366px 视口卡片挤压，须使用 2xl:grid-cols-9'
+  );
+
+  // 12c. 分类分级中心：例外移出权限门控与绑定表分页
+  const reviewTabSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/classification/modules/recognition-review-tab.vue'),
+    'utf8'
+  );
+  const catTagTabSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/classification/modules/category-tag-tab.vue'),
+    'utf8'
+  );
+  assert.ok(reviewTabSrc.includes('canRemoveException'), 'recognition-review-tab.vue 移出例外按钮必须受权限门控');
+  assert.ok(catTagTabSrc.includes('boundTotal'), 'category-tag-tab.vue 目录挂载资产表必须支持完整服务端分页');
+
+  // 12d. 生命周期中心：契约断言解析结构化清单、跨页签体检 nextTick 与合规任务分页
+  const lifecycleIdxSrc = fs.readFileSync(path.join(rootDir, 'src/views/governance/lifecycle/index.vue'), 'utf8');
+  const contractTabSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/lifecycle/modules/data-contract-tab.vue'),
+    'utf8'
+  );
+  const complianceTabSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/lifecycle/modules/compliance-form-tab.vue'),
+    'utf8'
+  );
+  assert.ok(lifecycleIdxSrc.includes('nextTick'), 'lifecycle/index.vue 顶栏体检按钮须在切页后 await nextTick 再触发');
+  assert.equal(
+    contractTabSrc.includes('已留存四维断言明细快照'),
+    false,
+    'data-contract-tab.vue 必须解析 detailJson 展示四维违约清单，禁止回归裸字符长度占位文本'
+  );
+  assert.ok(complianceTabSrc.includes('taskTotal'), 'compliance-form-tab.vue 任务抽屉必须支持服务端分页');
+
+  // 12e. 问题整改工单：用户选择传递 assigneeUserId、终态关闭二次确认、溯源跳转与无裸英文泄露
+  const incidentSrc = fs.readFileSync(path.join(rootDir, 'src/views/governance/incident/index.vue'), 'utf8');
+  assert.ok(
+    incidentSrc.includes('assigneeUserId') &&
+      incidentSrc.includes('NPopconfirm') &&
+      incidentSrc.includes('TIMELINE_ACTION_LABEL') &&
+      incidentSrc.includes('getSourceJumpMeta'),
+    'governance/incident/index.vue 必须支持用户选择器透传 assigneeUserId、终态关闭 NPopconfirm、中文时间轴与溯源定位跳转'
+  );
+  assert.equal(
+    /\(ACTIVE\)|\(MISSING_DATA\)|dwd_za_rk/.test(incidentSrc),
+    false,
+    'governance/incident/index.vue 禁止暴露 (ACTIVE)/(MISSING_DATA)/dwd_za_rk 等内部标识'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫）\n'
 );

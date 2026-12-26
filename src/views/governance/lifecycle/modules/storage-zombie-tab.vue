@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { h, onMounted, ref } from 'vue';
+import { computed, h, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { NButton, NPopconfirm, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
@@ -8,6 +9,7 @@ import {
   fetchGetLifecycleFindingPage,
   fetchRunLifecycleInspect
 } from '@/service/api/governance';
+import { useAuth } from '@/hooks/business/auth';
 import OrgCategoryBadge from '@/components/custom/org-category-badge.vue';
 
 defineOptions({ name: 'StorageZombieTab' });
@@ -16,11 +18,18 @@ const props = defineProps<{
   datasources: Api.Metadata.CatalogTreeNode[];
   canScan: boolean;
   canTicket: boolean;
+  externalFindingType?: string | null;
 }>();
 
 const emit = defineEmits<{
   (e: 'changed'): void;
 }>();
+
+const route = useRoute();
+const router = useRouter();
+const { hasAuth } = useAuth();
+const canViewIncident = computed(() => hasAuth('governance:incident:list'));
+const canExploreMetadata = computed(() => hasAuth('metadata:catalog:list'));
 
 const typeMetaMap: Record<string, { label: string; type: 'error' | 'warning' | 'info' }> = {
   ZOMBIE_TABLE: { label: '四源僵尸表', type: 'error' },
@@ -57,22 +66,40 @@ function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function parseEvidenceBadges(jsonStr: string): string[] {
+function parseEvidenceBadges(jsonStr: string, findingType: string): string[] {
+  const tags: string[] = [];
   try {
     const obj = JSON.parse(jsonStr || '{}');
-    const tags: string[] = [];
     if (obj.profileStale) tags.push(`探查:${obj.profileStale}`);
     if (obj.lineageOutDegree !== undefined) tags.push(`下游血缘:${obj.lineageOutDegree}`);
     if (obj.recentServiceCalls !== undefined) tags.push(`服务调用:${obj.recentServiceCalls}`);
     if (obj.catalogActivity) tags.push(`目录:${obj.catalogActivity}`);
     if (obj.retentionPeriod) tags.push(`留存:${obj.retentionPeriod}`);
     if (obj.staleDays !== undefined && obj.maxAllowedDays !== undefined) {
-      tags.push(`停滞${obj.staleDays}天/${obj.maxAllowedDays}天`);
+      tags.push(`停滞${obj.staleDays}天/上限${obj.maxAllowedDays}天`);
     }
-    return tags;
+    if (obj.inactiveDays !== undefined && obj.cycleLimitDays !== undefined) {
+      tags.push(`未更新${obj.inactiveDays}天/2周期${obj.cycleLimitDays}天`);
+    }
+    if (obj.updateCycleCode) tags.push(`周期码:${obj.updateCycleCode}`);
+    if (obj.rowCount !== undefined && findingType === 'EMPTY_TABLE') {
+      tags.push(`当前行数:${obj.rowCount}`);
+    }
+    if (obj.reason && typeof obj.reason === 'string') {
+      tags.push(obj.reason);
+    }
   } catch {
-    return [];
+    // ignore malformed json
   }
+  if (tags.length === 0) {
+    if (findingType === 'EMPTY_TABLE') tags.push('物理表记录数为 0');
+    else if (findingType === 'UNOWNED_TABLE') tags.push('未指派资产责任人');
+    else if (findingType === 'NO_COMMENT_TABLE') tags.push('缺失业务中文注释');
+    else if (findingType === 'INACTIVE_CYCLE') tags.push('超2个更新周期无刷新');
+    else if (findingType === 'OVERDUE_RETENTION') tags.push('超出留存期限要求');
+    else tags.push('四源低活跃待核查');
+  }
+  return tags;
 }
 
 async function loadFindings() {
@@ -149,8 +176,23 @@ const columns: DataTableColumns<Api.GovernanceLifecycle.Finding> = [
     minWidth: 190,
     render: row =>
       h('div', { class: 'flex flex-col gap-3px' }, [
-        h('div', { class: 'text-13px font-600 text-slate-800 dark:text-slate-100' }, row.tableName),
-        h('div', { class: 'flex flex-wrap items-center gap-6px text-11px text-slate-400' }, [
+        canExploreMetadata.value && row.tableId
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class:
+                  'cursor-pointer border-none bg-transparent p-0 text-left text-13px font-600 text-blue-600 hover:underline dark:text-sky-400',
+                onClick: () =>
+                  router.push({
+                    path: '/metadata/explorer',
+                    query: { tableId: String(row.tableId), dsId: row.dsId ? String(row.dsId) : undefined }
+                  })
+              },
+              row.tableName
+            )
+          : h('div', { class: 'text-13px font-600 text-slate-800 dark:text-slate-100' }, row.tableName),
+        h('div', { class: 'flex flex-wrap items-center gap-6px text-11px text-slate-500 dark:text-slate-400' }, [
           h('span', {}, row.dsName || `数据源#${row.dsId}`),
           row.orgLayerCode ? h(OrgCategoryBadge, { size: 'xs', code: row.orgLayerCode }) : null
         ])
@@ -168,7 +210,7 @@ const columns: DataTableColumns<Api.GovernanceLifecycle.Finding> = [
     key: 'evidenceJson',
     minWidth: 260,
     render: row => {
-      const badges = parseEvidenceBadges(row.evidenceJson);
+      const badges = parseEvidenceBadges(row.evidenceJson, row.findingType);
       return h(NSpace, { size: 4, wrap: true }, () =>
         badges.map(b => h(NTag, { size: 'tiny', bordered: false }, { default: () => b }))
       );
@@ -233,11 +275,58 @@ const columns: DataTableColumns<Api.GovernanceLifecycle.Finding> = [
               }
             )
           ])
-        : h('span', { class: 'text-12px text-slate-400' }, row.incidentId ? `工单 #${row.incidentId}` : '—')
+        : row.incidentId && canViewIncident.value
+          ? h(
+              NButton,
+              {
+                size: 'tiny',
+                type: 'info',
+                quaternary: true,
+                onClick: () =>
+                  router.push({ path: '/governance/incident', query: { incidentId: String(row.incidentId) } })
+              },
+              { default: () => `工单 #${row.incidentId}` }
+            )
+          : h(
+              'span',
+              { class: 'text-12px text-slate-500 dark:text-slate-400' },
+              row.incidentId ? `工单 #${row.incidentId}` : '—'
+            )
   }
 ];
 
 defineExpose({ handleRunInspect });
+
+watch(
+  () => props.externalFindingType,
+  val => {
+    if (val !== undefined && val !== typeFilter.value) {
+      typeFilter.value = val;
+      page.value = 1;
+      loadFindings();
+    }
+  }
+);
+
+watch(
+  () => [route.query.findingType, route.query.keyword] as const,
+  ([ft, kw]) => {
+    let changed = false;
+    if (typeof ft === 'string' && ft && typeFilter.value !== ft) {
+      typeFilter.value = ft;
+      changed = true;
+    }
+    if (typeof kw === 'string' && kw && keyword.value !== kw) {
+      keyword.value = kw;
+      changed = true;
+    }
+    if (changed) {
+      page.value = 1;
+      loadFindings();
+    }
+  },
+  { immediate: true }
+);
 
 onMounted(() => {
   loadFindings();
@@ -302,8 +391,15 @@ onMounted(() => {
         />
       </div>
 
-      <NButton v-if="canScan" size="small" type="primary" :loading="scanning" @click="handleRunInspect">
-        执行全量四源生命周期体检
+      <NButton
+        v-if="canScan && dsFilter"
+        size="small"
+        type="info"
+        secondary
+        :loading="scanning"
+        @click="handleRunInspect"
+      >
+        体检当前数据源
       </NButton>
     </div>
 
