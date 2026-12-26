@@ -148,14 +148,14 @@ watch(visible, show => {
             <div class="flex items-center gap-10px">
               <NSwitch v-model:value="form.enabled" checked-value="1" unchecked-value="0" />
               <span class="text-12px text-slate-400">
-                调度器模式：{{ taskMeta?.schedulerMode || 'LOCAL' }}
+                调度器模式：{{ taskMeta?.schedulerMode === 'SNAILJOB' ? '分布式集群调度' : '内置单机调度' }}
                 <template v-if="taskMeta?.nextRunTime">· 下次触发 {{ taskMeta.nextRunTime }}</template>
               </span>
             </div>
           </NFormItem>
 
           <NFormItem label="任务名称">
-            <NInput v-model:value="form.taskName" placeholder="如 sys_user_定时全表探查" />
+            <NInput v-model:value="form.taskName" placeholder="如 t_ry_jbxx_定时全表探查" />
           </NFormItem>
 
           <NFormItem label="Cron 表达式">

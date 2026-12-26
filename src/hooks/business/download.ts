@@ -1,5 +1,6 @@
 import StreamSaver from 'streamsaver';
 import { errorCodeRecord } from '@/constants/common';
+import { notifySessionExpired } from '@/service/request';
 import { localStg } from '@/utils/storage';
 import { getServiceBaseURL } from '@/utils/service';
 import { transformToURLSearchParams } from '@/utils/common';
@@ -85,6 +86,10 @@ export function useDownload() {
     if (response.headers.get('Content-Type')?.includes('application/json')) {
       const res = await response.json();
       const code = res.code as CommonType.ErrorCode;
+      if (String(code) === '401') {
+        notifySessionExpired();
+        throw new Error('登录状态已过期，请重新登录');
+      }
       throw new Error(errorCodeRecord[code] || res.msg || errorCodeRecord.default);
     }
   }
@@ -112,6 +117,11 @@ export function useDownload() {
       }
 
       const response = await fetch(fullUrl, requestOptions);
+
+      if (response.status === 401) {
+        notifySessionExpired();
+        throw new Error('登录状态已过期，请重新登录');
+      }
 
       if (response.status !== 200) {
         throw new Error(errorCodeRecord.default);

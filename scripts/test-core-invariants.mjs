@@ -651,6 +651,104 @@ function transpileAndRun(source, extraGlobals = {}) {
   }
 }
 
+// ---------- 11. 数据处理 + 元数据与血缘中心全局清零与收口守卫 ----------
+{
+  const step1Src = fs.readFileSync(
+    path.join(rootDir, 'src/views/processing/wizard/modules/step1-source-attr.vue'),
+    'utf8'
+  );
+  assert.ok(
+    step1Src.includes("useDict('meta_ga_acquire_mode')") &&
+      step1Src.includes("useDict('meta_retention_period')") &&
+      step1Src.includes("useDict('meta_ga_update_cycle')"),
+    'step1-source-attr.vue 必须使用真实字典 meta_ga_acquire_mode / meta_retention_period / meta_ga_update_cycle'
+  );
+  assert.equal(
+    /ZHENKONG|GUANKONG|GUANLI|GONGKAI/.test(step1Src),
+    false,
+    'step1-source-attr.vue 禁止回退拼音非标字典值污染 meta_table'
+  );
+
+  const downloadSrc = fs.readFileSync(path.join(rootDir, 'src/hooks/business/download.ts'), 'utf8');
+  assert.ok(
+    downloadSrc.includes('notifySessionExpired'),
+    'hooks/business/download.ts 原生 fetch 下载必须拦截 HTTP/业务 401 并触发 notifySessionExpired()'
+  );
+
+  const userImportSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/system/user/modules/user-import-modal.vue'),
+    'utf8'
+  );
+  assert.equal(
+    /\bv-html\s*=|\binnerHTML\s*[:=]/.test(userImportSrc),
+    false,
+    'user-import-modal.vue 禁止回归 v-html 或 innerHTML'
+  );
+
+  const appIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/metadata/application/index.vue'), 'utf8');
+  assert.equal(
+    /\.dark\s+:deep\(/.test(appIndexSrc),
+    false,
+    'metadata/application/index.vue 禁止在 <style scoped> 中回归失效的 .dark :deep(...) 规则'
+  );
+
+  const searchIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/metadata/search/index.vue'), 'utf8');
+  assert.ok(
+    searchIndexSrc.includes('viewportWidth.value < 1480') && searchIndexSrc.includes('loadError'),
+    'metadata/search/index.vue 须采用 1480 抽屉断点防 1366 挤压并展示检索失败错误态'
+  );
+
+  const lineageIndexSrc = fs.readFileSync(path.join(rootDir, 'src/views/governance/lineage/index.vue'), 'utf8');
+  assert.ok(
+    lineageIndexSrc.includes('route.query.tableId'),
+    'governance/lineage/index.vue 必须支持 ?tableId= 路由深链自动打开血缘图谱抽屉'
+  );
+
+  const step5Src = fs.readFileSync(
+    path.join(rootDir, 'src/views/processing/wizard/modules/step5-publish-summary.vue'),
+    'utf8'
+  );
+  assert.ok(
+    step5Src.includes("hasAuth('processing:task:publish')") && step5Src.includes("hasAuth('processing:task:run')"),
+    'step5-publish-summary.vue 发布与运行按钮必须受 hasAuth 门控'
+  );
+
+  for (const [rel, forbidden] of [
+    ['src/views/processing/fusion/index.vue', /231\s*密级|231\s*待检|按\s*231\s*就高/],
+    ['src/views/metadata/explorer/modules/sync-schedule-drawer.vue', /SnailJob|Lock4j/],
+    ['src/views/metadata/explorer/modules/profile-schedule-modal.vue', /sys_user/]
+  ]) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.equal(forbidden.test(content), false, `${rel} 禁止向用户界面暴露裸标准号/底层框架名/系统表名`);
+  }
+
+  const catTreeSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/metadata/datasource/modules/category-tree-panel.vue'),
+    'utf8'
+  );
+  assert.ok(
+    catTreeSrc.includes('.ds-cat-panel.is-dark') && catTreeSrc.includes('--ds-accent-soft:'),
+    'category-tree-panel.vue 必须自包含暗色 CSS 令牌，防止在 NDrawer Teleport 后回退亮色泛白'
+  );
+
+  const graphCanvasSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/lineage/components/lineage-graph-canvas.vue'),
+    'utf8'
+  );
+  assert.ok(
+    graphCanvasSrc.includes('.lineage-canvas-shell.is-dark :deep(.vue-flow__minimap)') &&
+      graphCanvasSrc.includes('.lineage-canvas-shell.is-dark :deep(.vue-flow__controls)'),
+    'lineage-graph-canvas.vue 必须覆盖暗色模式下的 VueFlow MiniMap 与 Controls 背景色'
+  );
+
+  const zhCnSrc = fs.readFileSync(path.join(rootDir, 'src/locales/langs/zh-cn.ts'), 'utf8');
+  assert.equal(
+    zhCnSrc.includes("importTip: '请上传大小不超过'"),
+    false,
+    'zh-cn.ts 的 common.importTip 不得与 importSize 文案重复'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫）\n'
 );

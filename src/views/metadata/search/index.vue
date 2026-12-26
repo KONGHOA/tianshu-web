@@ -37,6 +37,7 @@ const pageSize = ref(20);
 
 // 展示与交互状态
 const loading = ref(false);
+const loadError = ref('');
 const total = ref(0);
 const rows = ref<Api.Metadata.GlobalSearchItem[]>([]);
 const facets = ref<Api.Metadata.GlobalSearchFacets | null>(null);
@@ -51,7 +52,8 @@ const searchFocused = ref(false);
 let latestRequestId = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-const isCompactInspector = computed(() => viewportWidth.value < 1240);
+// 1366x768 视口扣除侧栏后内容区约 1114px，1480 以下自动切换抽屉检查器防止中间结果流挤压
+const isCompactInspector = computed(() => viewportWidth.value < 1480);
 const showInlineInspector = computed(() => !isCompactInspector.value && Boolean(selectedItem.value));
 const showDrawerInspector = computed({
   get: () => isCompactInspector.value && Boolean(selectedItem.value),
@@ -238,6 +240,7 @@ function syncUrlQuery() {
 async function executeSearch(includeFacets = true) {
   const reqId = ++latestRequestId;
   loading.value = true;
+  loadError.value = '';
   const [sortBy, sortOrder] = sortCombo.value.split(':') as [Api.Metadata.GlobalSearchSortBy, 'ASC' | 'DESC'];
 
   try {
@@ -279,6 +282,10 @@ async function executeSearch(includeFacets = true) {
         const refreshed = rows.value.find(r => String(r.tableId) === String(selectedItem.value?.tableId));
         if (refreshed) selectedItem.value = refreshed;
       }
+    } else if (error) {
+      loadError.value = String(
+        (error as any)?.response?.data?.msg || (error as any)?.message || '元数据检索服务暂不可用'
+      );
     }
   } finally {
     if (reqId === latestRequestId) {
@@ -665,8 +672,17 @@ onBeforeUnmount(() => {
           <NSpin :show="loading" class="min-h-0 flex-1 overflow-hidden" content-class="h-full flex flex-col">
             <NScrollbar class="h-full" content-class="px-12px py-10px">
               <div role="listbox" aria-label="元数据检索结果列表">
+                <div v-if="!loading && loadError" class="flex flex-col items-center justify-center py-84px text-center">
+                  <NAlert type="error" title="元数据检索失败" class="max-w-440px text-left">
+                    <div>{{ loadError }}</div>
+                    <NButton size="tiny" type="primary" secondary class="mt-10px" @click="executeSearch(true)">
+                      重新检索
+                    </NButton>
+                  </NAlert>
+                </div>
+
                 <div
-                  v-if="!loading && rows.length === 0"
+                  v-else-if="!loading && rows.length === 0"
                   class="flex flex-col items-center justify-center py-96px text-center"
                 >
                   <div

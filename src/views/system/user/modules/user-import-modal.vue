@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { h, ref, watch } from 'vue';
+import { computed, h, ref, watch } from 'vue';
 import type { UploadFileInfo } from 'naive-ui';
 import { getToken } from '@/store/modules/auth/shared';
 import { useDownload } from '@/hooks/business/download';
@@ -28,6 +28,12 @@ const emit = defineEmits<Emits>();
 
 const uploadRef = ref<typeof FileUpload>();
 const message = ref<string>('');
+const messageLines = computed(() =>
+  String(message.value || '')
+    .split(/<br\s*\/?>/gi)
+    .map(line => line.replace(/<[^>]+>/g, '').trim())
+    .filter(Boolean)
+);
 const success = ref<boolean>(false);
 
 const visible = defineModel<boolean>('visible', {
@@ -77,7 +83,17 @@ function handleError(options: { file: UploadFileInfo; event?: ProgressEvent }) {
   const responseText = event?.target?.responseText;
   const msg = JSON.parse(responseText).msg;
   message.value = msg;
-  window.$message?.error(() => h('div', { innerHTML: msg || $t('common.importFail') }));
+  const lines = String(msg || $t('common.importFail'))
+    .split(/<br\s*\/?>/gi)
+    .map(line => line.replace(/<[^>]+>/g, '').trim())
+    .filter(Boolean);
+  window.$message?.error(() =>
+    h(
+      'div',
+      { class: 'whitespace-pre-line' },
+      lines.length ? lines.map(line => h('div', line)) : $t('common.importFail')
+    )
+  );
   success.value = false;
 }
 
@@ -146,8 +162,9 @@ watch(visible, () => {
 
     <NAlert v-if="message" :title="$t('common.importResult')" :type="success ? 'success' : 'error'" :bordered="false">
       <NScrollbar class="max-h-200px">
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <span v-html="message" />
+        <div class="whitespace-pre-line text-13px leading-relaxed">
+          <div v-for="(line, idx) in messageLines" :key="idx">{{ line }}</div>
+        </div>
       </NScrollbar>
     </NAlert>
     <template #footer>

@@ -57,6 +57,19 @@ const compliance = ref<Api.Processing.FusionCompliance | null>(null);
 const filterMode = ref<'ALL' | 'UNMAPPED' | 'WARN'>('ALL');
 const showPublicFooter = ref(false);
 
+const FUSION_STATUS_LABEL_MAP: Record<string, string> = {
+  PUBLISHED: '已发布',
+  ONLINE: '调度中',
+  OFFLINE: '已下线',
+  DRAFT: '草稿',
+  DRAFT_WAITING_STD: '待标准审批'
+};
+
+function getFusionStatusLabel(status?: string) {
+  if (!status) return '';
+  return FUSION_STATUS_LABEL_MAP[status] || status;
+}
+
 // 弹窗与抽屉状态
 const fieldPickerShow = ref(false);
 const fieldPickerTab = ref<'table' | 'model' | 'element'>('table');
@@ -129,7 +142,7 @@ const sixPublicCols = [
   { name: 'sjlyxtfldm', comment: '来源系统分类代码', type: 'VARCHAR(32)', expr: '自动回填来源分支标识' },
   { name: 'cjd', comment: '采集地行政区划代码', type: 'VARCHAR(12)', expr: "'430000'" },
   { name: 'xxrksj', comment: '信息入库时间', type: 'DATETIME', expr: 'NOW()' },
-  { name: 'sjmgjb', comment: '记录敏感级别', type: 'VARCHAR(8)', expr: '按 231 就高原则同步' },
+  { name: 'sjmgjb', comment: '记录敏感级别', type: 'VARCHAR(8)', expr: '按安全就高原则同步' },
   { name: 'bz', comment: '备注说明', type: 'VARCHAR(500)', expr: "''" }
 ];
 
@@ -1051,11 +1064,11 @@ onMounted(async () => {
               <icon-carbon-edit class="shrink-0 text-[11px] text-slate-400" />
             </button>
           </template>
-          点击配置目标 Doris 库表名、业务分层、231 密级与写入模式
+          点击配置目标 Doris 库表名、业务分层、安全密级与写入模式
         </NTooltip>
 
         <NTag v-if="task.currentVersion && task.currentVersion > 0" size="small" type="success" :bordered="false">
-          v{{ task.currentVersion }} · {{ task.status }}
+          v{{ task.currentVersion }} · {{ getFusionStatusLabel(task.status) }}
         </NTag>
       </div>
 
@@ -1081,7 +1094,7 @@ onMounted(async () => {
               <span>
                 {{
                   !compliance
-                    ? '231 待检'
+                    ? '安全待检'
                     : compliance.hasBlockingRisk
                       ? `安全提醒(${compliance.findings.length})·${compliance.recommendedSensitivityLevel}`
                       : `安全合规·${compliance.recommendedSensitivityLevel}`

@@ -412,7 +412,10 @@ const columns = computed<DataTableColumns<Api.Processing.ProcTask>>(() => [
           size="small"
           value={row.scheduleStatus === 'ONLINE'}
           disabled={
-            !canPublish.value || !row.currentVersion || row.status === 'DRAFT' || row.status === 'DRAFT_WAITING_STD'
+            (!canPublish.value && !hasAuth('processing:ops:control')) ||
+            !row.currentVersion ||
+            row.status === 'DRAFT' ||
+            row.status === 'DRAFT_WAITING_STD'
           }
           onUpdateValue={val => handleToggleSchedule(row, val)}
         />

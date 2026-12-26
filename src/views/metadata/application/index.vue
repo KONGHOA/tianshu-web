@@ -11,6 +11,7 @@ import IconCarbonLayers from '~icons/carbon/layers';
 import IconCarbonTrashCan from '~icons/carbon/trash-can';
 import { fetchBatchDeleteApplication, fetchGetApplicationList } from '@/service/api/metadata';
 import { useAppStore } from '@/store/modules/app';
+import { useThemeStore } from '@/store/modules/theme';
 import { useAuth } from '@/hooks/business/auth';
 import { useDict } from '@/hooks/business/dict';
 import { useDownload } from '@/hooks/business/download';
@@ -23,6 +24,7 @@ defineOptions({
 
 const router = useRouter();
 const appStore = useAppStore();
+const themeStore = useThemeStore();
 const { hasAuth } = useAuth();
 const { download } = useDownload();
 
@@ -564,7 +566,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-500px flex-col-stretch overflow-hidden lt-sm:overflow-auto">
+  <div
+    class="app-page-root min-h-500px flex-col-stretch overflow-hidden lt-sm:overflow-auto"
+    :class="{ 'is-dark': themeStore.darkMode }"
+  >
     <!-- 单一一体化精密仪器工作区（与「数据源管理」「元数据检索」同源设计语言） -->
     <section class="app-shell min-h-0 flex flex-1 flex-col overflow-hidden">
       <!-- 1. 精密三分组命令顶栏（统一 30px 控件高度 + 8px 同心圆角） -->
@@ -914,7 +919,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
-.dark .app-shell {
+.app-page-root.is-dark .app-shell {
   background-color: #181b22;
   border-color: rgba(255, 255, 255, 0.09);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
@@ -924,7 +929,7 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid #e5e7eb;
 }
 
-.dark .app-header {
+.app-page-root.is-dark .app-header {
   border-bottom-color: rgba(255, 255, 255, 0.09);
 }
 
@@ -933,7 +938,7 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid #e5e7eb;
 }
 
-.dark .app-sub-ribbon {
+.app-page-root.is-dark .app-sub-ribbon {
   background-color: #14171e;
   border-bottom-color: rgba(255, 255, 255, 0.09);
 }
@@ -943,7 +948,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid #e5e7eb;
 }
 
-.dark .app-footer {
+.app-page-root.is-dark .app-footer {
   background-color: #181b22;
   border-top-color: rgba(255, 255, 255, 0.09);
 }
@@ -953,8 +958,8 @@ onBeforeUnmount(() => {
   color: #596373;
 }
 
-.dark .app-muted,
-.dark :deep(.app-muted) {
+.app-page-root.is-dark .app-muted,
+.app-page-root.is-dark :deep(.app-muted) {
   color: #8b97ab;
 }
 
@@ -969,7 +974,7 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-.dark .app-count-pill {
+.app-page-root.is-dark .app-count-pill {
   background-color: rgba(255, 255, 255, 0.08);
   color: #a1adbf;
 }
@@ -991,7 +996,7 @@ onBeforeUnmount(() => {
     box-shadow 0.16s ease;
 }
 
-.dark .app-search-field {
+.app-page-root.is-dark .app-search-field {
   background-color: rgba(255, 255, 255, 0.07);
 }
 
@@ -1002,7 +1007,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 0 3px rgb(var(--primary-color) / 0.14);
 }
 
-.dark .app-search-field.is-focused {
+.app-page-root.is-dark .app-search-field.is-focused {
   background-color: #222630;
   border-color: rgb(var(--primary-color));
   box-shadow: 0 0 0 3px rgb(var(--primary-color) / 0.24);
@@ -1023,11 +1028,11 @@ onBeforeUnmount(() => {
   color: #596373;
 }
 
-.dark .app-search-input {
+.app-page-root.is-dark .app-search-input {
   color: #f1f5f9;
 }
 
-.dark .app-search-input::placeholder {
+.app-page-root.is-dark .app-search-input::placeholder {
   color: #8b97ab;
 }
 
@@ -1042,7 +1047,7 @@ onBeforeUnmount(() => {
   line-height: 1.2;
 }
 
-.dark .app-kbd {
+.app-page-root.is-dark .app-kbd {
   border-color: rgba(255, 255, 255, 0.14);
   background-color: rgba(255, 255, 255, 0.06);
   color: #8b97ab;
@@ -1058,7 +1063,7 @@ onBeforeUnmount(() => {
   background-color: rgba(15, 23, 42, 0.055);
 }
 
-.dark .app-segmented {
+.app-page-root.is-dark .app-segmented {
   background-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -1080,7 +1085,7 @@ onBeforeUnmount(() => {
     box-shadow 0.15s ease;
 }
 
-.dark .app-seg-btn {
+.app-page-root.is-dark .app-seg-btn {
   color: #a1adbf;
 }
 
@@ -1088,7 +1093,7 @@ onBeforeUnmount(() => {
   color: #111827;
 }
 
-.dark .app-seg-btn:hover:not(.is-selected) {
+.app-page-root.is-dark .app-seg-btn:hover:not(.is-selected) {
   color: #f8fafc;
 }
 
@@ -1099,7 +1104,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
 }
 
-.dark .app-seg-btn.is-selected {
+.app-page-root.is-dark .app-seg-btn.is-selected {
   background-color: #2c313d;
   color: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -1138,16 +1143,16 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
-.dark .app-cat-pill {
+.app-page-root.is-dark .app-cat-pill {
   color: #a1adbf;
 }
 
-.dark .app-cat-pill:hover:not(.is-active) {
+.app-page-root.is-dark .app-cat-pill:hover:not(.is-active) {
   background-color: rgba(255, 255, 255, 0.07);
   color: #f1f5f9;
 }
 
-.dark .app-cat-pill.is-active {
+.app-page-root.is-dark .app-cat-pill.is-active {
   border-color: rgba(255, 255, 255, 0.16);
   background-color: #242936;
   color: #ffffff;
@@ -1211,22 +1216,22 @@ onBeforeUnmount(() => {
   background-color: rgba(190, 18, 60, 0.12);
 }
 
-.dark .app-action-btn,
-.dark .app-action-icon {
+.app-page-root.is-dark .app-action-btn,
+.app-page-root.is-dark .app-action-icon {
   border-color: rgba(255, 255, 255, 0.12);
   background-color: rgba(255, 255, 255, 0.055);
   color: #a1adbf;
   box-shadow: none;
 }
 
-.dark .app-action-btn:hover:not(:disabled),
-.dark .app-action-icon:hover:not(:disabled) {
+.app-page-root.is-dark .app-action-btn:hover:not(:disabled),
+.app-page-root.is-dark .app-action-icon:hover:not(:disabled) {
   background-color: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.2);
   color: #f1f5f9;
 }
 
-.dark .app-danger-btn {
+.app-page-root.is-dark .app-danger-btn {
   border-color: rgba(248, 113, 113, 0.35);
   background-color: rgba(248, 113, 113, 0.12);
   color: #fca5a5;
@@ -1267,7 +1272,7 @@ onBeforeUnmount(() => {
   color: #4b5563;
 }
 
-.dark :deep(.app-arch-badge) {
+.app-page-root.is-dark :deep(.app-arch-badge) {
   background-color: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.12);
   color: #cbd5e1;
@@ -1282,12 +1287,12 @@ onBeforeUnmount(() => {
   background-color: #dbeafe;
 }
 
-.dark :deep(.app-ds-link) {
+.app-page-root.is-dark :deep(.app-ds-link) {
   background-color: rgba(59, 130, 246, 0.16);
   color: #60a5fa;
 }
 
-.dark :deep(.app-ds-link:hover) {
+.app-page-root.is-dark :deep(.app-ds-link:hover) {
   background-color: rgba(59, 130, 246, 0.25);
 }
 
@@ -1308,7 +1313,7 @@ onBeforeUnmount(() => {
   --n-border-color: rgba(15, 23, 42, 0.065);
 }
 
-.dark .app-data-table {
+.app-page-root.is-dark .app-data-table {
   --n-th-color: #161920;
   --n-th-text-color: #8b97ab;
   --n-td-color: #181b22;

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { fetchGetProcTaskDetail, fetchSaveProcTaskDraft } from '@/service/api/processing';
 import { fetchGetTableDetail } from '@/service/api/metadata';
+import { useAuth } from '@/hooks/business/auth';
 import ProcStep1SourceAttr from './modules/step1-source-attr.vue';
 import ProcStep2DataAlign from './modules/step2-data-align.vue';
 import ProcStep3DorisDdl from './modules/step3-doris-ddl.vue';
@@ -13,6 +14,8 @@ defineOptions({ name: 'ProcessingWizardPage' });
 
 const route = useRoute();
 const router = useRouter();
+const { hasAuth } = useAuth();
+const canSave = computed(() => hasAuth('processing:task:add') || hasAuth('processing:task:edit'));
 
 const wizardSteps = [
   { step: 1, title: '选表与属性', hint: '贴源表与表级标准属性' },
@@ -39,7 +42,7 @@ const task = ref<Api.Processing.ProcTask>({
   stdOrgLayerCode: 'DWD',
   stdShareType: 'CONDITIONAL',
   stdRetentionPeriod: 'PERMANENT',
-  stdUpdateCycleCode: 'DAILY',
+  stdUpdateCycleCode: 'T',
   includePublicCols: '1',
   includeDualTrackCols: '1',
   writeMode: 'PARTITION_OVERWRITE',
@@ -274,6 +277,11 @@ onMounted(() => {
   const id = route.query.taskId;
   if (id && typeof id === 'string') {
     loadExistingTask(id);
+    return;
+  }
+  const sourceTableId = route.query.sourceTableId;
+  if (sourceTableId && typeof sourceTableId === 'string') {
+    task.value.sourceTableId = sourceTableId;
   }
 });
 </script>
@@ -318,11 +326,23 @@ onMounted(() => {
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
-          <NButton size="small" quaternary :loading="saving" @click="saveDraft(false)">暂存草稿</NButton>
-          <div class="h-4 w-px bg-slate-200 dark:bg-neutral-700" />
+          <NButton v-if="canSave" size="small" quaternary :loading="saving" @click="saveDraft(false)">暂存草稿</NButton>
+          <div v-if="canSave" class="h-4 w-px bg-slate-200 dark:bg-neutral-700" />
           <NButton size="small" secondary :disabled="currentStep <= 1" @click="handlePrevStep">上一步</NButton>
-          <NButton v-if="currentStep < 5" size="small" type="primary" :loading="saving" @click="handleNextStep">
+          <NButton
+            v-if="currentStep < 5 && canSave"
+            size="small"
+            type="primary"
+            :loading="saving"
+            @click="handleNextStep"
+          >
             保存并下一步
+            <template #icon>
+              <icon-carbon-arrow-right />
+            </template>
+          </NButton>
+          <NButton v-else-if="currentStep < 5" size="small" secondary @click="currentStep++">
+            下一步
             <template #icon>
               <icon-carbon-arrow-right />
             </template>

@@ -99,7 +99,15 @@ async function handleRunNow() {
   try {
     const res = await fetchRunFusionTaskNow(props.task.taskId);
     if (!res.error && res.data) {
-      window.$message?.success(`融合任务执行完成（批次 ${res.data.batchNo}），状态：${res.data.status}`);
+      const statusLabelMap: Record<string, string> = {
+        SUCCESS: '成功',
+        FAILED: '失败',
+        RUNNING: '运行中',
+        CIRCUIT_BROKEN: '脏率熔断',
+        CANCELLED: '已中止'
+      };
+      const stLabel = statusLabelMap[res.data.status || ''] || res.data.status || '已完成';
+      window.$message?.success(`融合任务执行完成（批次 ${res.data.batchNo}），状态：${stLabel}`);
     }
   } finally {
     running.value = false;
@@ -144,10 +152,14 @@ watch([localTriggerMode, localCronExpr], ([tm, ce]) => {
       <div v-else class="mx-auto max-w-3xl space-y-4">
         <NCard size="small" title="多表融合发布前门禁核验" :bordered="true" class="rounded-lg">
           <div class="space-y-2.5 text-xs">
-            <div class="flex items-center justify-between rounded border border-emerald-200 bg-emerald-50/40 px-3 py-2">
+            <div
+              class="flex items-center justify-between rounded border border-emerald-200 bg-emerald-50/40 px-3 py-2 dark:border-emerald-800/60 dark:bg-emerald-950/35"
+            >
               <div>
                 <div class="font-medium">目标字段 100% 已审批标准数据元门禁（零提前占位）</div>
-                <div class="text-neutral-500">共 {{ columns.length }} 个目标业务列，发布时服务端将二次复核标准态</div>
+                <div class="text-neutral-500 dark:text-neutral-400">
+                  共 {{ columns.length }} 个目标业务列，发布时服务端将二次复核标准态
+                </div>
               </div>
               <NTag size="small" :bordered="false" :type="columns.length > 0 ? 'success' : 'error'">
                 {{ columns.length > 0 ? '已就绪' : '缺少列' }}
@@ -156,11 +168,15 @@ watch([localTriggerMode, localCronExpr], ([tm, ce]) => {
 
             <div
               class="flex items-center justify-between rounded border px-3 py-2"
-              :class="ddlReady ? 'border-emerald-200 bg-emerald-50/40' : 'border-rose-200 bg-rose-50/40'"
+              :class="
+                ddlReady
+                  ? 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-800/60 dark:bg-emerald-950/35'
+                  : 'border-rose-200 bg-rose-50/40 dark:border-rose-800/60 dark:bg-rose-950/35'
+              "
             >
               <div>
                 <div class="font-medium">目标 Doris 物理表结构对齐</div>
-                <div class="text-neutral-500">
+                <div class="text-neutral-500 dark:text-neutral-400">
                   {{
                     ddlReady
                       ? `目标表 ${ddlCfg.targetDbName}.${ddlCfg.targetTableName} 已物理创建完成`
@@ -176,12 +192,14 @@ watch([localTriggerMode, localCronExpr], ([tm, ce]) => {
             <div
               class="flex items-center justify-between rounded border px-3 py-2"
               :class="
-                compliance?.hasBlockingRisk ? 'border-amber-200 bg-amber-50/40' : 'border-emerald-200 bg-emerald-50/40'
+                compliance?.hasBlockingRisk
+                  ? 'border-amber-200 bg-amber-50/40 dark:border-amber-800/60 dark:bg-amber-950/35'
+                  : 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-800/60 dark:bg-emerald-950/35'
               "
             >
               <div>
                 <div class="font-medium">合表安全合规提示</div>
-                <div class="text-neutral-500">
+                <div class="text-neutral-500 dark:text-neutral-400">
                   参与源表 {{ compliance?.sourceTableCount || 0 }} 张 · 建议密级
                   {{ compliance?.recommendedSensitivityLevel || '04' }} · 预警
                   {{ compliance?.findings?.length || 0 }} 项

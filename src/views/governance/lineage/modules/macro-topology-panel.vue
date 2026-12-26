@@ -8,6 +8,7 @@ import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
 import '@vue-flow/controls/dist/style.css';
 import { fetchGetLineageMacroGraph } from '@/service/api/governance';
+import { useThemeStore } from '@/store/modules/theme';
 import MacroGroupNode, { type MacroNodeCardData } from '../components/macro-group-node.vue';
 
 defineOptions({ name: 'MacroTopologyPanel' });
@@ -18,6 +19,7 @@ const emit = defineEmits<{
 
 const flowId = `tianshu-macro-${Math.random().toString(36).slice(2, 9)}`;
 const { fitView } = useVueFlow(flowId);
+const themeStore = useThemeStore();
 
 const nodeTypes: Record<string, any> = {
   macroGroup: markRaw(MacroGroupNode)
@@ -105,8 +107,9 @@ function layoutMacroGraph() {
     };
   });
 
+  const dark = themeStore.darkMode;
   flowEdges.value = data.edges.map(e => {
-    const stroke = e.hasSecurityRisk ? '#f43f5e' : '#0e42d2';
+    const stroke = e.hasSecurityRisk ? (dark ? '#fb7185' : '#f43f5e') : dark ? '#60a5fa' : '#0e42d2';
     const label =
       e.columnEdgeCount > 0 ? `${e.tableEdgeCount} 表边 · ${e.columnEdgeCount} 列` : `${e.tableEdgeCount} 表边`;
     return {
@@ -121,10 +124,10 @@ function layoutMacroGraph() {
       labelStyle: {
         fontSize: '11px',
         fontWeight: e.hasSecurityRisk ? 700 : 500,
-        fill: e.hasSecurityRisk ? '#e11d48' : '#334155'
+        fill: e.hasSecurityRisk ? (dark ? '#fda4af' : '#e11d48') : dark ? '#cbd5e1' : '#334155'
       },
       labelBgStyle: {
-        fill: e.hasSecurityRisk ? '#fff1f2' : '#f8fafc',
+        fill: e.hasSecurityRisk ? (dark ? '#3a1924' : '#fff1f2') : dark ? '#1e2432' : '#f8fafc',
         fillOpacity: 0.94
       },
       labelBgPadding: [8, 4],
@@ -180,6 +183,15 @@ watch(
   { immediate: true }
 );
 
+watch(
+  () => themeStore.darkMode,
+  () => {
+    if (macroData.value) {
+      layoutMacroGraph();
+    }
+  }
+);
+
 defineExpose({ reload: loadMacro });
 </script>
 
@@ -223,7 +235,7 @@ defineExpose({ reload: loadMacro });
           class="h-full w-full"
           @edge-click="handleEdgeClick"
         >
-          <Background :gap="20" :size="1" pattern-color="#cbd5e1" />
+          <Background :gap="20" :size="1" :pattern-color="themeStore.darkMode ? '#334155' : '#cbd5e1'" />
           <Controls position="bottom-left" />
         </VueFlow>
       </NSpin>

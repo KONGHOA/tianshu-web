@@ -17,17 +17,11 @@ import process from 'node:process';
 const rootDir = process.cwd();
 const srcDir = path.join(rootDir, 'src');
 
-/** 存量 :global(.dark) 白名单上限（只减不增，接入/对账/运维/引擎已全部清零） */
-const LEGACY_SCOPED_GLOBAL_DARK_LIMITS = {
-  'src/views/metadata/components/step-test-panel.vue': 1,
-  'src/views/metadata/datasource/index.vue': 9,
-  'src/views/metadata/datasource/modules/category-tree-panel.vue': 1
-};
+/** 存量 :global(.dark) 白名单上限（全库已彻底清零，严禁新增） */
+const LEGACY_SCOPED_GLOBAL_DARK_LIMITS = {};
 
-/** 存量 v-html 白名单上限（只减不增，画布代码预览已迁移至 NCode） */
-const LEGACY_V_HTML_LIMITS = {
-  'src/views/system/user/modules/user-import-modal.vue': 1
-};
+/** 存量 v-html 白名单上限（全库已彻底清零，严禁新增） */
+const LEGACY_V_HTML_LIMITS = {};
 
 /** 仅允许在标准文档管理示例/占位提示中出现标准编号格式 */
 const GA_STD_EXAMPLE_ALLOWLIST = new Set([
@@ -78,11 +72,14 @@ for (const file of vueAndTsFiles) {
       );
     }
 
-    // 2. v-html 检查
+    // 2. v-html 与业务视图 innerHTML 检查
     const vHtmlCount = (content.match(/\bv-html\s*=/g) || []).length;
     const maxAllowedVHtml = LEGACY_V_HTML_LIMITS[rel] ?? 0;
     if (vHtmlCount > maxAllowedVHtml) {
       errors.push(`[xss-v-html] ${rel} 新增了未审批的 v-html（检测到 ${vHtmlCount}，上限 ${maxAllowedVHtml}）`);
+    }
+    if (rel.startsWith('src/views/') && /\binnerHTML\s*[:=]/.test(content)) {
+      errors.push(`[xss-inner-html] ${rel} 业务视图禁止使用 innerHTML，请改用纯文本 VNode/模板渲染`);
     }
   }
 

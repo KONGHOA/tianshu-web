@@ -8,6 +8,7 @@ import { fetchCreateOrgCategory, fetchDeleteOrgCategory, fetchUpdateOrgCategory 
 import { useAuth } from '@/hooks/business/auth';
 import { getOrgCategoryColorStyle, useOrgCategoryTree } from '@/hooks/business/org-category';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
+import { useThemeStore } from '@/store/modules/theme';
 
 defineOptions({
   name: 'CategoryTreePanel'
@@ -39,6 +40,7 @@ interface Emits {
 const emit = defineEmits<Emits>();
 
 const { hasAuth } = useAuth();
+const themeStore = useThemeStore();
 const { refresh: refreshGlobalTree } = useOrgCategoryTree(false);
 const pattern = ref('');
 const collapsedIds = ref<Set<string>>(new Set());
@@ -306,11 +308,12 @@ async function handleDelete(categoryId: CommonType.IdType) {
   <nav
     aria-label="数据组织分类"
     class="ds-cat-panel h-full flex flex-col overflow-hidden"
-    :class="
+    :class="[
+      { 'is-dark': themeStore.darkMode },
       embedded
         ? 'bg-transparent'
         : 'rd-12px border border-[var(--ds-border,#e5e7eb)] bg-[var(--ds-surface-subtle,#f8f9fb)]'
-    "
+    ]"
   >
     <!-- 顶部栏：极简 macOS Finder 侧栏标题与操作 -->
     <div class="flex shrink-0 items-center justify-between px-12px pb-6px pt-12px">
@@ -570,6 +573,32 @@ async function handleDelete(categoryId: CommonType.IdType) {
 </template>
 
 <style scoped>
+.ds-cat-panel {
+  --ds-surface: #ffffff;
+  --ds-surface-subtle: #f8f9fb;
+  --ds-surface-hover: #f3f5f8;
+  --ds-border: #e5e7eb;
+  --ds-border-strong: #d1d5db;
+  --ds-ink-primary: #111827;
+  --ds-ink-secondary: #4b5563;
+  --ds-ink-tertiary: #596373;
+  --ds-accent: #1d4ed8;
+  --ds-accent-soft: #eff4ff;
+}
+
+.ds-cat-panel.is-dark {
+  --ds-surface: #181c24;
+  --ds-surface-subtle: #14171f;
+  --ds-surface-hover: rgba(255, 255, 255, 0.06);
+  --ds-border: rgba(255, 255, 255, 0.09);
+  --ds-border-strong: rgba(255, 255, 255, 0.16);
+  --ds-ink-primary: #f1f5f9;
+  --ds-ink-secondary: #cbd5e1;
+  --ds-ink-tertiary: #94a3b8;
+  --ds-accent: #60a5fa;
+  --ds-accent-soft: rgba(59, 130, 246, 0.18);
+}
+
 .ds-cat-search :deep(.n-input-wrapper) {
   border-radius: 8px;
 }
@@ -582,7 +611,7 @@ async function handleDelete(categoryId: CommonType.IdType) {
   --n-border-hover: 1px solid var(--ds-border-strong, #d1d5db);
 }
 
-:global(.dark) .ds-cat-search {
+.ds-cat-panel.is-dark .ds-cat-search {
   --n-color: rgba(255, 255, 255, 0.06);
   --n-color-focus: #1f242e;
 }

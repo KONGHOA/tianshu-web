@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { fetchPublishProcTask, fetchRunProcTaskNow } from '@/service/api/processing';
+import { useAuth } from '@/hooks/business/auth';
 import ProcTaskTranscodeReportDrawer from '../../components/task-transcode-report-drawer.vue';
 
 defineOptions({ name: 'ProcStep5PublishSummary' });
@@ -23,6 +24,9 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const { hasAuth } = useAuth();
+const canPublishAuth = computed(() => hasAuth('processing:task:publish'));
+const canRunAuth = computed(() => hasAuth('processing:task:run'));
 const publishRemark = ref('');
 const enableScheduleImmediately = ref(props.task.triggerMode === 'CRON');
 const publishing = ref(false);
@@ -230,7 +234,14 @@ async function handleRunNow() {
           </template>
           返回任务清单
         </NButton>
-        <NButton size="small" type="primary" :loading="publishing" :disabled="!canPublish" @click="handlePublish">
+        <NButton
+          v-if="canPublishAuth"
+          size="small"
+          type="primary"
+          :loading="publishing"
+          :disabled="!canPublish"
+          @click="handlePublish"
+        >
           确认并发布正式版本
         </NButton>
       </footer>
@@ -255,7 +266,7 @@ async function handleRunNow() {
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <NButton size="small" type="primary" :loading="running" @click="handleRunNow">
+        <NButton v-if="canRunAuth" size="small" type="primary" :loading="running" @click="handleRunNow">
           <template #icon>
             <icon-carbon-play />
           </template>

@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
             <NTag v-if="dsName" size="small" :bordered="false" type="primary">{{ dsName }}</NTag>
             <NTag v-if="dsDisabled" size="small" :bordered="false" type="warning">已停用</NTag>
             <NTag size="small" :bordered="false" type="info">
-              {{ taskMeta?.schedulerMode === 'SNAILJOB' ? 'SnailJob 集群调度' : '内置调度 + Lock4j' }}
+              {{ taskMeta?.schedulerMode === 'SNAILJOB' ? '分布式集群调度' : '内置单机调度' }}
             </NTag>
           </div>
           <NTooltip v-if="hasAuth('metadata:sync:execute')" trigger="hover" :disabled="!dsDisabled">

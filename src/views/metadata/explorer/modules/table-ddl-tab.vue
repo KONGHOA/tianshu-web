@@ -26,6 +26,7 @@ const lineCount = computed(() => {
 });
 
 async function loadDdl() {
+  ddlResult.value = null;
   if (!props.tableDetail?.tableId) return;
   loading.value = true;
   try {

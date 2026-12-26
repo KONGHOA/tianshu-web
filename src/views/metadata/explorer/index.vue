@@ -943,6 +943,9 @@ const tableMoreOptions = computed<DropdownOption[]>(() => {
   if (canConfigIngestion.value) {
     opts.push({ key: 'ingestion', label: '一键配置贴源接入' });
   }
+  if (hasAuth('processing:task:add') || hasAuth('processing:task:edit')) {
+    opts.push({ key: 'processing', label: '发起标准化加工' });
+  }
   if (canOpenSyncDrawer.value) {
     opts.push({ key: 'schedule', label: '同步调度与执行流水' });
   }
@@ -958,6 +961,13 @@ function handleTableMoreSelect(key: string | number) {
   if (!tableDetail.value) return;
   if (key === 'refresh') {
     loadTableDetail(tableDetail.value.tableId, false);
+    return;
+  }
+  if (key === 'processing') {
+    router.push({
+      path: '/processing/wizard',
+      query: { sourceTableId: String(tableDetail.value.tableId) }
+    });
     return;
   }
   if (key === 'ingestion') {

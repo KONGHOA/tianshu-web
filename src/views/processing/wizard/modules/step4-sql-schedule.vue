@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { fetchCompileProcSql, fetchDryRunProcTask, fetchPreviewProcCron } from '@/service/api/processing';
+import { useAuth } from '@/hooks/business/auth';
 import ProcDryRunPreviewDrawer from './dry-run-preview-drawer.vue';
 
 defineOptions({ name: 'ProcStep4SqlSchedule' });
@@ -15,6 +16,9 @@ const emit = defineEmits<{
   (e: 'dryRunDone', result: Api.Processing.DryRunResult): void;
 }>();
 
+const { hasAuth } = useAuth();
+const canEditAuth = computed(() => hasAuth('processing:task:edit'));
+const canDryRunAuth = computed(() => hasAuth('processing:task:edit') || hasAuth('processing:task:run'));
 const compiling = ref(false);
 const dryRunning = ref(false);
 const previewingCron = ref(false);
@@ -403,13 +407,13 @@ onMounted(() => {
             <span class="h-1.5 w-1.5 rounded-full" :class="dryRunResult.success ? 'bg-emerald-500' : 'bg-rose-500'" />
             {{ dryRunResult.success ? `试跑报告 (${dryRunResult.sampleCount} 行)` : '试跑异常' }}
           </button>
-          <NButton size="small" secondary :loading="compiling" @click="handleCompileSql">
+          <NButton v-if="canEditAuth" size="small" secondary :loading="compiling" @click="handleCompileSql">
             <template #icon>
               <icon-carbon-renew />
             </template>
             重新编译
           </NButton>
-          <NButton size="small" type="primary" :loading="dryRunning" @click="handleDryRun">
+          <NButton v-if="canDryRunAuth" size="small" type="primary" :loading="dryRunning" @click="handleDryRun">
             <template #icon>
               <icon-carbon-play />
             </template>

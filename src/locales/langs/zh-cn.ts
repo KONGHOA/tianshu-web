@@ -22,7 +22,7 @@ const local: App.I18n.Schema = {
     importSize: '请上传大小不超过',
     importEnd: '的文件',
     importFormat: '且格式为',
-    importTip: '请上传大小不超过',
+    importTip: '将文件拖到此处，或点击上传',
     exportSuccess: '导出成功',
     exportFail: '导出失败',
     updateExisting: '是否更新已经存在的数据',
