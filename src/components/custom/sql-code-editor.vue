@@ -11,7 +11,7 @@ import {
   lineNumbers,
   placeholder as cmPlaceholder
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, toggleLineComment } from '@codemirror/commands';
 import {
   HighlightStyle,
   bracketMatching,
@@ -39,12 +39,21 @@ export interface SqlSchemaTableMeta {
   columns: Array<{ name: string; dataType?: string; comment?: string; pk?: boolean }>;
 }
 
+export interface SqlCursorMetrics {
+  line: number;
+  col: number;
+  selectedChars: number;
+  totalLines: number;
+}
+
 interface Props {
   modelValue: string;
   dialect?: string;
   tables?: SqlSchemaTableMeta[];
   placeholder?: string;
   readonly?: boolean;
+  borderless?: boolean;
+  autoAsciiPunctuation?: boolean;
   minHeight?: string;
   maxHeight?: string;
 }
@@ -54,6 +63,8 @@ const props = withDefaults(defineProps<Props>(), {
   tables: () => [],
   placeholder: '输入 SQL 语句，按 Ctrl/Cmd + Enter 执行当前语句或选中区域...',
   readonly: false,
+  borderless: false,
+  autoAsciiPunctuation: true,
   minHeight: '180px',
   maxHeight: '100%'
 });
@@ -63,6 +74,7 @@ const emit = defineEmits<{
   (e: 'execute', targetSql: string): void;
   (e: 'format'): void;
   (e: 'save'): void;
+  (e: 'cursorChange', metrics: SqlCursorMetrics): void;
 }>();
 
 const themeStore = useThemeStore();
@@ -74,24 +86,75 @@ const themeCompartment = new Compartment();
 const langCompartment = new Compartment();
 const readonlyCompartment = new Compartment();
 
+/** 中文全角标点映射表（仅在 SQL 代码区生效，自动避开字符串字面量与注释） */
+const CJK_PUNCTUATION_MAP: Record<string, string> = {
+  '，': ',',
+  '；': ';',
+  '（': '(',
+  '）': ')',
+  '‘': "'",
+  '’': "'",
+  '“': '"',
+  '”': '"',
+  '。': '.'
+};
+
+function isInsideStringOrComment(doc: string, pos: number): boolean {
+  let inSingle = false;
+  let inDouble = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  const limit = Math.min(pos, doc.length);
+  for (let i = 0; i < limit; i++) {
+    const ch = doc[i];
+    const next = i + 1 < limit ? doc[i + 1] : '';
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (!inSingle && !inDouble) {
+      if (ch === '-' && next === '-') {
+        inLineComment = true;
+        i++;
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        inBlockComment = true;
+        i++;
+        continue;
+      }
+    }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+  }
+  return inSingle || inDouble || inLineComment || inBlockComment;
+}
+
 const lightHighlight = HighlightStyle.define([
-  { tag: t.keyword, color: '#1d4ed8', fontWeight: '600' },
-  { tag: [t.string, t.special(t.string)], color: '#047857' },
+  { tag: t.keyword, color: '#005cc5', fontWeight: '600' },
+  { tag: [t.string, t.special(t.string)], color: '#22863a' },
   { tag: t.number, color: '#b45309' },
-  { tag: t.comment, color: '#64748b', fontStyle: 'italic' },
+  { tag: t.comment, color: '#6a737d', fontStyle: 'italic' },
   { tag: [t.operator, t.punctuation], color: '#475569' },
-  { tag: [t.variableName, t.propertyName], color: '#0f172a' },
-  { tag: t.typeName, color: '#7c3aed' }
+  { tag: [t.variableName, t.propertyName], color: '#24292e' },
+  { tag: t.typeName, color: '#6f42c1' }
 ]);
 
 const darkHighlight = HighlightStyle.define([
-  { tag: t.keyword, color: '#60a5fa', fontWeight: '600' },
-  { tag: [t.string, t.special(t.string)], color: '#34d399' },
-  { tag: t.number, color: '#fbbf24' },
-  { tag: t.comment, color: '#94a3b8', fontStyle: 'italic' },
-  { tag: [t.operator, t.punctuation], color: '#cbd5e1' },
-  { tag: [t.variableName, t.propertyName], color: '#f1f5f9' },
-  { tag: t.typeName, color: '#c084fc' }
+  { tag: t.keyword, color: '#569cd6', fontWeight: '600' },
+  { tag: [t.string, t.special(t.string)], color: '#ce9178' },
+  { tag: t.number, color: '#b5cea8' },
+  { tag: t.comment, color: '#6a9955', fontStyle: 'italic' },
+  { tag: [t.operator, t.punctuation], color: '#d4d4d4' },
+  { tag: [t.variableName, t.propertyName], color: '#e6edf3' },
+  { tag: t.typeName, color: '#4ec9b0' }
 ]);
 
 function buildThemeExtension(isDark: boolean): Extension {
@@ -101,53 +164,58 @@ function buildThemeExtension(isDark: boolean): Extension {
         height: '100%',
         minHeight: props.minHeight,
         maxHeight: props.maxHeight,
-        fontSize: '13px',
+        fontSize: '13.5px',
         fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace",
-        backgroundColor: isDark ? '#141518' : '#ffffff',
-        color: isDark ? '#e2e8f0' : '#0f172a'
+        backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
+        color: isDark ? '#e6edf3' : '#24292e'
       },
       '.cm-scroller': {
         overflow: 'auto',
-        lineHeight: '1.6'
+        lineHeight: '1.62'
       },
       '.cm-content': {
-        padding: '10px 0',
-        caretColor: isDark ? '#60a5fa' : '#2563eb'
+        padding: '8px 0',
+        caretColor: isDark ? '#60a5fa' : '#0e42d2'
       },
       '.cm-gutters': {
-        backgroundColor: isDark ? '#181a1f' : '#f8fafc',
-        color: isDark ? '#64748b' : '#94a3b8',
-        borderRight: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e2e8f0',
-        userSelect: 'none'
+        backgroundColor: isDark ? '#181a1f' : '#f6f8fa',
+        color: isDark ? '#6e7681' : '#8c959f',
+        borderRight: isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid #e5e7eb',
+        userSelect: 'none',
+        minWidth: '40px'
       },
       '.cm-activeLine': {
-        backgroundColor: isDark ? 'rgba(59,130,246,0.09)' : 'rgba(37,99,235,0.05)'
+        backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(14,66,210,0.04)'
       },
       '.cm-activeLineGutter': {
-        backgroundColor: isDark ? 'rgba(59,130,246,0.14)' : 'rgba(37,99,235,0.08)',
-        color: isDark ? '#e2e8f0' : '#1e293b'
+        backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(14,66,210,0.07)',
+        color: isDark ? '#e6edf3' : '#1f2328'
+      },
+      '&.cm-focused': {
+        outline: 'none'
       },
       '&.cm-focused .cm-selectionBackground, ::selection': {
-        backgroundColor: isDark ? 'rgba(96,165,250,0.28)' : 'rgba(37,99,235,0.18)'
+        backgroundColor: isDark ? 'rgba(38,79,120,0.85)' : 'rgba(173,214,255,0.65)'
       },
       '.cm-tooltip.cm-tooltip-autocomplete': {
-        backgroundColor: isDark ? '#1e222a' : '#ffffff',
-        border: isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid #cbd5e1',
-        borderRadius: '8px',
-        boxShadow: '0 8px 24px rgba(15,23,42,0.18)'
+        backgroundColor: isDark ? '#1c1f26' : '#ffffff',
+        border: isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid #d0d7de',
+        borderRadius: '6px',
+        boxShadow: '0 8px 24px rgba(15,23,42,0.2)'
       },
       '.cm-tooltip-autocomplete ul li': {
         padding: '4px 10px',
-        color: isDark ? '#e2e8f0' : '#0f172a'
+        color: isDark ? '#e6edf3' : '#24292e',
+        fontSize: '12.5px'
       },
       '.cm-tooltip-autocomplete ul li[aria-selected]': {
-        backgroundColor: isDark ? '#2563eb' : '#eff6ff',
-        color: isDark ? '#ffffff' : '#1d4ed8'
+        backgroundColor: isDark ? '#0e42d2' : '#eff6ff',
+        color: isDark ? '#ffffff' : '#0e42d2'
       },
       '.cm-completionDetail': {
         marginLeft: '8px',
         fontSize: '11px',
-        opacity: '0.78'
+        opacity: '0.76'
       }
     },
     { dark: isDark }
@@ -286,6 +354,37 @@ function insertText(snippet: string) {
   view.focus();
 }
 
+/** 一键切换选中文本或当前词大小写（对标 Chat2DB Ctrl+Shift+U） */
+function toggleCase() {
+  if (!view || props.readonly) return false;
+  const sel = view.state.selection.main;
+  let from = sel.from;
+  let to = sel.to;
+  if (sel.empty) {
+    const word = view.state.wordAt(sel.head);
+    if (!word) return false;
+    from = word.from;
+    to = word.to;
+  }
+  const text = view.state.sliceDoc(from, to);
+  if (!text) return false;
+  const toggled = text === text.toUpperCase() ? text.toLowerCase() : text.toUpperCase();
+  view.dispatch({
+    changes: { from, to, insert: toggled },
+    selection: { anchor: from, head: from + toggled.length }
+  });
+  view.focus();
+  return true;
+}
+
+/** 快速切换行注释（对标 Ctrl+/） */
+function toggleComment() {
+  if (!view || props.readonly) return false;
+  const ok = toggleLineComment(view);
+  view.focus();
+  return ok;
+}
+
 /** 将剪贴板多行文本转换为标准 SQL IN 列表（'v1', 'v2'）插入光标位置 */
 async function pasteAsInClause(): Promise<number> {
   if (!navigator.clipboard?.readText) return 0;
@@ -304,16 +403,42 @@ function focus() {
   view?.focus();
 }
 
+function emitCursorMetrics(state: EditorState) {
+  const sel = state.selection.main;
+  const lineObj = state.doc.lineAt(sel.head);
+  emit('cursorChange', {
+    line: lineObj.number,
+    col: sel.head - lineObj.from + 1,
+    selectedChars: Math.abs(sel.to - sel.from),
+    totalLines: state.doc.lines
+  });
+}
+
 defineExpose({
   getSelectedText,
   getStatementAtCursor,
   insertText,
   pasteAsInClause,
+  toggleCase,
+  toggleComment,
   focus
 });
 
 onMounted(() => {
   if (!containerRef.value) return;
+
+  const autoAsciiHandler = EditorView.inputHandler.of((edView, from, to, text) => {
+    if (!props.autoAsciiPunctuation || props.readonly || text.length !== 1) return false;
+    const mapped = CJK_PUNCTUATION_MAP[text];
+    if (!mapped) return false;
+    if (isInsideStringOrComment(edView.state.doc.toString(), from)) return false;
+    edView.dispatch({
+      changes: { from, to, insert: mapped },
+      selection: { anchor: from + mapped.length }
+    });
+    return true;
+  });
+
   const customKeymap = keymap.of([
     {
       key: 'Mod-Enter',
@@ -335,6 +460,10 @@ onMounted(() => {
         emit('save');
         return true;
       }
+    },
+    {
+      key: 'Mod-Shift-u',
+      run: () => toggleCase()
     }
   ]);
 
@@ -342,6 +471,7 @@ onMounted(() => {
     doc: props.modelValue || '',
     extensions: [
       customKeymap,
+      autoAsciiHandler,
       lineNumbers(),
       highlightActiveLineGutter(),
       highlightActiveLine(),
@@ -368,6 +498,9 @@ onMounted(() => {
         if (update.docChanged && !syncingFromProp) {
           emit('update:modelValue', update.state.doc.toString());
         }
+        if (update.selectionSet || update.docChanged) {
+          emitCursorMetrics(update.state);
+        }
       })
     ]
   });
@@ -376,6 +509,7 @@ onMounted(() => {
     state,
     parent: containerRef.value
   });
+  emitCursorMetrics(view.state);
 });
 
 watch(
@@ -429,6 +563,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="containerRef"
-    class="sql-cm-editor h-full w-full overflow-hidden rd-8px border border-slate-200/85 dark:border-white/10"
+    class="sql-cm-editor h-full w-full overflow-hidden"
+    :class="borderless ? '' : 'rd-8px border border-slate-200/85 dark:border-white/10'"
   />
 </template>

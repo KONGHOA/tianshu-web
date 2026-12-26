@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from 'vue';
 import { NButton, NInput, NTag, NTooltip, useMessage } from 'naive-ui';
-import type { DataTableColumns } from 'naive-ui';
+import type { DataTableColumns, DropdownOption } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import jsonLang from 'highlight.js/lib/languages/json';
 import sqlLang from 'highlight.js/lib/languages/sql';
@@ -15,30 +15,66 @@ defineOptions({
 hljs.registerLanguage('json', jsonLang);
 hljs.registerLanguage('sql', sqlLang);
 
+export interface RowInspectPayload {
+  row: Record<string, any>;
+  colName: string;
+  cellValue: any;
+  rowIndex: number;
+}
+
 interface Props {
+  mode?: 'sql' | 'table';
   results: Api.Workbench.StatementResult[];
   loading: boolean;
   canExport: boolean;
   exporting: boolean;
   canEdit?: boolean;
+  canUseAi?: boolean;
   dsId?: CommonType.IdType | null;
   dbName?: string;
   schemaName?: string;
+  tableName?: string;
   dialect?: string;
+  accentColor?: string;
+  whereClause?: string;
+  orderByClause?: string;
+  pageSize?: number;
+  pageSizeOptions?: { label: string; value: number }[];
+  codeMode?: Api.Workbench.CodeMode;
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  mode: 'sql',
   canEdit: false,
+  canUseAi: false,
   dsId: null,
   dbName: '',
   schemaName: '',
-  dialect: 'postgresql'
+  tableName: '',
+  dialect: 'postgresql',
+  accentColor: '#0e42d2',
+  whereClause: '',
+  orderByClause: '',
+  pageSize: 200,
+  pageSizeOptions: () => [
+    { label: '50 行/页', value: 50 },
+    { label: '200 行/页', value: 200 },
+    { label: '500 行/页', value: 500 }
+  ],
+  codeMode: '0'
 });
 
 const emit = defineEmits<{
   (e: 'changePage', statementIndex: number, pageNum: number): void;
   (e: 'export', statement: Api.Workbench.StatementResult, format: Api.Workbench.ExportFormat): void;
   (e: 'openChanges'): void;
+  (e: 'inspectRow', payload: RowInspectPayload): void;
+  (e: 'aiDiagnose', sql: string, errorMsg: string): void;
+  (e: 'openBi', sql: string): void;
+  (e: 'refreshTable', whereClause: string, orderByClause: string, pageNum: number): void;
+  (e: 'convertTableToSql', sql: string): void;
+  (e: 'update:pageSize', size: number): void;
+  (e: 'update:codeMode', codeMode: Api.Workbench.CodeMode): void;
 }>();
 
 const message = useMessage();
@@ -46,11 +82,43 @@ const activeTab = ref('0');
 const filterKeyword = ref('');
 const selectedColName = ref<string | null>(null);
 
-// 单元格/行详情检查抽屉
-const inspectorVisible = ref(false);
-const inspectedRow = ref<Record<string, any> | null>(null);
-const inspectedCol = ref('');
-const inspectedVal = ref<any>(null);
+// 表头元数据显隐开关（对标 Chat2DB ResultSet 设置）
+const showColTypes = ref(true);
+const showColComments = ref(false);
+
+// 结果集 Pin 固定（保留在下次重跑不被覆盖）
+const pinnedResults = ref<Api.Workbench.StatementResult[]>([]);
+
+// TableData 模式专属 WHERE / ORDER BY 快捷过滤输入
+const localWhere = ref(props.whereClause || '');
+const localOrderBy = ref(props.orderByClause || '');
+
+watch(
+  () => props.whereClause,
+  v => {
+    localWhere.value = v || '';
+  }
+);
+watch(
+  () => props.orderByClause,
+  v => {
+    localOrderBy.value = v || '';
+  }
+);
+
+// 单元格右键菜单状态（Chat2DB 8 格式复制与行操作）
+const ctxMenuShow = ref(false);
+const ctxMenuX = ref(0);
+const ctxMenuY = ref(0);
+const ctxRow = ref<Record<string, any> | null>(null);
+const ctxRowIdx = ref(-1);
+const ctxColName = ref('');
+
+// 结果 Tab 右键 Pin 菜单
+const tabMenuShow = ref(false);
+const tabMenuX = ref(0);
+const tabMenuY = ref(0);
+const tabMenuKey = ref('');
 
 // Phase 2：行内受控数据编辑与 DML 变更单预览
 const editMode = ref(false);
@@ -69,23 +137,41 @@ function resetEditState() {
   dmlPreview.value = null;
 }
 
+const combinedResults = computed(() => {
+  const pinnedList = pinnedResults.value.map((r, i) => ({
+    key: `pin_${i}`,
+    pinned: true,
+    item: r
+  }));
+  const liveList = (props.results || []).map((r, i) => ({
+    key: `live_${i}`,
+    pinned: false,
+    item: r
+  }));
+  return [...pinnedList, ...liveList];
+});
+
 watch(
   () => props.results,
   list => {
     if (list && list.length > 0) {
-      activeTab.value = '0';
+      activeTab.value = 'live_0';
       filterKeyword.value = '';
       selectedColName.value = null;
+    } else if (pinnedResults.value.length > 0) {
+      activeTab.value = 'pin_0';
     }
     resetEditState();
   }
 );
 
 const activeResult = computed<Api.Workbench.StatementResult | null>(() => {
-  if (!props.results.length) return null;
+  if (props.mode === 'table') {
+    return props.results[0] || null;
+  }
   if (activeTab.value === 'logs') return null;
-  const idx = Number(activeTab.value);
-  return props.results[idx] || props.results[0];
+  const hit = combinedResults.value.find(entry => entry.key === activeTab.value);
+  return hit ? hit.item : combinedResults.value[0]?.item || null;
 });
 
 const filteredRows = computed(() => {
@@ -132,40 +218,14 @@ const columnAggregate = computed(() => {
   };
 });
 
-const formattedInspectorJson = computed(() => {
-  if (inspectedVal.value === null || inspectedVal.value === undefined) return 'NULL';
-  const raw = String(inspectedVal.value);
-  const trimmed = raw.trim();
-  if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-    try {
-      return JSON.stringify(JSON.parse(trimmed), null, 2);
-    } catch {
-      return raw;
-    }
-  }
-  return raw;
-});
-
-const isInspectorJson = computed(() => {
-  if (inspectedVal.value === null || inspectedVal.value === undefined) return false;
-  const trimmed = String(inspectedVal.value).trim();
-  if (!((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']')))) {
-    return false;
-  }
-  try {
-    JSON.parse(trimmed);
-    return true;
-  } catch {
-    return false;
-  }
-});
-
-function openCellInspector(row: Record<string, any>, colName: string) {
-  inspectedRow.value = row;
-  inspectedCol.value = colName;
-  inspectedVal.value = row[colName];
+function openCellInspector(row: Record<string, any>, colName: string, rowIdx: number) {
   selectedColName.value = colName;
-  inspectorVisible.value = true;
+  emit('inspectRow', {
+    row,
+    colName,
+    cellValue: row[colName],
+    rowIndex: rowIdx
+  });
 }
 
 const activePkCols = computed(() => {
@@ -242,8 +302,8 @@ async function handlePreviewInlineDml() {
     const row = filteredRows.value[rowIdx];
     if (!row) continue;
     const pk: Record<string, any> = {};
-    for (const pkCol of activePkCols.value) pk[pkCol] = row[pkCol];
     const beforeValues: Record<string, any> = {};
+    for (const pkCol of activePkCols.value) pk[pkCol] = row[pkCol];
     for (const k of Object.keys(changes)) beforeValues[k] = row[k];
     updates.push({ pkValues: pk, beforeValues, afterValues: changes });
   }
@@ -275,18 +335,18 @@ async function handleSubmitDmlTicket() {
   try {
     const { data, error } = await fetchSubmitChangeTicket({
       ticketType: 'DML_EDIT',
-      title: `行内受控编辑 · ${activeSingleTable.value} (${dmlPreview.value.updateCount}改/${dmlPreview.value.deleteCount}删)`,
+      title: `行内受控数据修改 · ${activeSingleTable.value} (${dmlPreview.value.updateCount}改/${dmlPreview.value.deleteCount}删)`,
       dsId: props.dsId,
       dbName: props.dbName || undefined,
       schemaName: props.schemaName || undefined,
       tableName: activeSingleTable.value,
-      orgLayerCode: dmlPreview.value.orgLayerCode,
+      orgLayerCode: dmlPreview.value.orgLayerCode || '',
       sqlScript: dmlPreview.value.generatedSql,
       beforeAfterDiffJson: JSON.stringify(dmlPreview.value.diffRows || []),
-      submitReason: dmlSubmitReason.value.trim() || '工作台行内受控数据更正'
+      submitReason: dmlSubmitReason.value.trim() || '工作台受控行内编辑数据修订'
     });
     if (!error && data) {
-      message.success(`已提交写变更审批单 ${data.ticketNo}，审核通过后可原子执行`);
+      message.success(`已提交写变更审批单 ${data.ticketNo}，审批通过后将原子事务执行`);
       dmlPreviewVisible.value = false;
       resetEditState();
       emit('openChanges');
@@ -296,198 +356,344 @@ async function handleSubmitDmlTicket() {
   }
 }
 
-const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
-  const res = activeResult.value;
-  if (!res || !res.columns?.length) return [];
+function sqlLiteral(v: any): string {
+  if (v === null || v === undefined) return 'NULL';
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return `'${String(v).replace(/'/g, "''")}'`;
+}
 
-  const rowIdxCol: DataTableColumns<Record<string, any>>[number] = {
-    title: '#',
-    key: '__row_idx',
-    width: editMode.value ? 78 : 52,
-    fixed: 'left',
-    align: 'right',
-    render: (_row, idx) => {
-      const numEl = h(
-        'span',
-        { class: 'text-11px text-slate-500 tabular-nums dark:text-slate-400' },
-        String((res.pageNum - 1) * res.pageSize + idx + 1)
-      );
-      if (!editMode.value) return numEl;
-      const markedDel = deletedRowIndices.value.includes(idx);
-      return h('div', { class: 'flex items-center justify-end gap-4px' }, [
-        numEl,
-        h(
-          NButton,
-          {
-            size: 'tiny',
-            quaternary: true,
-            type: markedDel ? 'warning' : 'error',
-            onClick: () => toggleMarkRowDelete(idx)
-          },
-          () => (markedDel ? '撤删' : '删')
-        )
-      ]);
-    }
-  };
+function formatRowsAs(rows: Record<string, any>[], cols: Api.Workbench.ColumnHeader[], formatKey: string): string {
+  const tableName = activeResult.value?.hitTables?.[0] || props.tableName || 'target_table';
+  const colNames = cols.map(c => c.name);
+  const pkCol = cols.find(c => c.primaryKey)?.name || colNames[0];
 
-  const dataCols: DataTableColumns<Record<string, any>> = res.columns.map(col => ({
-    key: col.name,
-    minWidth: Math.min(260, Math.max(120, col.name.length * 10 + 48)),
-    resizable: true,
-    ellipsis: editMode.value ? false : { tooltip: true },
-    title: () =>
-      h(
-        'div',
-        {
-          class:
-            'flex cursor-pointer flex-col gap-1px select-none ' +
-            (selectedColName.value === col.name ? 'text-blue-600 dark:text-sky-400' : ''),
-          onClick: () => {
-            selectedColName.value = selectedColName.value === col.name ? null : col.name;
-          }
-        },
-        [
-          h('div', { class: 'flex items-center gap-4px text-12px font-600' }, [
-            col.primaryKey ? h('span', { class: 'text-amber-500', title: '主键' }, '🔑') : null,
-            h('span', { class: 'truncate font-mono' }, col.name),
-            col.masked
-              ? h(
-                  NTooltip,
-                  { trigger: 'hover' },
-                  {
-                    trigger: () => h(NTag, { size: 'tiny', bordered: false, type: 'warning' }, () => '脱敏'),
-                    default: () => `已自动动态脱敏 (${col.maskStrategy})`
-                  }
-                )
-              : null
-          ]),
-          h(
-            'div',
-            { class: 'truncate text-10px font-400 text-slate-500 dark:text-slate-400' },
-            col.comment ? `${col.comment} · ${col.dataType}` : col.dataType || 'TEXT'
-          )
-        ]
-      ),
-    render: (row, rowIdx) => {
-      const val = row[col.name];
-      const markedDel = deletedRowIndices.value.includes(rowIdx);
-      if (editMode.value && !col.primaryKey && !col.masked && !markedDel) {
-        const editedVal = dirtyCells.value[rowIdx]?.[col.name];
-        const isDirty = editedVal !== undefined;
-        return h(NInput, {
-          size: 'tiny',
-          value: isDirty ? editedVal : val === null || val === undefined ? '' : String(val),
-          placeholder: 'NULL',
-          class: isDirty ? 'font-mono !bg-amber-50/80 dark:!bg-amber-500/15' : 'font-mono',
-          'onUpdate:value': (next: string) => updateDirtyCell(rowIdx, col.name, val, next)
-        });
-      }
-      if (val === null || val === undefined) {
-        return h(
-          'span',
-          { class: markedDel ? 'line-through text-rose-400 italic' : 'italic text-slate-400 dark:text-slate-500' },
-          'NULL'
-        );
-      }
-      const text = String(val);
-      return h(
-        'span',
-        {
-          class: markedDel
-            ? 'line-through font-mono text-12px text-rose-500 dark:text-rose-400'
-            : 'cursor-pointer font-mono text-12px hover:text-blue-600 dark:hover:text-sky-400',
-          title: '双击查看完整单元格与行详情',
-          onDblclick: () => openCellInspector(row, col.name)
-        },
-        text.length > 160 ? `${text.slice(0, 160)}...` : text
-      );
-    }
-  }));
-
-  return [rowIdxCol, ...dataCols];
-});
-
-const tableScrollX = computed(() => {
-  const cols = activeResult.value?.columns || [];
-  return Math.max(760, 60 + cols.length * 165);
-});
-
-const copyOptions = [
-  { label: '复制为 TSV（粘贴到 Excel）', key: 'TSV' },
-  { label: '复制为 JSON 数组', key: 'JSON' },
-  { label: '复制为 INSERT SQL', key: 'INSERT' },
-  { label: '复制为 Markdown 表格', key: 'MARKDOWN' },
-  { label: '复制选中列为 SQL IN (...)', key: 'IN_VALUES' }
-];
-
-const exportOptions = [
-  { label: '导出 CSV (.csv)', key: 'CSV' },
-  { label: '导出 Excel (.xlsx)', key: 'XLSX' },
-  { label: '导出 JSON (.json)', key: 'JSON' },
-  { label: '导出 INSERT SQL (.sql)', key: 'INSERT' },
-  { label: '导出 Markdown (.md)', key: 'MARKDOWN' },
-  { label: '导出标准交换包 (.zip + .bcp)', key: 'BCP_ZIP' }
-];
-
-async function handleCopyFormat(fmt: string) {
-  const res = activeResult.value;
-  if (!res || !filteredRows.value.length) {
-    message.warning('当前结果集为空');
-    return;
+  if (formatKey === 'TSV') {
+    return rows.map(r => colNames.map(c => String(r[c] ?? '')).join('\t')).join('\n');
   }
-  const cols = res.columns.map(c => c.name);
-  const rows = filteredRows.value;
-  let output = '';
-
-  if (fmt === 'TSV') {
-    const lines = [cols.join('\t')];
-    for (const r of rows) {
-      lines.push(cols.map(c => (r[c] == null ? '' : String(r[c]).replace(/[\t\r\n]+/g, ' '))).join('\t'));
-    }
-    output = lines.join('\n');
-  } else if (fmt === 'JSON') {
-    output = JSON.stringify(rows, null, 2);
-  } else if (fmt === 'INSERT') {
-    const tbl = res.hitTables?.[0] || 'target_table';
-    const colClause = cols.map(c => `"${c}"`).join(', ');
-    output = rows
+  if (formatKey === 'TSV_WITH_HEADER') {
+    const header = colNames.join('\t');
+    const body = rows.map(r => colNames.map(c => String(r[c] ?? '')).join('\t'));
+    return [header, ...body].join('\n');
+  }
+  if (formatKey === 'JSON') {
+    return JSON.stringify(rows, null, 2);
+  }
+  if (formatKey === 'MARKDOWN') {
+    const header = `| ${colNames.join(' | ')} |`;
+    const sep = `| ${colNames.map(() => '---').join(' | ')} |`;
+    const body = rows.map(r => `| ${colNames.map(c => String(r[c] ?? '').replace(/\|/g, '\\|')).join(' | ')} |`);
+    return [header, sep, ...body].join('\n');
+  }
+  if (formatKey === 'INSERT') {
+    return rows
+      .map(
+        r =>
+          `INSERT INTO ${tableName} (${colNames.join(', ')}) VALUES (${colNames.map(c => sqlLiteral(r[c])).join(', ')});`
+      )
+      .join('\n');
+  }
+  if (formatKey === 'UPDATE') {
+    return rows
       .map(r => {
-        const vals = cols
-          .map(c => {
-            const v = r[c];
-            if (v === null || v === undefined) return 'NULL';
-            if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-            return `'${String(v).replace(/'/g, "''")}'`;
-          })
+        const sets = colNames
+          .filter(c => c !== pkCol)
+          .map(c => `${c} = ${sqlLiteral(r[c])}`)
           .join(', ');
-        return `INSERT INTO ${tbl} (${colClause}) VALUES (${vals});`;
+        return `UPDATE ${tableName} SET ${sets || `${pkCol} = ${sqlLiteral(r[pkCol])}`} WHERE ${pkCol} = ${sqlLiteral(r[pkCol])};`;
       })
       .join('\n');
-  } else if (fmt === 'MARKDOWN') {
-    const lines = [
-      `| ${cols.join(' | ')} |`,
-      `| ${cols.map(() => '---').join(' | ')} |`,
-      ...rows.map(
-        r =>
-          `| ${cols.map(c => (r[c] == null ? '' : String(r[c]).replace(/\|/g, '\\|').replace(/\r?\n/g, ' '))).join(' | ')} |`
-      )
-    ];
-    output = lines.join('\n');
-  } else if (fmt === 'IN_VALUES') {
-    const targetCol = selectedColName.value || cols[0];
-    const uniq = Array.from(
-      new Set(rows.map(r => r[targetCol]).filter(v => v !== null && v !== undefined && String(v).trim() !== ''))
-    );
-    output = uniq.map(v => `'${String(v).replace(/'/g, "''")}'`).join(', ');
   }
+  if (formatKey === 'WHERE') {
+    return rows.map(r => colNames.map(c => `${c} = ${sqlLiteral(r[c])}`).join(' AND ')).join('\nOR ');
+  }
+  // IN
+  const col = ctxColName.value || selectedColName.value || colNames[0];
+  const uniq = Array.from(new Set(rows.map(r => r[col]).filter(v => v !== null && v !== undefined && v !== '')));
+  return uniq.map(v => sqlLiteral(v)).join(', ');
+}
 
+async function copyText(text: string, tip: string) {
   try {
-    await navigator.clipboard.writeText(output);
-    message.success(`已复制 ${rows.length} 行数据到剪贴板`);
+    await navigator.clipboard.writeText(text);
+    message.success(tip);
   } catch {
     message.error('浏览器剪贴板写入受限，请改用离线导出');
   }
 }
+
+async function handleCopyFormat(key: string) {
+  const res = activeResult.value;
+  if (!res || !filteredRows.value.length) return;
+  const output = formatRowsAs(filteredRows.value, res.columns || [], key);
+  await copyText(output, `已复制 ${filteredRows.value.length} 行 (${key})`);
+}
+
+// 单元格右键菜单项（Chat2DB 风格 8 格式复制 + 行详情 + 设 NULL）
+const cellContextMenuOptions = computed<DropdownOption[]>(() => {
+  const opts: DropdownOption[] = [
+    { label: '查看行详情（右侧检视）', key: 'inspect_row' },
+    { label: '复制单元格值', key: 'copy_cell' },
+    {
+      label: '复制当前行为',
+      key: 'copy_row_group',
+      children: [
+        { label: 'INSERT SQL', key: 'row_INSERT' },
+        { label: 'UPDATE SQL', key: 'row_UPDATE' },
+        { label: 'WHERE 条件', key: 'row_WHERE' },
+        { label: 'SQL IN 值', key: 'row_IN' },
+        { label: 'Tab 分隔 (TSV)', key: 'row_TSV' },
+        { label: '表头 + 数据 (TSV)', key: 'row_TSV_WITH_HEADER' },
+        { label: 'Markdown 表格', key: 'row_MARKDOWN' },
+        { label: 'JSON 对象', key: 'row_JSON' }
+      ]
+    }
+  ];
+  if (editMode.value) {
+    opts.push(
+      { type: 'divider', key: 'div_edit' },
+      { label: '当前格设为 NULL', key: 'set_null' },
+      { label: '标记 / 取消删除整行', key: 'toggle_del_row' }
+    );
+  }
+  return opts;
+});
+
+function openCellContextMenu(e: MouseEvent, row: Record<string, any>, colName: string, rowIdx: number) {
+  e.preventDefault();
+  e.stopPropagation();
+  ctxRow.value = row;
+  ctxColName.value = colName;
+  ctxRowIdx.value = rowIdx;
+  selectedColName.value = colName;
+  ctxMenuX.value = e.clientX;
+  ctxMenuY.value = e.clientY;
+  ctxMenuShow.value = true;
+}
+
+async function handleCellContextSelect(key: string) {
+  ctxMenuShow.value = false;
+  const row = ctxRow.value;
+  const col = ctxColName.value;
+  const idx = ctxRowIdx.value;
+  const res = activeResult.value;
+  if (!row || !res) return;
+
+  if (key === 'inspect_row') {
+    openCellInspector(row, col, idx);
+    return;
+  }
+  if (key === 'copy_cell') {
+    const val = row[col];
+    await copyText(val === null || val === undefined ? 'NULL' : String(val), `已复制字段 ${col}`);
+    return;
+  }
+  if (key === 'set_null') {
+    updateDirtyCell(idx, col, row[col], '');
+    message.info(`已将第 ${idx + 1} 行 [${col}] 标记为空值`);
+    return;
+  }
+  if (key === 'toggle_del_row') {
+    toggleMarkRowDelete(idx);
+    return;
+  }
+  if (key.startsWith('row_')) {
+    const fmt = key.slice(4);
+    const out = formatRowsAs([row], res.columns || [], fmt);
+    await copyText(out, `已复制第 ${idx + 1} 行 (${fmt})`);
+  }
+}
+
+// 结果 Tab 右键 Pin 固定菜单
+function openResultTabMenu(e: MouseEvent, key: string) {
+  e.preventDefault();
+  tabMenuKey.value = key;
+  tabMenuX.value = e.clientX;
+  tabMenuY.value = e.clientY;
+  tabMenuShow.value = true;
+}
+
+const tabContextMenuOptions = computed<DropdownOption[]>(() => {
+  const isPinned = tabMenuKey.value.startsWith('pin_');
+  return [{ label: isPinned ? '取消固定结果集' : '固定结果集（重跑不覆盖）', key: 'toggle_pin' }];
+});
+
+function handleResultTabMenuSelect(key: string) {
+  tabMenuShow.value = false;
+  if (key !== 'toggle_pin') return;
+  const entry = combinedResults.value.find(x => x.key === tabMenuKey.value);
+  if (!entry) return;
+  if (entry.pinned) {
+    const idx = Number(tabMenuKey.value.replace('pin_', ''));
+    pinnedResults.value.splice(idx, 1);
+    activeTab.value = combinedResults.value[0]?.key || 'logs';
+    message.info('已取消固定该结果集');
+  } else {
+    pinnedResults.value = [...pinnedResults.value, entry.item].slice(-5);
+    activeTab.value = `pin_${pinnedResults.value.length - 1}`;
+    message.success('已固定该结果集，重跑查询不会覆盖');
+  }
+}
+
+const copyOptions: DropdownOption[] = [
+  { label: '复制表头 + 数据 (TSV)', key: 'TSV_WITH_HEADER' },
+  { label: '复制纯数据 (TSV)', key: 'TSV' },
+  { label: '复制为 JSON 数组', key: 'JSON' },
+  { label: '复制为 INSERT SQL', key: 'INSERT' },
+  { label: '复制为 UPDATE SQL', key: 'UPDATE' },
+  { label: '复制为 WHERE 条件', key: 'WHERE' },
+  { label: '复制为 Markdown 表格', key: 'MARKDOWN' },
+  { label: '复制选中列为 SQL IN (...)', key: 'IN' }
+];
+
+const exportOptions: DropdownOption[] = [
+  { label: 'CSV 表格 (.csv)', key: 'CSV' },
+  { label: 'Excel 工作簿 (.xlsx)', key: 'XLSX' },
+  { label: 'JSON 结构 (.json)', key: 'JSON' },
+  { label: 'INSERT SQL 脚本 (.sql)', key: 'INSERT' },
+  { label: 'Markdown 文档 (.md)', key: 'MARKDOWN' },
+  { label: '标准数据交换压缩包 (.zip)', key: 'BCP_ZIP' }
+];
+
+const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
+  const res = activeResult.value;
+  if (!res || !res.columns) return [];
+
+  const cols: DataTableColumns<Record<string, any>> = [
+    {
+      title: '#',
+      key: '__wb_rownum__',
+      width: 46,
+      fixed: 'left',
+      align: 'right',
+      render: (_row, idx) =>
+        h(
+          'span',
+          {
+            class: 'select-none text-11px text-slate-400 tabular-nums dark:text-slate-500'
+          },
+          String((res.pageNum - 1) * res.pageSize + idx + 1)
+        )
+    }
+  ];
+
+  if (editMode.value) {
+    cols.push({
+      title: '删',
+      key: '__wb_edit_del__',
+      width: 44,
+      fixed: 'left',
+      align: 'center',
+      render: (_row, idx) => {
+        const marked = deletedRowIndices.value.includes(idx);
+        return h(
+          NButton,
+          {
+            size: 'tiny',
+            quaternary: !marked,
+            type: marked ? 'error' : 'default',
+            onClick: () => toggleMarkRowDelete(idx)
+          },
+          () => (marked ? '撤' : '×')
+        );
+      }
+    });
+  }
+
+  for (const col of res.columns) {
+    const isSelected = selectedColName.value === col.name;
+    cols.push({
+      key: col.name,
+      width: Math.min(260, Math.max(120, (col.name.length + 4) * 10)),
+      ellipsis: false,
+      title: () =>
+        h(
+          'div',
+          {
+            class: `cursor-pointer select-none leading-tight ${isSelected ? 'text-blue-600 dark:text-sky-400' : ''}`,
+            onClick: () => {
+              selectedColName.value = selectedColName.value === col.name ? null : col.name;
+            }
+          },
+          [
+            h('div', { class: 'flex items-center gap-4px' }, [
+              col.primaryKey ? h('span', { class: 'text-10px text-amber-500 font-700', title: '主键' }, 'PK') : null,
+              h('span', { class: 'truncate text-12px font-600' }, col.name),
+              col.masked
+                ? h(
+                    NTooltip,
+                    { trigger: 'hover' },
+                    {
+                      trigger: () =>
+                        h(
+                          'span',
+                          { class: 'rd-3px bg-amber-500/15 px-3px text-10px text-amber-600 dark:text-amber-400' },
+                          '脱'
+                        ),
+                      default: () => `已自动动态脱敏 (${col.maskStrategy || '安全脱敏'})`
+                    }
+                  )
+                : null
+            ]),
+            showColTypes.value && col.dataType
+              ? h(
+                  'div',
+                  { class: 'mt-1px truncate text-10.5px text-blue-600/80 font-mono dark:text-sky-400/80' },
+                  col.dataType
+                )
+              : null,
+            showColComments.value && col.comment
+              ? h(
+                  'div',
+                  { class: 'mt-1px truncate text-10.5px text-slate-400 font-400 dark:text-slate-500' },
+                  col.comment
+                )
+              : null
+          ]
+        ),
+      render: (row, rowIdx) => {
+        const isDeletedRow = deletedRowIndices.value.includes(rowIdx);
+        const origVal = row[col.name];
+        const dirtyVal = dirtyCells.value[rowIdx]?.[col.name];
+        const hasDirty = dirtyVal !== undefined;
+
+        if (editMode.value && !col.primaryKey && !col.masked && !isDeletedRow) {
+          return h(NInput, {
+            size: 'tiny',
+            value: hasDirty ? dirtyVal : origVal === null || origVal === undefined ? '' : String(origVal),
+            placeholder: origVal === null || origVal === undefined ? 'NULL' : '',
+            class: hasDirty ? '!bg-amber-50 dark:!bg-amber-500/15' : '',
+            onUpdateValue: (val: string) => updateDirtyCell(rowIdx, col.name, origVal, val)
+          });
+        }
+
+        const isNull = origVal === null || origVal === undefined;
+        const display = isNull ? 'NULL' : String(origVal);
+        return h(
+          'div',
+          {
+            class: `h-22px truncate font-mono text-12px leading-22px cursor-pointer ${
+              isDeletedRow
+                ? 'line-through text-rose-500 opacity-60'
+                : isNull
+                  ? 'italic text-slate-400 dark:text-slate-500'
+                  : 'text-slate-800 dark:text-slate-200'
+            }`,
+            title: display.length > 36 ? display.slice(0, 400) : undefined,
+            onClick: () => {
+              selectedColName.value = col.name;
+            },
+            onDblclick: () => openCellInspector(row, col.name, rowIdx),
+            onContextmenu: (e: MouseEvent) => openCellContextMenu(e, row, col.name, rowIdx)
+          },
+          display
+        );
+      }
+    });
+  }
+  return cols;
+});
+
+const tableScrollX = computed(() => Math.max(700, tableColumns.value.length * 145));
 
 function statusTagMeta(status: string): { label: string; type: 'success' | 'error' | 'warning' | 'default' } {
   if (status === 'SUCCESS') return { label: '成功', type: 'success' };
@@ -501,252 +707,453 @@ function handleExportSelect(key: string) {
   emit('export', activeResult.value, key as Api.Workbench.ExportFormat);
 }
 
-function copyInspectorValue() {
-  window.navigator?.clipboard?.writeText(formattedInspectorJson.value);
-  message.success('已复制字段值');
+function triggerTableRefresh(page = 1) {
+  emit('refreshTable', localWhere.value.trim(), localOrderBy.value.trim(), page);
+}
+
+function copyAggregateSummary() {
+  const agg = columnAggregate.value;
+  if (!agg) return;
+  const parts = [`列:${agg.col}`, `行:${agg.total}`, `非空:${agg.nonNull}`];
+  if (agg.numericCount > 0) {
+    parts.push(`求和:${agg.sum}`, `均值:${agg.avg}`, `最小:${agg.min}`, `最大:${agg.max}`);
+  }
+  copyText(parts.join(' | '), '已复制列聚合统计');
 }
 </script>
 
 <template>
-  <div class="h-full flex flex-col overflow-hidden bg-white dark:bg-[#18191c]">
-    <!-- 空态引导 -->
-    <div v-if="!loading && results.length === 0" class="flex-center flex-1 flex-col gap-8px p-20px text-center">
-      <div class="text-14px text-slate-600 font-500 dark:text-slate-300">尚未执行查询</div>
-      <div class="text-12px text-slate-500 dark:text-slate-400">
-        在上方编辑器输入只读 SELECT 语句，按
-        <NTag size="tiny" :bordered="false">Ctrl / Cmd + Enter</NTag>
-        运行；所有结果自动执行敏感分级拦截、动态脱敏与防伪水印保护
+  <div class="wb-result-root h-full min-h-0 flex flex-col overflow-hidden bg-white dark:bg-[#131418]">
+    <!-- TableData 专属顶栏：Chat2DB 式 WHERE / ORDER BY 快捷筛选条（免写完整 SQL） -->
+    <div
+      v-if="mode === 'table'"
+      class="h-34px flex shrink-0 items-center gap-6px border-b border-slate-200/90 bg-[#f6f8fa] px-8px dark:border-white/8 dark:bg-[#181a1f]"
+    >
+      <div class="min-w-0 flex flex-1 items-center gap-4px">
+        <span class="shrink-0 text-11px text-blue-600 font-600 font-mono dark:text-sky-400">WHERE</span>
+        <NInput
+          v-model:value="localWhere"
+          size="tiny"
+          clearable
+          placeholder="例如：status = '1'（回车即筛）"
+          class="flex-1"
+          @keyup.enter="triggerTableRefresh(1)"
+        />
+      </div>
+      <div class="w-220px flex shrink-0 items-center gap-4px">
+        <span class="shrink-0 text-11px text-indigo-600 font-600 font-mono dark:text-indigo-400">ORDER BY</span>
+        <NInput
+          v-model:value="localOrderBy"
+          size="tiny"
+          clearable
+          placeholder="例如：create_time DESC"
+          class="flex-1"
+          @keyup.enter="triggerTableRefresh(1)"
+        />
+      </div>
+      <NButton size="tiny" type="primary" secondary @click="triggerTableRefresh(1)">筛选</NButton>
+      <NButton
+        v-if="localWhere || localOrderBy"
+        size="tiny"
+        quaternary
+        @click="
+          localWhere = '';
+          localOrderBy = '';
+          triggerTableRefresh(1);
+        "
+      >
+        重置
+      </NButton>
+      <NTooltip trigger="hover">
+        <template #trigger>
+          <NButton size="tiny" quaternary @click="activeResult?.sql && emit('convertTableToSql', activeResult.sql)">
+            转 SQL
+          </NButton>
+        </template>
+        将当前表查询转为可编辑 SQL 控制台标签页
+      </NTooltip>
+    </div>
+
+    <!-- SQL 模式：30px 结果多标签栏（首标签固定为「输出日志」终端） -->
+    <div
+      v-else-if="combinedResults.length > 0 || loading"
+      class="h-30px flex shrink-0 items-center justify-between border-b border-slate-200/90 bg-[#f6f8fa] dark:border-white/8 dark:bg-[#181a1f]"
+    >
+      <div class="wb-ide-scroll h-full flex items-center overflow-x-auto">
+        <!-- 固定输出日志首标签 -->
+        <button
+          type="button"
+          class="h-full inline-flex shrink-0 cursor-pointer items-center gap-4px border-r border-slate-200/80 border-b-0 border-l-0 border-t-2px px-10px text-11.5px transition-colors dark:border-r-white/8"
+          :class="
+            activeTab === 'logs'
+              ? 'border-t-[#0e42d2] bg-white text-slate-900 font-600 dark:border-t-sky-400 dark:bg-[#131418] dark:text-slate-100'
+              : 'border-t-transparent bg-transparent text-slate-600 hover:bg-black/4 dark:text-slate-400 dark:hover:bg-white/5'
+          "
+          @click="activeTab = 'logs'"
+        >
+          <span>输出日志</span>
+          <span class="text-10.5px text-slate-400 tabular-nums">({{ results.length }})</span>
+        </button>
+
+        <!-- 动态与已 Pin 结果标签（悬停预览 SQL + 右键 Pin 固定） -->
+        <NTooltip v-for="entry in combinedResults" :key="entry.key" trigger="hover" :delay="400">
+          <template #trigger>
+            <button
+              type="button"
+              class="h-full inline-flex shrink-0 cursor-pointer items-center gap-5px border-r border-slate-200/80 border-b-0 border-l-0 border-t-2px px-10px text-11.5px transition-colors dark:border-r-white/8"
+              :style="activeTab === entry.key ? { borderTopColor: accentColor } : undefined"
+              :class="
+                activeTab === entry.key
+                  ? 'bg-white text-slate-900 font-600 dark:bg-[#131418] dark:text-slate-100'
+                  : 'border-t-transparent bg-transparent text-slate-600 hover:bg-black/4 dark:text-slate-400 dark:hover:bg-white/5'
+              "
+              @click="activeTab = entry.key"
+              @contextmenu="e => openResultTabMenu(e, entry.key)"
+            >
+              <span v-if="entry.pinned" class="text-10px text-amber-500" title="已固定（重跑不覆盖）">📌</span>
+              <span>{{ entry.item.explain ? `计划 #${entry.item.index}` : `结果 #${entry.item.index}` }}</span>
+              <span
+                class="rd-3px px-4px text-10px tabular-nums"
+                :class="
+                  entry.item.status === 'SUCCESS'
+                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                "
+              >
+                {{
+                  entry.item.status === 'SUCCESS'
+                    ? `${entry.item.returnedRows}行`
+                    : statusTagMeta(entry.item.status).label
+                }}
+              </span>
+            </button>
+          </template>
+          <div class="max-w-380px whitespace-pre-wrap text-11px font-mono">{{ entry.item.sql }}</div>
+        </NTooltip>
+      </div>
+
+      <!-- 表头列设置弹窗（显示字段类型 / 注释） -->
+      <div class="flex shrink-0 items-center px-6px">
+        <NPopover trigger="click" placement="bottom-end">
+          <template #trigger>
+            <NButton size="tiny" quaternary title="结果网格显示设置">⚙</NButton>
+          </template>
+          <div class="flex flex-col gap-6px text-12px">
+            <NCheckbox v-model:checked="showColTypes">表头显示字段类型</NCheckbox>
+            <NCheckbox v-model:checked="showColComments">表头显示字段注释</NCheckbox>
+          </div>
+        </NPopover>
       </div>
     </div>
 
-    <NSpin v-else :show="loading" class="min-h-0 flex-1" content-class="h-full flex flex-col">
-      <!-- 结果集多标签页头 -->
-      <div
-        class="flex flex-wrap items-center justify-between gap-8px border-b border-slate-200/80 px-12px py-6px dark:border-white/8"
-      >
-        <div class="flex items-center gap-6px overflow-x-auto">
-          <button
-            v-for="(item, idx) in results"
-            :key="item.index"
-            type="button"
-            class="inline-flex shrink-0 cursor-pointer items-center gap-5px rd-6px border px-10px py-4px text-12px transition-colors"
-            :class="
-              activeTab === String(idx)
-                ? 'border-blue-500/50 bg-blue-50 text-blue-700 font-600 dark:border-sky-400/40 dark:bg-sky-500/15 dark:text-sky-300'
-                : 'border-transparent bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 dark:bg-white/5 dark:text-slate-300'
-            "
-            @click="activeTab = String(idx)"
-          >
-            <span>{{ item.explain ? `执行计划 #${item.index}` : `结果集 #${item.index}` }}</span>
-            <NTag size="tiny" :bordered="false" :type="statusTagMeta(item.status).type">
-              {{ item.status === 'SUCCESS' ? `${item.returnedRows}行` : statusTagMeta(item.status).label }}
-            </NTag>
-          </button>
-
-          <button
-            type="button"
-            class="inline-flex shrink-0 cursor-pointer items-center gap-5px rd-6px border px-10px py-4px text-12px transition-colors"
-            :class="
-              activeTab === 'logs'
-                ? 'border-blue-500/50 bg-blue-50 text-blue-700 font-600 dark:border-sky-400/40 dark:bg-sky-500/15 dark:text-sky-300'
-                : 'border-transparent bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 dark:bg-white/5 dark:text-slate-300'
-            "
-            @click="activeTab = 'logs'"
-          >
-            执行日志 ({{ results.length }})
-          </button>
-        </div>
-
-        <!-- 活跃结果工具栏 -->
-        <div v-if="activeResult && activeResult.status === 'SUCCESS'" class="flex flex-wrap items-center gap-6px">
-          <NInput
-            v-model:value="filterKeyword"
-            size="tiny"
-            clearable
-            placeholder="结果内即时筛选..."
-            class="!w-150px"
-          />
-          <template v-if="canStartInlineEdit">
-            <NButton v-if="!editMode" size="tiny" type="warning" secondary @click="editMode = true">受控编辑</NButton>
-            <template v-else>
-              <NButton size="tiny" type="primary" :disabled="pendingEditCount === 0" @click="handlePreviewInlineDml">
-                提交变更单 ({{ pendingEditCount }})
-              </NButton>
-              <NButton size="tiny" quaternary @click="resetEditState">退出编辑</NButton>
-            </template>
-          </template>
-          <NDropdown trigger="click" :options="copyOptions" @select="handleCopyFormat">
-            <NButton size="tiny" secondary>复制</NButton>
-          </NDropdown>
-          <NDropdown
-            v-if="canExport && !activeResult.explain"
-            trigger="click"
-            :options="exportOptions"
-            @select="handleExportSelect"
-          >
-            <NButton size="tiny" type="primary" secondary :loading="exporting">离线导出</NButton>
-          </NDropdown>
-        </div>
+    <!-- 空态提示 -->
+    <div v-if="!loading && combinedResults.length === 0" class="flex-center flex-1 flex-col gap-6px p-16px text-center">
+      <div class="text-13px text-slate-500 font-500 dark:text-slate-400">尚未执行查询</div>
+      <div class="text-11.5px text-slate-400 dark:text-slate-500">
+        按
+        <span class="rd-4px bg-slate-100 px-5px py-1px font-mono dark:bg-white/8">Ctrl / Cmd + Enter</span>
+        执行当前语句；双击左侧任意表可直接打开表数据视图
       </div>
+    </div>
 
-      <!-- A. 执行日志与拦截明细视图 -->
-      <div v-if="activeTab === 'logs'" class="flex-1 overflow-y-auto p-12px">
-        <div class="flex flex-col gap-10px">
+    <NSpin v-else :show="loading" class="min-h-0 flex-1" content-class="h-full min-h-0 flex flex-col">
+      <!-- A. 终端风格输出日志视图（报错行直出 AI 诊断） -->
+      <div v-if="mode === 'sql' && activeTab === 'logs'" class="wb-ide-scroll min-h-0 flex-1 overflow-y-auto p-10px">
+        <div class="flex flex-col gap-8px">
           <div
             v-for="item in results"
             :key="item.index"
-            class="rd-8px border border-slate-200/80 p-10px text-12px dark:border-white/10"
+            class="rd-6px border border-slate-200/80 bg-[#f8fafc] p-10px text-12px dark:border-white/8 dark:bg-[#181a1f]"
           >
             <div class="flex flex-wrap items-center justify-between gap-8px">
               <div class="flex items-center gap-6px">
-                <span class="font-600">语句 #{{ item.index }}</span>
+                <button
+                  type="button"
+                  class="cursor-pointer border-none bg-transparent p-0 text-12px text-blue-600 font-600 hover:underline dark:text-sky-400"
+                  @click="activeTab = `live_${item.index - 1}`"
+                >
+                  语句 #{{ item.index }} →
+                </button>
                 <NTag size="tiny" :bordered="false" :type="statusTagMeta(item.status).type">
                   {{ statusTagMeta(item.status).label }}
                 </NTag>
-                <span class="text-slate-500 tabular-nums dark:text-slate-400">
-                  耗时 {{ item.durationMs }}ms · 返回 {{ item.returnedRows }} 行
+                <span class="text-11px text-slate-500 tabular-nums dark:text-slate-400">
+                  {{ item.durationMs }}ms · {{ item.returnedRows }} 行
                 </span>
               </div>
-              <span v-if="item.hitTables?.length" class="text-11px text-slate-500 dark:text-slate-400">
-                命中表：{{ item.hitTables.join(', ') }}
-              </span>
+              <div class="flex items-center gap-6px">
+                <span v-if="item.hitTables?.length" class="text-11px text-slate-500 dark:text-slate-400">
+                  命中表：{{ item.hitTables.join(', ') }}
+                </span>
+                <NButton
+                  v-if="canUseAi && (item.status === 'FAILED' || item.status === 'BLOCKED')"
+                  size="tiny"
+                  type="info"
+                  secondary
+                  @click="emit('aiDiagnose', item.sql, item.message)"
+                >
+                  ✦ AI 诊断
+                </NButton>
+              </div>
             </div>
-            <div v-if="item.message" class="mt-6px text-slate-700 dark:text-slate-200">{{ item.message }}</div>
-            <div v-if="item.warnings?.length" class="mt-6px flex flex-col gap-3px text-amber-700 dark:text-amber-400">
+            <div v-if="item.message" class="mt-4px text-12px text-slate-700 dark:text-slate-200">
+              {{ item.message }}
+            </div>
+            <div
+              v-if="item.warnings?.length"
+              class="mt-4px flex flex-col gap-2px text-11.5px text-amber-700 dark:text-amber-400"
+            >
               <div v-for="(w, wIdx) in item.warnings" :key="wIdx">⚠ {{ w }}</div>
             </div>
             <pre
-              class="mt-6px overflow-x-auto rd-6px bg-slate-50 p-8px text-11px text-slate-700 font-mono dark:bg-white/5 dark:text-slate-300"
+              class="mb-0 mt-6px overflow-x-auto rd-4px bg-white p-6px text-11px text-slate-700 font-mono dark:bg-[#131418] dark:text-slate-300"
               >{{ item.sql }}</pre
             >
           </div>
         </div>
       </div>
 
-      <!-- B. 数据网格 / 拦截告警视图 -->
-      <div v-else-if="activeResult" class="min-h-0 flex flex-1 flex-col">
-        <!-- 安全治理状态条 -->
+      <!-- B. 活跃结果集：32px 微工具栏 + flex-height 28px 高密度网格 + 26px 整合底栏 -->
+      <div v-else-if="activeResult" class="min-h-0 flex-1 flex flex-col">
+        <!-- 32px 紧凑结果工具栏 -->
         <div
-          class="flex flex-wrap items-center justify-between gap-8px border-b border-slate-100 bg-slate-50/70 px-12px py-5px text-11px dark:border-white/6 dark:bg-white/3"
+          v-if="activeResult.status === 'SUCCESS'"
+          class="wb-ide-scroll h-32px flex shrink-0 items-center justify-between gap-6px overflow-x-auto border-b border-slate-200/80 bg-white px-8px whitespace-nowrap dark:border-white/8 dark:bg-[#131418]"
         >
-          <div class="flex flex-wrap items-center gap-8px tabular-nums">
-            <span class="text-slate-600 dark:text-slate-300">耗时 {{ activeResult.durationMs }} ms</span>
-            <span class="text-slate-600 dark:text-slate-300">
-              显示 {{ filteredRows.length }} / {{ activeResult.returnedRows }} 行
-            </span>
-            <NTag v-if="activeResult.maxSensitivityLevel" size="tiny" :bordered="false" type="info">
-              最高密级 {{ activeResult.maxSensitivityLevel }}
-            </NTag>
-            <NTag v-if="activeResult.maskedColumns?.length" size="tiny" :bordered="false" type="warning">
-              动态脱敏 {{ activeResult.maskedColumns.length }} 列
-            </NTag>
-            <NTag v-if="activeResult.prunedColumns?.length" size="tiny" :bordered="false" type="error">
-              推导裁剪 {{ activeResult.prunedColumns.length }} 列 ({{ activeResult.prunedColumns.join(', ') }})
-            </NTag>
-            <NTag v-if="activeResult.watermarkApplied" size="tiny" :bordered="false" type="success">
-              已嵌入隐形防伪水印
-            </NTag>
+          <!-- 左侧：紧凑分页 + 刷新 + 页大小/码值（Table 模式） -->
+          <div class="flex shrink-0 items-center gap-4px">
+            <template v-if="!activeResult.explain">
+              <NButton
+                size="tiny"
+                quaternary
+                :disabled="activeResult.pageNum <= 1"
+                title="上一页"
+                @click="
+                  mode === 'table'
+                    ? triggerTableRefresh(activeResult.pageNum - 1)
+                    : emit('changePage', activeResult.index, activeResult.pageNum - 1)
+                "
+              >
+                ‹
+              </NButton>
+              <span class="px-3px text-11.5px text-slate-600 tabular-nums dark:text-slate-300">
+                第 {{ activeResult.pageNum }} 页
+              </span>
+              <NButton
+                size="tiny"
+                quaternary
+                :disabled="!activeResult.hasMore"
+                title="下一页"
+                @click="
+                  mode === 'table'
+                    ? triggerTableRefresh(activeResult.pageNum + 1)
+                    : emit('changePage', activeResult.index, activeResult.pageNum + 1)
+                "
+              >
+                ›
+              </NButton>
+              <NButton
+                v-if="mode === 'table'"
+                size="tiny"
+                quaternary
+                title="刷新当前页"
+                @click="triggerTableRefresh(activeResult.pageNum)"
+              >
+                ↻
+              </NButton>
+              <span class="mx-2px h-14px w-1px bg-slate-200 dark:bg-white/10" />
+            </template>
+
+            <NInput v-model:value="filterKeyword" size="tiny" clearable placeholder="当前页快筛..." class="!w-108px" />
+
+            <NPopover v-if="mode === 'table'" trigger="click" placement="bottom-start">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="h-22px inline-flex shrink-0 cursor-pointer items-center gap-3px rd-4px border-none bg-transparent px-5px text-11px text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/8"
+                >
+                  <span>{{ pageSize }}行</span>
+                  <span class="text-slate-400">·</span>
+                  <span>{{ codeMode === '1' ? '中文名' : codeMode === '2' ? '原码/中文' : '原码' }}</span>
+                  <span class="text-10px text-slate-400">▾</span>
+                </button>
+              </template>
+              <div class="w-190px flex flex-col gap-8px text-12px">
+                <div class="flex items-center justify-between gap-8px">
+                  <span class="shrink-0 text-slate-500">每页条数</span>
+                  <NSelect
+                    :value="pageSize"
+                    size="tiny"
+                    class="!w-110px"
+                    :options="pageSizeOptions"
+                    @update:value="v => emit('update:pageSize', v)"
+                  />
+                </div>
+                <div class="flex items-center justify-between gap-8px">
+                  <span class="shrink-0 text-slate-500">码值显示</span>
+                  <NSelect
+                    :value="codeMode"
+                    size="tiny"
+                    class="!w-110px"
+                    :options="[
+                      { label: '原码', value: '0' },
+                      { label: '中文名', value: '1' },
+                      { label: '原码/中文', value: '2' }
+                    ]"
+                    @update:value="v => emit('update:codeMode', v)"
+                  />
+                </div>
+              </div>
+            </NPopover>
           </div>
 
-          <!-- 分页控制 -->
-          <div v-if="activeResult.status === 'SUCCESS' && !activeResult.explain" class="flex items-center gap-6px">
-            <NButton
-              size="tiny"
-              quaternary
-              :disabled="activeResult.pageNum <= 1"
-              @click="emit('changePage', activeResult.index, activeResult.pageNum - 1)"
+          <!-- 右侧：行内受控编辑 + 一键 BI + 复制 + 离线导出 -->
+          <div class="flex shrink-0 items-center gap-3px">
+            <template v-if="canStartInlineEdit">
+              <NButton v-if="!editMode" size="tiny" type="warning" quaternary @click="editMode = true">
+                受控编辑
+              </NButton>
+              <template v-else>
+                <NButton size="tiny" type="primary" :disabled="pendingEditCount === 0" @click="handlePreviewInlineDml">
+                  提交变更单 ({{ pendingEditCount }})
+                </NButton>
+                <NButton size="tiny" quaternary @click="resetEditState">退出</NButton>
+              </template>
+            </template>
+
+            <NTooltip v-if="!activeResult.explain" trigger="hover">
+              <template #trigger>
+                <NButton size="tiny" quaternary @click="emit('openBi', activeResult.sql)">生成图表</NButton>
+              </template>
+              携带当前 SQL 前往自助 BI 看板可视化分析
+            </NTooltip>
+
+            <NDropdown trigger="click" :options="copyOptions" @select="handleCopyFormat">
+              <NButton size="tiny" quaternary>复制 ▾</NButton>
+            </NDropdown>
+
+            <NDropdown
+              v-if="canExport && !activeResult.explain"
+              trigger="click"
+              :options="exportOptions"
+              @select="handleExportSelect"
             >
-              上一页
-            </NButton>
-            <span class="text-11px text-slate-600 tabular-nums dark:text-slate-300">
-              第 {{ activeResult.pageNum }} 页
-            </span>
-            <NButton
-              size="tiny"
-              quaternary
-              :disabled="!activeResult.hasMore"
-              @click="emit('changePage', activeResult.index, activeResult.pageNum + 1)"
-            >
-              下一页
-            </NButton>
+              <NButton size="tiny" type="primary" quaternary :loading="exporting">导出 ▾</NButton>
+            </NDropdown>
           </div>
         </div>
 
-        <!-- 拦截或错误反馈态 -->
-        <div v-if="activeResult.status !== 'SUCCESS'" class="p-16px">
+        <!-- 拦截或报错告警态（直出 AI 诊断） -->
+        <div v-if="activeResult.status !== 'SUCCESS'" class="p-14px">
           <NAlert
             :type="activeResult.status === 'CANCELLED' ? 'warning' : 'error'"
             :title="statusTagMeta(activeResult.status).label"
           >
-            {{ activeResult.message }}
+            <div class="flex flex-wrap items-center justify-between gap-8px">
+              <span>{{ activeResult.message }}</span>
+              <NButton
+                v-if="canUseAi && activeResult.status !== 'CANCELLED'"
+                size="tiny"
+                type="info"
+                secondary
+                @click="emit('aiDiagnose', activeResult.sql, activeResult.message)"
+              >
+                ✦ AI 报错诊断
+              </NButton>
+            </div>
           </NAlert>
         </div>
 
-        <!-- 虚拟滚动高密度结果网格 -->
-        <div v-else class="min-h-0 flex-1 overflow-hidden p-8px">
+        <!-- flex-height 28px 高密度虚拟结果网格（拖拽分栏自动撑满！） -->
+        <div v-else class="wb-dense-grid min-h-0 flex-1 overflow-hidden">
           <NDataTable
             size="small"
             striped
-            :bordered="false"
+            flex-height
+            :bordered="true"
+            :single-line="false"
             :columns="tableColumns"
             :data="filteredRows"
             :virtual-scroll="filteredRows.length > 80"
-            :max-height="310"
             :scroll-x="tableScrollX"
+            class="h-full"
           />
         </div>
 
-        <!-- 仿 Excel 选中列即时统计栏 -->
+        <!-- 26px 整合式底部状态栏（左：耗时/行数/安全治理微标；右：仿 Excel 即时聚合） -->
         <div
-          v-if="columnAggregate"
-          class="flex flex-wrap items-center gap-14px border-t border-slate-200/80 bg-blue-50/40 px-12px py-5px text-11px text-slate-700 tabular-nums dark:border-white/8 dark:bg-sky-500/10 dark:text-slate-200"
+          class="h-26px flex shrink-0 items-center justify-between gap-8px overflow-hidden border-t border-slate-200/90 bg-[#f6f8fa] px-10px text-11px whitespace-nowrap tabular-nums dark:border-white/8 dark:bg-[#181a1f]"
         >
-          <span class="font-600">列统计 [{{ columnAggregate.col }}]</span>
-          <span>总行数 {{ columnAggregate.total }}</span>
-          <span>非空 {{ columnAggregate.nonNull }}</span>
-          <template v-if="columnAggregate.numericCount > 0">
-            <span>求和 {{ columnAggregate.sum }}</span>
-            <span>均值 {{ columnAggregate.avg }}</span>
-            <span>最小 {{ columnAggregate.min }}</span>
-            <span>最大 {{ columnAggregate.max }}</span>
-          </template>
-          <span class="ml-auto text-slate-500 dark:text-slate-400">双击任意单元格查看完整 JSON / 行详情</span>
+          <div class="min-w-0 flex items-center gap-6px overflow-hidden">
+            <span class="shrink-0 text-slate-600 dark:text-slate-300">{{ activeResult.durationMs }} ms</span>
+            <span class="shrink-0 text-slate-600 dark:text-slate-300">
+              {{ filteredRows.length }} / {{ activeResult.returnedRows }} 行
+            </span>
+            <NTag v-if="activeResult.maxSensitivityLevel" size="tiny" :bordered="false" type="info" class="shrink-0">
+              密级 {{ activeResult.maxSensitivityLevel }}
+            </NTag>
+            <NTag
+              v-if="activeResult.maskedColumns?.length"
+              size="tiny"
+              :bordered="false"
+              type="warning"
+              class="shrink-0"
+            >
+              脱敏 {{ activeResult.maskedColumns.length }} 列
+            </NTag>
+            <NTag v-if="activeResult.prunedColumns?.length" size="tiny" :bordered="false" type="error" class="shrink-0">
+              裁剪 {{ activeResult.prunedColumns.length }} 列
+            </NTag>
+            <span v-if="activeResult.watermarkApplied" class="shrink-0 text-emerald-700 dark:text-emerald-400">
+              ● 隐形水印
+            </span>
+          </div>
+
+          <div
+            v-if="columnAggregate"
+            class="flex shrink-0 cursor-pointer items-center gap-10px text-slate-700 hover:text-blue-600 dark:text-slate-200 dark:hover:text-sky-400"
+            title="点击复制列统计指标"
+            @click="copyAggregateSummary"
+          >
+            <span class="font-600">[{{ columnAggregate.col }}]</span>
+            <span>计数 {{ columnAggregate.nonNull }}/{{ columnAggregate.total }}</span>
+            <template v-if="columnAggregate.numericCount > 0">
+              <span>求和 {{ columnAggregate.sum }}</span>
+              <span>均值 {{ columnAggregate.avg }}</span>
+              <span>最小 {{ columnAggregate.min }}</span>
+              <span>最大 {{ columnAggregate.max }}</span>
+            </template>
+          </div>
+          <div v-else class="shrink-0 text-10.5px text-slate-400 dark:text-slate-500">
+            双击查看行详情 · 右键 8 格式复制
+          </div>
         </div>
       </div>
     </NSpin>
 
-    <!-- 单元格与行详情抽屉 -->
-    <NDrawer v-model:show="inspectorVisible" width="min(640px, 92vw)">
-      <NDrawerContent :title="`单元格与行详情 · ${inspectedCol}`" closable :native-scrollbar="false">
-        <div class="flex flex-col gap-14px">
-          <div>
-            <div class="mb-6px flex items-center justify-between text-12px font-600">
-              <span>当前字段内容（{{ inspectedCol }}）</span>
-              <NButton size="tiny" quaternary @click="copyInspectorValue">复制内容</NButton>
-            </div>
-            <div class="max-h-260px overflow-auto rd-8px border border-slate-200/80 p-10px dark:border-white/10">
-              <NCode
-                :code="formattedInspectorJson"
-                :language="isInspectorJson ? 'json' : 'text'"
-                :hljs="hljs"
-                word-wrap
-              />
-            </div>
-          </div>
+    <!-- 单元格右键上下文菜单 -->
+    <NDropdown
+      placement="bottom-start"
+      trigger="manual"
+      :x="ctxMenuX"
+      :y="ctxMenuY"
+      :options="cellContextMenuOptions"
+      :show="ctxMenuShow"
+      :on-clickoutside="() => (ctxMenuShow = false)"
+      @select="handleCellContextSelect"
+    />
 
-          <div v-if="inspectedRow">
-            <div class="mb-6px text-12px font-600">整行字段清单</div>
-            <NDescriptions :column="1" label-placement="left" bordered size="small">
-              <NDescriptionsItem v-for="(val, key) in inspectedRow" :key="String(key)" :label="String(key)">
-                <span class="break-all text-12px font-mono">
-                  {{ val === null || val === undefined ? 'NULL' : val }}
-                </span>
-              </NDescriptionsItem>
-            </NDescriptions>
-          </div>
-        </div>
-      </NDrawerContent>
-    </NDrawer>
+    <!-- 结果 Tab 右键固定菜单 -->
+    <NDropdown
+      placement="bottom-start"
+      trigger="manual"
+      :x="tabMenuX"
+      :y="tabMenuY"
+      :options="tabContextMenuOptions"
+      :show="tabMenuShow"
+      :on-clickoutside="() => (tabMenuShow = false)"
+      @select="handleResultTabMenuSelect"
+    />
 
     <!-- Phase 2：行内受控 DML Diff 预览与写变更单提交弹窗 -->
     <NModal v-model:show="dmlPreviewVisible" preset="card" title="行内受控数据变更预览（审批提交）" class="w-760px">
@@ -779,7 +1186,7 @@ function copyInspectorValue() {
             {{ w }}
           </NAlert>
 
-          <div class="overflow-hidden rd-8px border border-slate-200/80 dark:border-white/10">
+          <div class="overflow-hidden rd-6px border border-slate-200/80 dark:border-white/10">
             <SqlCodeEditor
               :model-value="dmlPreview.generatedSql || ''"
               :dialect="props.dialect"
@@ -813,3 +1220,35 @@ function copyInspectorValue() {
     </NModal>
   </div>
 </template>
+
+<style scoped>
+.wb-dense-grid :deep(.n-data-table-wrapper) {
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+}
+
+.wb-dense-grid :deep(.n-data-table-th) {
+  padding: 5px 8px;
+}
+
+.wb-dense-grid :deep(.n-data-table-td) {
+  padding: 3px 8px;
+  height: 28px;
+}
+
+.wb-ide-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.wb-ide-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.wb-ide-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+}
+</style>

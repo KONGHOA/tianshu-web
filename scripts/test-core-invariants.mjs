@@ -1048,6 +1048,39 @@ function transpileAndRun(source, extraGlobals = {}) {
     false,
     'Phase 4 内网 AI 副驾抽屉禁止使用 v-html、:global(.dark) 或暴露裸 GA/DSJ 标准编号'
   );
+
+  // 16b. Chat2DB 桌面级 IDE 风格与 P0 交互不变量
+  const dbIconSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/components/db-brand-icon.vue'), 'utf8');
+  const wbResultSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/workbench/sql/modules/workbench-result-panel.vue'),
+    'utf8'
+  );
+  const editorSrc = fs.readFileSync(path.join(rootDir, 'src/components/custom/sql-code-editor.vue'), 'utf8');
+
+  assert.ok(
+    wbSqlSrc.includes('!p-0') &&
+      wbSqlSrc.includes('openTableDataTab') &&
+      wbSqlSrc.includes('DbBrandIcon') &&
+      wbSqlSrc.includes('resultPaneOpen') &&
+      wbSqlSrc.includes('treeContextOptions'),
+    'workbench/sql/index.vue 必须保持边到边 !p-0 全屏 IDE 外壳、双击直开表数据 Tab、离线数据库品牌图标、结果自动折叠与右键菜单'
+  );
+  assert.ok(
+    wbResultSrc.includes('flex-height') &&
+      !wbResultSrc.includes(':max-height="310"') &&
+      wbResultSrc.includes('cellContextMenuOptions') &&
+      wbResultSrc.includes('aiDiagnose'),
+    'workbench-result-panel.vue 必须使用 flex-height 自适应高度（禁写死 max-height=310）、具备 8 格式右键复制与报错 AI 诊断入口'
+  );
+  assert.ok(
+    editorSrc.includes('CJK_PUNCTUATION_MAP') && editorSrc.includes('toggleCase') && editorSrc.includes('cursorChange'),
+    'sql-code-editor.vue 必须具备中文标点自动转半角、大小写切换与实时光标行列事件'
+  );
+  assert.equal(
+    /https?:\/\/|\bv-html\s*=|:global\(\.dark\)/.test(dbIconSrc),
+    false,
+    'db-brand-icon.vue 必须为 100% 离线内联 SVG，严禁外链 CDN 或 v-html'
+  );
 }
 
 process.stdout.write(
