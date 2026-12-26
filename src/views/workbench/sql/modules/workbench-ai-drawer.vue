@@ -980,4 +980,13 @@ watch(
   background-color: rgba(148, 163, 184, 0.16);
   color: #0e42d2;
 }
+
+.wb-ide-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.wb-ide-scroll:hover {
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
+}
 </style>

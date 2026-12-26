@@ -15,6 +15,7 @@ import IconCarbonCopy from '~icons/carbon/copy';
 import IconCarbonDownload from '~icons/carbon/download';
 import IconCarbonEdit from '~icons/carbon/edit';
 import IconCarbonPinFilled from '~icons/carbon/pin-filled';
+import IconCarbonPlayFilledAlt from '~icons/carbon/play-filled-alt';
 import IconCarbonRenew from '~icons/carbon/renew';
 import IconCarbonSettings from '~icons/carbon/settings';
 import IconCarbonSql from '~icons/carbon/sql';
@@ -41,6 +42,7 @@ interface Props {
   mode?: 'sql' | 'table';
   results: Api.Workbench.StatementResult[];
   loading: boolean;
+  canExecute?: boolean;
   canExport: boolean;
   exporting: boolean;
   canEdit?: boolean;
@@ -59,6 +61,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   mode: 'sql',
+  canExecute: false,
   canEdit: false,
   canUseAi: false,
   dsId: null,
@@ -78,6 +81,7 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const emit = defineEmits<{
+  (e: 'runCurrent'): void;
   (e: 'changePage', statementIndex: number, pageNum: number): void;
   (e: 'export', statement: Api.Workbench.StatementResult, format: Api.Workbench.ExportFormat): void;
   (e: 'openChanges'): void;
@@ -578,7 +582,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
         h(
           'span',
           {
-            class: 'select-none text-11px text-slate-400 tabular-nums dark:text-slate-500'
+            class: 'select-none text-11px text-slate-500 tabular-nums dark:text-slate-400'
           },
           String((res.pageNum - 1) * res.pageSize + idx + 1)
         )
@@ -612,7 +616,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
     const isSelected = selectedColName.value === col.name;
     cols.push({
       key: col.name,
-      width: Math.min(260, Math.max(120, (col.name.length + 4) * 10)),
+      width: Math.min(300, Math.max(132, (col.name.length + 5) * 11)),
       ellipsis: false,
       title: () =>
         h(
@@ -625,8 +629,10 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
           },
           [
             h('div', { class: 'flex items-center gap-4px' }, [
-              col.primaryKey ? h('span', { class: 'text-10px text-amber-500 font-700', title: '主键' }, 'PK') : null,
-              h('span', { class: 'truncate text-12px font-600' }, col.name),
+              col.primaryKey
+                ? h('span', { class: 'text-11px text-amber-700 font-700 dark:text-amber-400', title: '主键' }, 'PK')
+                : null,
+              h('span', { class: 'truncate text-12px font-600 text-slate-800 dark:text-slate-100' }, col.name),
               col.masked
                 ? h(
                     NTooltip,
@@ -635,7 +641,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
                       trigger: () =>
                         h(
                           'span',
-                          { class: 'rd-3px bg-amber-500/15 px-3px text-10px text-amber-600 dark:text-amber-400' },
+                          { class: 'rd-3px bg-amber-500/15 px-3px text-11px text-amber-700 dark:text-amber-400' },
                           '脱'
                         ),
                       default: () => `已自动动态脱敏 (${col.maskStrategy || '安全脱敏'})`
@@ -646,14 +652,14 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
             showColTypes.value && col.dataType
               ? h(
                   'div',
-                  { class: 'mt-1px truncate text-10.5px text-blue-600/80 font-mono dark:text-sky-400/80' },
+                  { class: 'mt-1px truncate text-11px text-slate-500 uppercase font-mono dark:text-slate-400' },
                   col.dataType
                 )
               : null,
             showColComments.value && col.comment
               ? h(
                   'div',
-                  { class: 'mt-1px truncate text-10.5px text-slate-400 font-400 dark:text-slate-500' },
+                  { class: 'mt-1px truncate text-11px text-slate-500 font-400 dark:text-slate-400' },
                   col.comment
                 )
               : null
@@ -684,7 +690,7 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
               isDeletedRow
                 ? 'line-through text-rose-500 opacity-60'
                 : isNull
-                  ? 'italic text-slate-400 dark:text-slate-500'
+                  ? 'italic text-slate-500 dark:text-slate-400'
                   : 'text-slate-800 dark:text-slate-200'
             }`,
             title: display.length > 36 ? display.slice(0, 400) : undefined,
@@ -733,13 +739,13 @@ function copyAggregateSummary() {
 
 <template>
   <div class="wb-result-root h-full min-h-0 flex flex-col overflow-hidden bg-white dark:bg-[#1c1c1e]">
-    <!-- TableData 专属顶栏：WHERE / ORDER BY 快捷筛选条 -->
+    <!-- TableData 专属顶栏：WHERE / ORDER BY 快捷筛选条（宽屏自然左聚、窄屏弹性自适应） -->
     <div
       v-if="mode === 'table'"
-      class="h-36px flex shrink-0 items-center gap-6px overflow-hidden border-b border-slate-200/75 bg-slate-50/60 px-10px dark:border-white/8 dark:bg-[#18191d]"
+      class="h-36px flex shrink-0 items-center gap-6px overflow-hidden border-b border-slate-200/70 bg-slate-50/45 px-10px dark:border-white/8 dark:bg-[#18191d]"
     >
-      <div class="min-w-92px flex flex-[1.2] items-center gap-5px">
-        <span class="shrink-0 text-11px text-blue-600 font-600 font-mono dark:text-sky-400">WHERE</span>
+      <div class="max-w-360px min-w-92px flex flex-[1.2] items-center gap-5px">
+        <span class="shrink-0 text-11px text-blue-700 font-600 font-mono dark:text-sky-400">WHERE</span>
         <NInput
           v-model:value="localWhere"
           size="tiny"
@@ -749,8 +755,8 @@ function copyAggregateSummary() {
           @keyup.enter="triggerTableRefresh(1)"
         />
       </div>
-      <div class="max-w-190px min-w-88px flex flex-1 items-center gap-5px">
-        <span class="shrink-0 text-11px text-indigo-600 font-600 font-mono dark:text-indigo-400">ORDER BY</span>
+      <div class="max-w-220px min-w-88px flex flex-1 items-center gap-5px">
+        <span class="shrink-0 text-11px text-indigo-700 font-600 font-mono dark:text-indigo-400">ORDER BY</span>
         <NInput
           v-model:value="localOrderBy"
           size="tiny"
@@ -863,14 +869,37 @@ function copyAggregateSummary() {
       </div>
     </div>
 
-    <!-- 空态提示 -->
-    <div v-if="!loading && combinedResults.length === 0" class="flex-center flex-1 flex-col gap-6px p-16px text-center">
-      <div class="text-13px text-slate-600 font-500 dark:text-slate-300">尚未执行查询</div>
-      <div class="text-11.5px text-slate-400 dark:text-slate-500">
-        按
-        <span class="rd-4px bg-slate-100 px-5px py-1px font-mono dark:bg-white/8">Ctrl / Cmd + Enter</span>
-        执行当前语句；双击左侧任意表可直接打开表数据视图
+    <!-- 空态提示（带视觉锚点、AA 对比度与一键运行引导动作） -->
+    <div
+      v-if="!loading && combinedResults.length === 0"
+      class="flex-center flex-1 flex-col gap-10px p-20px text-center"
+    >
+      <div
+        class="h-38px w-38px flex items-center justify-center rd-10px border border-slate-200/80 bg-slate-50 text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-400"
+      >
+        <IconCarbonSql class="h-20px w-20px" />
       </div>
+      <div class="flex flex-col gap-4px">
+        <div class="text-13px text-slate-700 font-600 dark:text-slate-200">尚未执行查询</div>
+        <div class="text-12px text-slate-500 dark:text-slate-400">
+          按
+          <span
+            class="rd-4px border border-slate-200/90 bg-slate-50 px-5px py-1px text-11px text-slate-700 font-mono dark:border-white/10 dark:bg-white/8 dark:text-slate-200"
+          >
+            Ctrl / Cmd + Enter
+          </span>
+          运行当前语句，或双击左侧任意物理表直看数据
+        </div>
+      </div>
+      <button
+        v-if="mode === 'sql' && canExecute"
+        type="button"
+        class="mt-2px h-28px inline-flex cursor-pointer items-center gap-5px rd-6px border-none bg-[#0e42d2] px-12px text-12px text-white font-500 transition-opacity hover:opacity-90 dark:bg-[#2563eb]"
+        @click="emit('runCurrent')"
+      >
+        <IconCarbonPlayFilledAlt class="h-12px w-12px" />
+        <span>运行当前 SQL</span>
+      </button>
     </div>
 
     <NSpin v-else :show="loading" class="min-h-0 flex-1" content-class="h-full min-h-0 flex flex-col">
@@ -1119,14 +1148,14 @@ function copyAggregateSummary() {
           </NAlert>
         </div>
 
-        <!-- flex-height 28px 高密度虚拟结果网格 -->
+        <!-- flex-height 28px 高密度虚拟结果网格（macOS 风格：极细横线 + 轻斑马纹，去掉数据区沉重竖格线） -->
         <div v-else class="wb-dense-grid min-h-0 flex-1 overflow-hidden">
           <NDataTable
             size="small"
             striped
             flex-height
-            :bordered="true"
-            :single-line="false"
+            :bordered="false"
+            :single-line="true"
             :columns="tableColumns"
             :data="filteredRows"
             :virtual-scroll="filteredRows.length > 80"
@@ -1179,7 +1208,7 @@ function copyAggregateSummary() {
               <span>最大 {{ columnAggregate.max }}</span>
             </template>
           </div>
-          <div v-else class="shrink-0 text-10.5px text-slate-400 dark:text-slate-500">双击行详情 · 右键 8 格式复制</div>
+          <div v-else class="shrink-0 text-11px text-slate-500 dark:text-slate-400">双击行详情 · 右键 8 格式复制</div>
         </div>
       </div>
     </NSpin>
@@ -1307,12 +1336,30 @@ function copyAggregateSummary() {
 }
 
 .wb-dense-grid :deep(.n-data-table-th) {
-  padding: 5px 8px;
+  padding: 6px 10px;
+}
+
+.wb-dense-grid :deep(.n-data-table-th:not(:last-child)) {
+  border-right: 1px solid rgba(148, 163, 184, 0.18);
 }
 
 .wb-dense-grid :deep(.n-data-table-td) {
-  padding: 3px 8px;
-  height: 28px;
+  padding: 3px 10px;
+  height: 29px;
+}
+
+.wb-dense-grid :deep(.n-scrollbar-rail) {
+  --n-scrollbar-width: 5px;
+  --n-scrollbar-height: 5px;
+}
+
+.wb-ide-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.wb-ide-scroll:hover {
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
 }
 
 .wb-ide-scroll::-webkit-scrollbar {

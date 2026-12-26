@@ -687,7 +687,7 @@ function openTableQuery(dsId: CommonType.IdType, tableName: string, dbName = '',
   const sqlText = buildQuickSelectSql(tableName, schemaName, 50);
   const tab = createTab({
     kind: 'SQL',
-    title: tableName,
+    title: `${tableName}.sql`,
     dsId,
     dbName,
     schemaName,
@@ -1123,7 +1123,11 @@ function renderTreeLabel({ option }: { option: TreeOption }) {
     return h('div', { class: 'flex min-w-0 w-full items-center justify-between gap-6px text-12px', title: colTitle }, [
       h('span', { class: 'min-w-0 flex-1 truncate font-mono text-slate-700 dark:text-slate-200' }, colLabel),
       meta?.colType
-        ? h('span', { class: 'shrink-0 max-w-68px truncate text-10px text-slate-400 font-mono' }, meta.colType)
+        ? h(
+            'span',
+            { class: 'shrink-0 max-w-72px truncate text-11px text-slate-500 uppercase font-mono dark:text-slate-400' },
+            meta.colType
+          )
         : null
     ]);
   }
@@ -1137,7 +1141,7 @@ function renderTreeLabel({ option }: { option: TreeOption }) {
       String(option.label || '')
     ),
     count !== null && nt !== 'COLUMN'
-      ? h('span', { class: 'shrink-0 text-10.5px text-slate-400 tabular-nums' }, String(count))
+      ? h('span', { class: 'shrink-0 text-11px text-slate-500 tabular-nums dark:text-slate-400' }, String(count))
       : null
   ]);
 }
@@ -1714,7 +1718,7 @@ onBeforeUnmount(() => {
               </NButton>
             </div>
 
-            <div class="flex items-center gap-2px text-11px text-slate-400">
+            <div class="flex items-center gap-2px text-11px text-slate-500 dark:text-slate-400">
               <span v-if="leftPanel === 'assets'" class="tabular-nums">{{ datasources.length }} 个数据源</span>
               <NSelect
                 v-else-if="leftPanel === 'scripts'"
@@ -2153,7 +2157,7 @@ onBeforeUnmount(() => {
               </template>
             </div>
 
-            <!-- 右侧：数据源上下文选择（复用数据源管理图标 + 下拉自适应宽度，确保三栏同开 0 裁剪） -->
+            <!-- 右侧：数据源上下文选择（响应式宽度：1366 三栏 0 裁切，1920 宽屏完整显示库名） -->
             <div class="min-w-0 flex items-center gap-3px">
               <NSelect
                 v-model:value="activeTab.dsId"
@@ -2162,12 +2166,12 @@ onBeforeUnmount(() => {
                 :consistent-menu-width="false"
                 filterable
                 placeholder="选择数据源"
-                class="!min-w-108px !w-132px"
+                class="!min-w-108px !w-132px 2xl:!w-216px"
                 :options="datasourceSelectOptions"
                 :render-label="renderDatasourceSelectLabel"
                 @update:value="persistDrafts"
               />
-              <span class="shrink-0 text-11px text-slate-300 dark:text-slate-600">/</span>
+              <span class="shrink-0 text-11px text-slate-400 dark:text-slate-500">/</span>
               <NSelect
                 v-if="activeSchemaOptions.length > 0"
                 v-model:value="activeTab.schemaName"
@@ -2178,7 +2182,7 @@ onBeforeUnmount(() => {
                 filterable
                 tag
                 placeholder="Schema"
-                class="!w-76px"
+                class="!w-76px 2xl:!w-104px"
                 :options="activeSchemaOptions"
                 @update:value="persistDrafts"
               />
@@ -2189,7 +2193,7 @@ onBeforeUnmount(() => {
                 :bordered="false"
                 clearable
                 placeholder="Schema"
-                class="!w-74px"
+                class="!w-74px 2xl:!w-98px"
                 @update:value="persistDrafts"
               />
               <NPopover trigger="click" placement="bottom-end">
@@ -2292,6 +2296,7 @@ onBeforeUnmount(() => {
                   mode="sql"
                   :results="activeTab.results"
                   :loading="running"
+                  :can-execute="canExecute"
                   :can-export="effectiveCanExport"
                   :exporting="exporting"
                   :can-edit="canInlineEdit"
@@ -2300,6 +2305,7 @@ onBeforeUnmount(() => {
                   :db-name="activeTab.dbName"
                   :schema-name="activeTab.schemaName"
                   :dialect="activeDialect"
+                  @run-current="runSql(undefined, false, 1)"
                   @change-page="handleChangeResultPage"
                   @export="handleExportStatement"
                   @open-changes="router.push('/workbench/changes')"
@@ -2766,40 +2772,43 @@ onBeforeUnmount(() => {
           个人执行历史
         </NTooltip>
 
-        <div class="mt-auto flex flex-col items-center gap-6px">
-          <NTooltip v-if="canViewEr && activeTab?.dsId" trigger="hover" placement="left">
-            <template #trigger>
-              <button
-                type="button"
-                class="wb-rail-btn"
-                aria-label="ER 实体关系图"
-                @click="
-                  router.push({
-                    path: '/workbench/er',
-                    query: { dsId: String(activeTab.dsId), schemaName: activeTab.schemaName || undefined }
-                  })
-                "
-              >
-                <IconCarbonFlowModeler class="h-16px w-16px" />
-              </button>
-            </template>
-            打开当前数据源 ER 实体关系图
-          </NTooltip>
+        <span
+          v-if="(canViewEr || canExploreMetadata) && activeTab?.dsId"
+          class="my-2px h-1px w-18px bg-slate-200/90 dark:bg-white/10"
+        />
 
-          <NTooltip v-if="canExploreMetadata && activeTab?.dsId" trigger="hover" placement="left">
-            <template #trigger>
-              <button
-                type="button"
-                class="wb-rail-btn"
-                aria-label="前往元数据探索"
-                @click="router.push({ path: '/metadata/explorer', query: { dsId: String(activeTab.dsId) } })"
-              >
-                <IconCarbonLaunch class="h-16px w-16px" />
-              </button>
-            </template>
-            前往元数据探索
-          </NTooltip>
-        </div>
+        <NTooltip v-if="canViewEr && activeTab?.dsId" trigger="hover" placement="left">
+          <template #trigger>
+            <button
+              type="button"
+              class="wb-rail-btn"
+              aria-label="ER 实体关系图"
+              @click="
+                router.push({
+                  path: '/workbench/er',
+                  query: { dsId: String(activeTab.dsId), schemaName: activeTab.schemaName || undefined }
+                })
+              "
+            >
+              <IconCarbonFlowModeler class="h-16px w-16px" />
+            </button>
+          </template>
+          打开当前数据源 ER 实体关系图
+        </NTooltip>
+
+        <NTooltip v-if="canExploreMetadata && activeTab?.dsId" trigger="hover" placement="left">
+          <template #trigger>
+            <button
+              type="button"
+              class="wb-rail-btn"
+              aria-label="前往元数据探索"
+              @click="router.push({ path: '/metadata/explorer', query: { dsId: String(activeTab.dsId) } })"
+            >
+              <IconCarbonLaunch class="h-16px w-16px" />
+            </button>
+          </template>
+          前往元数据探索
+        </NTooltip>
       </div>
     </div>
 
@@ -3011,9 +3020,22 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
+.wb-ide-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.wb-ide-scroll:hover {
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
+}
+
 .wb-ide-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
+}
+
+.wb-ide-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .wb-ide-scroll::-webkit-scrollbar-thumb {
@@ -3022,6 +3044,6 @@ onBeforeUnmount(() => {
 }
 
 .wb-ide-scroll:hover::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(100, 116, 139, 0.28);
 }
 </style>

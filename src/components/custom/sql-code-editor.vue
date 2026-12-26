@@ -171,18 +171,21 @@ function buildThemeExtension(isDark: boolean): Extension {
       },
       '.cm-scroller': {
         overflow: 'auto',
-        lineHeight: '1.65'
+        lineHeight: '1.65',
+        scrollbarWidth: 'thin',
+        scrollbarColor: isDark ? 'rgba(148,163,184,0.22) transparent' : 'rgba(100,116,139,0.22) transparent'
       },
       '.cm-content': {
-        padding: '10px 0',
+        padding: '12px 0',
         caretColor: isDark ? '#60a5fa' : '#0e42d2'
       },
       '.cm-gutters': {
         backgroundColor: isDark ? '#18191d' : '#f8fafc',
-        color: isDark ? '#6b7280' : '#94a3b8',
+        color: isDark ? '#8b949e' : '#64748b',
         borderRight: isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid rgba(226,232,240,0.85)',
         userSelect: 'none',
-        minWidth: '42px'
+        minWidth: '42px',
+        paddingTop: '2px'
       },
       '.cm-activeLine': {
         backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(14,66,210,0.04)'
