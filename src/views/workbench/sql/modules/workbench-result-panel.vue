@@ -5,15 +5,20 @@ import type { DataTableColumns, DropdownOption } from 'naive-ui';
 import hljs from 'highlight.js/lib/core';
 import jsonLang from 'highlight.js/lib/languages/json';
 import sqlLang from 'highlight.js/lib/languages/sql';
+import IconLucideArrowDown from '~icons/lucide/arrow-down';
 import IconLucideArrowLeftRight from '~icons/lucide/arrow-left-right';
+import IconLucideArrowUp from '~icons/lucide/arrow-up';
+import IconLucideArrowUpDown from '~icons/lucide/arrow-up-down';
 import IconLucideBarChart3 from '~icons/lucide/bar-chart-3';
 import IconLucideChevronDown from '~icons/lucide/chevron-down';
 import IconLucideChevronLeft from '~icons/lucide/chevron-left';
 import IconLucideChevronRight from '~icons/lucide/chevron-right';
+import IconLucideClock from '~icons/lucide/clock';
 import IconLucideColumns3 from '~icons/lucide/columns-3';
 import IconLucideCopy from '~icons/lucide/copy';
 import IconLucideDownload from '~icons/lucide/download';
 import IconLucideFileTerminal from '~icons/lucide/file-terminal';
+import IconLucideListFilter from '~icons/lucide/list-filter';
 import IconLucidePencilLine from '~icons/lucide/pencil-line';
 import IconLucidePin from '~icons/lucide/pin';
 import IconLucidePlay from '~icons/lucide/play';
@@ -25,6 +30,22 @@ import IconLucideTriangleAlert from '~icons/lucide/triangle-alert';
 import IconLucideX from '~icons/lucide/x';
 import { fetchPreviewInlineDml, fetchSubmitChangeTicket } from '@/service/api/workbench';
 import SqlCodeEditor from '@/components/custom/sql-code-editor.vue';
+import {
+  applyColumnFilters,
+  composeWhereClause,
+  describeColumnFilter,
+  extractDistinctValues,
+  formatSqlLiteral,
+  getDefaultFilterOperator,
+  getFilterOperatorsForType,
+  parseOrderByClause,
+  quoteSqlIdent,
+  serializeOrderByClause,
+  sortResultRows,
+  toggleSortRules
+} from '../result-grid-ops';
+import type { ColumnFilterOperator, ColumnFilterRule, ColumnSortRule } from '../result-grid-ops';
+import { formatSnapshotClock } from '../result-snapshot';
 
 defineOptions({
   name: 'WorkbenchResultPanel'
@@ -59,6 +80,8 @@ interface Props {
   pageSize?: number;
   pageSizeOptions?: { label: string; value: number }[];
   codeMode?: Api.Workbench.CodeMode;
+  snapshotRestoredAt?: number | null;
+  snapshotSkippedLevel?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -79,7 +102,9 @@ const props = withDefaults(defineProps<Props>(), {
     { label: '200 行/页', value: 200 },
     { label: '500 行/页', value: 500 }
   ],
-  codeMode: '0'
+  codeMode: '0',
+  snapshotRestoredAt: null,
+  snapshotSkippedLevel: ''
 });
 
 const emit = defineEmits<{
@@ -115,17 +140,47 @@ const pinnedResults = ref<Api.Workbench.StatementResult[]>([]);
 // TableData 模式专属 WHERE / ORDER BY 快捷过滤输入
 const localWhere = ref(props.whereClause || '');
 const localOrderBy = ref(props.orderByClause || '');
+const manualBaseWhere = ref(props.whereClause || '');
+const lastComposedWhere = ref('');
+
+// DataGrip 风格单列排序与单列筛选状态（TableData 同步数据库查询，SQL 模式 0ms 内存执行）
+const columnSortRules = ref<ColumnSortRule[]>(
+  props.mode === 'table' ? parseOrderByClause(props.orderByClause || '') : []
+);
+const columnFilters = ref<Record<string, ColumnFilterRule>>({});
+
+// 共享列筛选浮层状态（单实例按需定位，避免宽表渲染 50+ Popover 节点）
+const filterPopoverCol = ref<Api.Workbench.ColumnHeader | null>(null);
+const filterPopoverX = ref(0);
+const filterPopoverY = ref(0);
+const filterDraftMode = ref<'condition' | 'values'>('condition');
+const filterDraftOp = ref<ColumnFilterOperator>('contains');
+const filterDraftVal = ref('');
+const filterDraftValTo = ref('');
+const filterDraftSelectedValues = ref<(string | null)[]>([]);
+const filterValueSearch = ref('');
 
 watch(
   () => props.whereClause,
   v => {
-    localWhere.value = v || '';
+    const next = v || '';
+    localWhere.value = next;
+    if (next !== lastComposedWhere.value) {
+      manualBaseWhere.value = next;
+      if (!next) {
+        columnFilters.value = {};
+      }
+    }
   }
 );
 watch(
   () => props.orderByClause,
   v => {
-    localOrderBy.value = v || '';
+    const next = v || '';
+    localOrderBy.value = next;
+    if (props.mode === 'table') {
+      columnSortRules.value = parseOrderByClause(next);
+    }
   }
 );
 
@@ -181,12 +236,25 @@ watch(
       activeTab.value = 'live_0';
       filterKeyword.value = '';
       selectedColName.value = null;
+      if (props.mode === 'sql') {
+        columnSortRules.value = [];
+        columnFilters.value = {};
+      }
     } else if (pinnedResults.value.length > 0) {
       activeTab.value = 'pin_0';
     }
+    filterPopoverCol.value = null;
     resetEditState();
   }
 );
+
+watch(activeTab, () => {
+  if (props.mode === 'sql') {
+    columnSortRules.value = [];
+    columnFilters.value = {};
+  }
+  filterPopoverCol.value = null;
+});
 
 const activeResult = computed<Api.Workbench.StatementResult | null>(() => {
   if (props.mode === 'table') {
@@ -197,15 +265,53 @@ const activeResult = computed<Api.Workbench.StatementResult | null>(() => {
   return hit ? hit.item : combinedResults.value[0]?.item || null;
 });
 
+const activeColumnFilterList = computed<ColumnFilterRule[]>(() => Object.values(columnFilters.value));
+
+const columnTypeMap = computed<Record<string, string>>(() => {
+  const map: Record<string, string> = {};
+  for (const col of activeResult.value?.columns || []) {
+    map[col.name] = col.dataType || '';
+  }
+  return map;
+});
+
 const filteredRows = computed(() => {
   const res = activeResult.value;
   if (!res || !res.rows) return [];
+  let rows = res.rows;
+
+  // SQL 模式走 0ms 内存多列筛选与排序；TableData 模式由数据库全表执行 WHERE/ORDER BY
+  if (props.mode === 'sql') {
+    if (activeColumnFilterList.value.length > 0) {
+      rows = applyColumnFilters(rows, activeColumnFilterList.value);
+    }
+    if (columnSortRules.value.length > 0) {
+      rows = sortResultRows(rows, columnSortRules.value, columnTypeMap.value);
+    }
+  }
+
   const kw = filterKeyword.value.trim().toLowerCase();
-  if (!kw) return res.rows;
-  return res.rows.filter(row =>
+  if (!kw) return rows;
+  return rows.filter(row =>
     Object.values(row).some(v => v !== null && v !== undefined && String(v).toLowerCase().includes(kw))
   );
 });
+
+const filterPopoverOperators = computed(() => getFilterOperatorsForType(filterPopoverCol.value?.dataType));
+
+const filterPopoverDistinctValues = computed(() => {
+  const col = filterPopoverCol.value;
+  const res = activeResult.value;
+  if (!col || !res?.rows?.length) return [];
+  const list = extractDistinctValues(res.rows, col.name, 80);
+  const kw = filterValueSearch.value.trim().toLowerCase();
+  if (!kw) return list;
+  return list.filter(item => item.label.toLowerCase().includes(kw));
+});
+
+const snapshotClockLabel = computed(() =>
+  props.snapshotRestoredAt ? formatSnapshotClock(props.snapshotRestoredAt) : ''
+);
 
 const columnAggregate = computed(() => {
   if (!selectedColName.value || !filteredRows.value.length) return null;
@@ -379,13 +485,11 @@ async function handleSubmitDmlTicket() {
 }
 
 function sqlLiteral(v: any): string {
-  if (v === null || v === undefined) return 'NULL';
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  return `'${String(v).replace(/'/g, "''")}'`;
+  return formatSqlLiteral(v);
 }
 
 function safeSqlIdent(name: string): string {
-  return /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
+  return quoteSqlIdent(name, props.dialect);
 }
 
 function appendWhereCondition(expr: string) {
@@ -396,8 +500,189 @@ function appendWhereCondition(expr: string) {
     const wrapped = /\s+or\s+/i.test(cur) ? `(${cur})` : cur;
     localWhere.value = `${wrapped} AND ${expr}`;
   }
+  manualBaseWhere.value = localWhere.value;
+  lastComposedWhere.value = '';
   triggerTableRefresh(1);
   message.success(`已追加筛选条件：${expr}`);
+}
+
+function handleColumnSortClick(colName: string, multi = false) {
+  const next = toggleSortRules(columnSortRules.value, colName, multi);
+  columnSortRules.value = next;
+  if (props.mode === 'table') {
+    localOrderBy.value = serializeOrderByClause(next, props.dialect);
+    triggerTableRefresh(1);
+  }
+}
+
+function applyQuickColumnSort(colName: string, dir: 'asc' | 'desc') {
+  const next: ColumnSortRule[] = [{ col: colName, dir }];
+  columnSortRules.value = next;
+  if (props.mode === 'table') {
+    localOrderBy.value = serializeOrderByClause(next, props.dialect);
+    triggerTableRefresh(1);
+  }
+  filterPopoverCol.value = null;
+}
+
+function openColumnFilterPopover(e: MouseEvent, col: Api.Workbench.ColumnHeader) {
+  e.stopPropagation();
+  if (filterPopoverCol.value?.name === col.name) {
+    filterPopoverCol.value = null;
+    return;
+  }
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  filterPopoverX.value = Math.min(window.innerWidth - 296, Math.max(12, rect.left));
+  filterPopoverY.value = rect.bottom + 6;
+  filterPopoverCol.value = col;
+  filterValueSearch.value = '';
+
+  const existing = columnFilters.value[col.name];
+  if (existing) {
+    if (existing.operator === 'in') {
+      filterDraftMode.value = 'values';
+      filterDraftOp.value = getDefaultFilterOperator(col.dataType);
+      filterDraftVal.value = '';
+      filterDraftValTo.value = '';
+      filterDraftSelectedValues.value = [...(existing.values || [])];
+    } else {
+      filterDraftMode.value = 'condition';
+      filterDraftOp.value = existing.operator;
+      filterDraftVal.value = existing.value || '';
+      filterDraftValTo.value = existing.valueTo || '';
+      filterDraftSelectedValues.value = [];
+    }
+  } else {
+    filterDraftMode.value = 'condition';
+    filterDraftOp.value = getDefaultFilterOperator(col.dataType);
+    filterDraftVal.value = '';
+    filterDraftValTo.value = '';
+    filterDraftSelectedValues.value = [];
+  }
+}
+
+function handleFilterPopoverClickOutside(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.n-base-select-menu') || target?.closest('.wb-col-filter-trigger')) {
+    return;
+  }
+  filterPopoverCol.value = null;
+}
+
+function toggleDistinctFilterValue(val: string | null, checked: boolean) {
+  filterDraftMode.value = 'values';
+  const cur = filterDraftSelectedValues.value;
+  if (checked) {
+    if (!cur.includes(val)) {
+      filterDraftSelectedValues.value = [...cur, val];
+    }
+  } else {
+    filterDraftSelectedValues.value = cur.filter(v => v !== val);
+  }
+}
+
+function syncTableModeFiltersAndRefresh() {
+  const composed = composeWhereClause(manualBaseWhere.value, Object.values(columnFilters.value), props.dialect);
+  lastComposedWhere.value = composed;
+  localWhere.value = composed;
+  triggerTableRefresh(1);
+}
+
+function applyActiveColumnFilter() {
+  const col = filterPopoverCol.value;
+  if (!col) return;
+
+  let rule: ColumnFilterRule | null = null;
+  if (filterDraftMode.value === 'values' && filterDraftSelectedValues.value.length > 0) {
+    rule = {
+      col: col.name,
+      operator: 'in',
+      values: [...filterDraftSelectedValues.value],
+      dataType: col.dataType
+    };
+  } else if (filterDraftOp.value === 'is_null' || filterDraftOp.value === 'is_not_null') {
+    rule = {
+      col: col.name,
+      operator: filterDraftOp.value,
+      dataType: col.dataType
+    };
+  } else if (filterDraftOp.value === 'between') {
+    if (filterDraftVal.value.trim() || filterDraftValTo.value.trim()) {
+      rule = {
+        col: col.name,
+        operator: 'between',
+        value: filterDraftVal.value.trim(),
+        valueTo: filterDraftValTo.value.trim(),
+        dataType: col.dataType
+      };
+    }
+  } else if (filterDraftVal.value.trim()) {
+    rule = {
+      col: col.name,
+      operator: filterDraftOp.value,
+      value: filterDraftVal.value.trim(),
+      dataType: col.dataType
+    };
+  }
+
+  if (rule) {
+    columnFilters.value = { ...columnFilters.value, [col.name]: rule };
+  } else {
+    columnFilters.value = Object.fromEntries(Object.entries(columnFilters.value).filter(([k]) => k !== col.name));
+  }
+  filterPopoverCol.value = null;
+
+  if (props.mode === 'table') {
+    syncTableModeFiltersAndRefresh();
+  }
+}
+
+function clearSingleColumnFilter(colName: string) {
+  if (!columnFilters.value[colName]) {
+    filterPopoverCol.value = null;
+    return;
+  }
+  columnFilters.value = Object.fromEntries(Object.entries(columnFilters.value).filter(([k]) => k !== colName));
+  filterPopoverCol.value = null;
+
+  if (props.mode === 'table') {
+    syncTableModeFiltersAndRefresh();
+  }
+}
+
+function clearAllColumnFilters() {
+  columnFilters.value = {};
+  if (props.mode === 'table') {
+    syncTableModeFiltersAndRefresh();
+  }
+}
+
+function clearAllColumnSorts() {
+  columnSortRules.value = [];
+  if (props.mode === 'table') {
+    localOrderBy.value = '';
+    triggerTableRefresh(1);
+  }
+}
+
+function handleManualTableFilterSubmit() {
+  manualBaseWhere.value = localWhere.value.trim();
+  lastComposedWhere.value = '';
+  if (!manualBaseWhere.value) {
+    columnFilters.value = {};
+  }
+  columnSortRules.value = parseOrderByClause(localOrderBy.value);
+  triggerTableRefresh(1);
+}
+
+function handleResetTableQueryBar() {
+  localWhere.value = '';
+  localOrderBy.value = '';
+  manualBaseWhere.value = '';
+  lastComposedWhere.value = '';
+  columnFilters.value = {};
+  columnSortRules.value = [];
+  triggerTableRefresh(1);
 }
 
 const visibleResultColumns = computed<Api.Workbench.ColumnHeader[]>(() => {
@@ -762,9 +1047,18 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
 
   for (const col of visibleResultColumns.value) {
     const isSelected = selectedColName.value === col.name;
+    const sortIndex = columnSortRules.value.findIndex(r => r.col.toLowerCase() === col.name.toLowerCase());
+    const sortEntry = sortIndex >= 0 ? columnSortRules.value[sortIndex] : null;
+    const activeFilter = columnFilters.value[col.name] || null;
+    const sortModeHint = props.mode === 'table' ? '全表排序' : res.hasMore ? '当前页排序' : '排序';
+    const sortTooltip = sortEntry
+      ? `${sortModeHint}：${sortEntry.dir === 'asc' ? '升序' : '降序'}（点击切换，Shift+点击多列排序）`
+      : `按 ${col.name} ${sortModeHint}（Shift+点击多列排序）`;
+    const extraWidth = (col.primaryKey ? 24 : 0) + (col.masked ? 46 : 0) + 46;
+
     cols.push({
       key: col.name,
-      width: Math.min(300, Math.max(132, (col.name.length + 5) * 11)),
+      width: Math.min(320, Math.max(146, col.name.length * 10 + extraWidth)),
       ellipsis: false,
       title: () =>
         h(
@@ -776,26 +1070,77 @@ const tableColumns = computed<DataTableColumns<Record<string, any>>>(() => {
             }
           },
           [
-            h('div', { class: 'flex items-center gap-4px' }, [
-              col.primaryKey
-                ? h('span', { class: 'text-11px text-amber-700 font-700 dark:text-amber-400', title: '主键' }, 'PK')
-                : null,
-              h('span', { class: 'truncate text-12px font-600 text-slate-800 dark:text-slate-100' }, col.name),
-              col.masked
-                ? h(
-                    NTooltip,
-                    { trigger: 'hover' },
-                    {
-                      trigger: () =>
-                        h(
-                          'span',
-                          { class: 'rd-3px bg-amber-500/15 px-3px text-11px text-amber-700 dark:text-amber-400' },
-                          '脱'
-                        ),
-                      default: () => `已自动动态脱敏 (${col.maskStrategy || '安全脱敏'})`
+            h('div', { class: 'flex items-center justify-between gap-4px' }, [
+              h('div', { class: 'min-w-0 flex items-center gap-4px' }, [
+                col.primaryKey
+                  ? h(
+                      'span',
+                      { class: 'shrink-0 text-11px text-amber-700 font-700 dark:text-amber-400', title: '主键' },
+                      'PK'
+                    )
+                  : null,
+                h(
+                  'span',
+                  { class: 'truncate text-12px font-600 text-slate-800 dark:text-slate-100', title: col.name },
+                  col.name
+                ),
+                col.masked
+                  ? h(
+                      NTooltip,
+                      { trigger: 'hover' },
+                      {
+                        trigger: () =>
+                          h(
+                            'span',
+                            {
+                              class:
+                                'shrink-0 whitespace-nowrap rd-3px bg-amber-500/15 px-4px py-0.5px text-10.5px leading-tight text-amber-700 dark:text-amber-400'
+                            },
+                            '已脱敏'
+                          ),
+                        default: () => `已自动动态脱敏 (${col.maskStrategy || '安全脱敏'})`
+                      }
+                    )
+                  : null
+              ]),
+              h('div', { class: 'flex shrink-0 items-center gap-1px' }, [
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: `wb-col-action-btn ${sortEntry ? 'is-active' : 'wb-col-idle'}`,
+                    title: sortTooltip,
+                    'aria-label': `按 ${col.name} 排序`,
+                    onClick: (e: MouseEvent) => {
+                      e.stopPropagation();
+                      handleColumnSortClick(col.name, e.shiftKey);
                     }
-                  )
-                : null
+                  },
+                  [
+                    sortEntry
+                      ? h(sortEntry.dir === 'asc' ? IconLucideArrowUp : IconLucideArrowDown, {
+                          class: 'h-12px w-12px'
+                        })
+                      : h(IconLucideArrowUpDown, { class: 'h-12px w-12px' }),
+                    sortIndex >= 0 && columnSortRules.value.length > 1
+                      ? h('span', { class: 'text-9.5px leading-none font-700 tabular-nums' }, String(sortIndex + 1))
+                      : null
+                  ]
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: `wb-col-action-btn wb-col-filter-trigger ${activeFilter ? 'is-active' : 'wb-col-idle'}`,
+                    title: activeFilter
+                      ? `已筛选：${describeColumnFilter(activeFilter)}（点击编辑）`
+                      : `按 ${col.name} 筛选`,
+                    'aria-label': `按 ${col.name} 筛选`,
+                    onClick: (e: MouseEvent) => openColumnFilterPopover(e, col)
+                  },
+                  [h(IconLucideListFilter, { class: 'h-12px w-12px' })]
+                )
+              ])
             ]),
             showColTypes.value && col.dataType
               ? h(
@@ -892,6 +1237,16 @@ const transposeColumns = computed<DataTableColumns<Record<string, any>>>(() => {
             ? h('span', { class: 'shrink-0 text-11px text-amber-700 font-700 dark:text-amber-400' }, 'PK')
             : null,
           h('span', { class: 'truncate text-12px text-slate-800 font-600 font-mono dark:text-slate-100' }, col.name),
+          col.masked
+            ? h(
+                'span',
+                {
+                  class:
+                    'shrink-0 whitespace-nowrap rd-3px bg-amber-500/15 px-4px py-0.5px text-10.5px leading-tight text-amber-700 dark:text-amber-400'
+                },
+                '已脱敏'
+              )
+            : null,
           col.comment
             ? h('span', { class: 'truncate text-11px text-slate-500 dark:text-slate-400' }, col.comment)
             : col.dataType
@@ -980,7 +1335,7 @@ function copyAggregateSummary() {
           clearable
           placeholder="status = '1'（回车）"
           class="min-w-0 flex-1"
-          @keyup.enter="triggerTableRefresh(1)"
+          @keyup.enter="handleManualTableFilterSubmit"
         />
       </div>
       <div class="max-w-220px min-w-88px flex flex-1 items-center gap-5px">
@@ -991,20 +1346,18 @@ function copyAggregateSummary() {
           clearable
           placeholder="create_time DESC"
           class="min-w-0 flex-1"
-          @keyup.enter="triggerTableRefresh(1)"
+          @keyup.enter="handleManualTableFilterSubmit"
         />
       </div>
-      <NButton size="tiny" type="primary" secondary class="shrink-0" @click="triggerTableRefresh(1)">筛选</NButton>
+      <NButton size="tiny" type="primary" secondary class="shrink-0" @click="handleManualTableFilterSubmit">
+        筛选
+      </NButton>
       <NButton
-        v-if="localWhere || localOrderBy"
+        v-if="localWhere || localOrderBy || activeColumnFilterList.length > 0 || columnSortRules.length > 0"
         size="tiny"
         quaternary
         class="shrink-0"
-        @click="
-          localWhere = '';
-          localOrderBy = '';
-          triggerTableRefresh(1);
-        "
+        @click="handleResetTableQueryBar"
       >
         重置
       </NButton>
@@ -1108,8 +1461,13 @@ function copyAggregateSummary() {
         <IconLucideFileTerminal class="h-20px w-20px" />
       </div>
       <div class="flex flex-col gap-4px">
-        <div class="text-13px text-slate-700 font-600 dark:text-slate-200">尚未执行查询</div>
-        <div class="text-12px text-slate-500 dark:text-slate-400">
+        <div class="text-13px text-slate-700 font-600 dark:text-slate-200">
+          {{ snapshotSkippedLevel ? `高敏查询结果（${snapshotSkippedLevel}）未暂存本地` : '尚未执行查询' }}
+        </div>
+        <div v-if="snapshotSkippedLevel" class="text-12px text-slate-500 dark:text-slate-400">
+          按公安数据安全策略，高敏数据刷新后不在浏览器终端留存，请重新执行获取最新结果
+        </div>
+        <div v-else class="text-12px text-slate-500 dark:text-slate-400">
           按
           <span
             class="rd-4px border border-slate-200/90 bg-slate-50 px-5px py-1px text-11px text-slate-700 font-mono dark:border-white/10 dark:bg-white/8 dark:text-slate-200"
@@ -1120,13 +1478,13 @@ function copyAggregateSummary() {
         </div>
       </div>
       <button
-        v-if="mode === 'sql' && canExecute"
+        v-if="(mode === 'sql' && canExecute) || (mode === 'table' && snapshotSkippedLevel)"
         type="button"
         class="mt-2px h-28px inline-flex cursor-pointer items-center gap-5px rd-6px border-none bg-[#0e42d2] px-12px text-12px text-white font-500 transition-opacity hover:opacity-90 dark:bg-[#2563eb]"
-        @click="emit('runCurrent')"
+        @click="mode === 'table' ? triggerTableRefresh(1) : emit('runCurrent')"
       >
         <IconLucidePlay class="h-12px w-12px fill-current" />
-        <span>运行当前 SQL</span>
+        <span>{{ snapshotSkippedLevel ? '重新执行查询' : '运行当前 SQL' }}</span>
       </button>
     </div>
 
@@ -1508,10 +1866,48 @@ function copyAggregateSummary() {
               type="warning"
               class="shrink-0"
             >
-              脱敏 {{ activeResult.maskedColumns.length }} 列
+              已脱敏 {{ activeResult.maskedColumns.length }} 列
             </NTag>
             <NTag v-if="activeResult.prunedColumns?.length" size="tiny" :bordered="false" type="error" class="shrink-0">
               裁剪 {{ activeResult.prunedColumns.length }} 列
+            </NTag>
+            <NTag
+              v-if="activeColumnFilterList.length > 0"
+              size="tiny"
+              :bordered="false"
+              type="info"
+              class="shrink-0 cursor-pointer"
+              :title="`${activeColumnFilterList.map(describeColumnFilter).join('；')}（点击清空列筛选）`"
+              @click="clearAllColumnFilters"
+            >
+              已筛选 {{ activeColumnFilterList.length }} 列{{
+                mode === 'sql' && activeResult.hasMore ? ' · 当前页' : ''
+              }}
+            </NTag>
+            <NTag
+              v-if="columnSortRules.length > 0"
+              size="tiny"
+              :bordered="false"
+              type="info"
+              class="shrink-0 cursor-pointer"
+              :title="`${columnSortRules.map(r => `${r.col} ${r.dir.toUpperCase()}`).join(', ')}（点击清空排序）`"
+              @click="clearAllColumnSorts"
+            >
+              已排序 {{ columnSortRules.length }} 列{{ mode === 'sql' && activeResult.hasMore ? ' · 当前页' : '' }}
+            </NTag>
+            <NTag
+              v-if="snapshotClockLabel"
+              size="tiny"
+              :bordered="false"
+              type="default"
+              class="shrink-0 cursor-pointer"
+              title="来自刷新前的会话缓存快照，点击立即重新查库获取最新数据"
+              @click="mode === 'table' ? triggerTableRefresh(activeResult.pageNum || 1) : emit('runCurrent')"
+            >
+              <template #icon>
+                <IconLucideClock class="h-11px w-11px" />
+              </template>
+              刷新前快照 · {{ snapshotClockLabel }}
             </NTag>
             <NTag
               v-if="transposeMode"
@@ -1558,6 +1954,139 @@ function copyAggregateSummary() {
         </div>
       </div>
     </NSpin>
+
+    <!-- 单实例列头筛选浮层（DataGrip 风格：按字段类型智能操作符 + 当前值多选速筛） -->
+    <NPopover
+      :show="Boolean(filterPopoverCol)"
+      :x="filterPopoverX"
+      :y="filterPopoverY"
+      trigger="manual"
+      placement="bottom-start"
+      :on-clickoutside="handleFilterPopoverClickOutside"
+    >
+      <div v-if="filterPopoverCol" class="w-272px flex flex-col gap-8px text-12px">
+        <div class="flex items-center justify-between gap-6px border-b border-slate-200/75 pb-6px dark:border-white/8">
+          <div class="min-w-0 flex items-center gap-5px">
+            <span class="truncate text-12.5px text-slate-800 font-600 font-mono dark:text-slate-100">
+              {{ filterPopoverCol.name }}
+            </span>
+            <NTag size="tiny" :bordered="false" type="info" class="shrink-0">
+              {{ mode === 'table' ? '全表筛选' : '当前页筛选' }}
+            </NTag>
+          </div>
+          <div class="flex shrink-0 items-center gap-2px">
+            <button
+              type="button"
+              class="wb-col-action-btn"
+              title="按此列升序"
+              @click="applyQuickColumnSort(filterPopoverCol.name, 'asc')"
+            >
+              <IconLucideArrowUp class="h-12px w-12px" />
+            </button>
+            <button
+              type="button"
+              class="wb-col-action-btn"
+              title="按此列降序"
+              @click="applyQuickColumnSort(filterPopoverCol.name, 'desc')"
+            >
+              <IconLucideArrowDown class="h-12px w-12px" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="filterPopoverCol.masked && mode === 'table'"
+          class="rd-6px bg-amber-50/90 px-8px py-5px text-11px text-amber-800 dark:bg-amber-500/12 dark:text-amber-300"
+        >
+          该列已脱敏展示，按掩码值查库可能无命中，建议按原始业务值或切至 SQL 模式筛选。
+        </div>
+
+        <div class="flex flex-col gap-6px">
+          <NSelect
+            v-model:value="filterDraftOp"
+            size="tiny"
+            :options="filterPopoverOperators"
+            @update:value="filterDraftMode = 'condition'"
+          />
+          <template v-if="filterDraftOp !== 'is_null' && filterDraftOp !== 'is_not_null'">
+            <NInput
+              v-model:value="filterDraftVal"
+              size="tiny"
+              clearable
+              :placeholder="filterDraftOp === 'between' ? '起始值（含）' : '输入筛选值，回车应用...'"
+              @update:value="filterDraftMode = 'condition'"
+              @keyup.enter="applyActiveColumnFilter"
+            />
+            <NInput
+              v-if="filterDraftOp === 'between'"
+              v-model:value="filterDraftValTo"
+              size="tiny"
+              clearable
+              placeholder="结束值（含）"
+              @update:value="filterDraftMode = 'condition'"
+              @keyup.enter="applyActiveColumnFilter"
+            />
+          </template>
+        </div>
+
+        <div
+          v-if="filterPopoverDistinctValues.length > 0"
+          class="flex flex-col gap-5px border-t border-slate-200/75 pt-6px dark:border-white/8"
+        >
+          <div class="flex items-center justify-between text-11px text-slate-500 dark:text-slate-400">
+            <span>或勾选当前结果值（{{ filterDraftSelectedValues.length }} 已选）</span>
+            <button
+              v-if="filterDraftSelectedValues.length > 0"
+              type="button"
+              class="cursor-pointer border-none bg-transparent p-0 text-11px text-blue-600 hover:underline dark:text-sky-400"
+              @click="
+                filterDraftSelectedValues = [];
+                filterDraftMode = 'condition';
+              "
+            >
+              清空勾选
+            </button>
+          </div>
+          <NInput v-model:value="filterValueSearch" size="tiny" clearable placeholder="检索候选值..." />
+          <div class="wb-ide-scroll max-h-140px flex flex-col gap-3px overflow-y-auto pr-2px">
+            <label
+              v-for="item in filterPopoverDistinctValues"
+              :key="item.value === null ? '__wb_null__' : item.value"
+              class="flex cursor-pointer items-center justify-between gap-6px rd-4px px-4px py-2px hover:bg-slate-100 dark:hover:bg-white/6"
+            >
+              <NCheckbox
+                size="small"
+                :checked="filterDraftSelectedValues.includes(item.value)"
+                @update:checked="checked => toggleDistinctFilterValue(item.value, checked)"
+              >
+                <span
+                  class="block max-w-176px truncate text-11.5px font-mono"
+                  :class="item.value === null ? 'italic text-slate-400' : ''"
+                >
+                  {{ item.label }}
+                </span>
+              </NCheckbox>
+              <span class="shrink-0 text-10.5px text-slate-400 tabular-nums">{{ item.count }}</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between border-t border-slate-200/75 pt-7px dark:border-white/8">
+          <NButton
+            size="tiny"
+            quaternary
+            :disabled="!columnFilters[filterPopoverCol.name]"
+            @click="clearSingleColumnFilter(filterPopoverCol.name)"
+          >
+            清空此列
+          </NButton>
+          <div class="flex items-center gap-6px">
+            <NButton size="tiny" quaternary @click="filterPopoverCol = null">取消</NButton>
+            <NButton size="tiny" type="primary" @click="applyActiveColumnFilter">应用筛选</NButton>
+          </div>
+        </div>
+      </div>
+    </NPopover>
 
     <!-- 单元格右键上下文菜单 -->
     <NDropdown
@@ -1677,6 +2206,45 @@ function copyAggregateSummary() {
 .res-icon-btn:disabled {
   opacity: 0.38;
   cursor: not-allowed;
+}
+
+.wb-col-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 2px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.wb-col-action-btn:hover {
+  opacity: 1 !important;
+  background-color: rgba(148, 163, 184, 0.2);
+  color: #0e42d2;
+}
+
+.wb-col-action-btn.is-active {
+  opacity: 1 !important;
+  background-color: rgba(14, 66, 210, 0.12);
+  color: #0e42d2;
+}
+
+.wb-col-idle {
+  opacity: 0.28;
+}
+
+.wb-dense-grid :deep(.n-data-table-th:hover) .wb-col-idle {
+  opacity: 0.92;
 }
 
 .wb-dense-grid :deep(.n-data-table-wrapper) {

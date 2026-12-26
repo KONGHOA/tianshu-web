@@ -58,6 +58,7 @@ import {
   fetchWorkbenchScripts,
   fetchWorkbenchSubjectProfile
 } from '@/service/api/workbench';
+import { useAuthStore } from '@/store/modules/auth';
 import { useAuth } from '@/hooks/business/auth';
 import SqlCodeEditor, { SQL_EDITOR_THEME_OPTIONS } from '@/components/custom/sql-code-editor.vue';
 import type { SqlCursorMetrics, SqlEditorThemeKey, SqlSchemaTableMeta } from '@/components/custom/sql-code-editor.vue';
@@ -66,6 +67,12 @@ import type { DbIconKind } from './components/db-brand-icon.vue';
 import WorkbenchResultPanel from './modules/workbench-result-panel.vue';
 import type { RowInspectPayload } from './modules/workbench-result-panel.vue';
 import WorkbenchAiDrawer from './modules/workbench-ai-drawer.vue';
+import {
+  WORKBENCH_DRAFT_STORAGE_KEY,
+  loadWorkbenchResultSnapshots,
+  pruneWorkbenchTabSnapshots,
+  saveWorkbenchTabSnapshot
+} from './result-snapshot';
 import {
   getTabContextLabel,
   getTabTooltip,
@@ -103,14 +110,24 @@ interface ConsoleTabState {
   pageSize: number;
   codeMode: Api.Workbench.CodeMode;
   results: Api.Workbench.StatementResult[];
+  snapshotRestoredAt?: number | null;
+  snapshotSkippedLevel?: string;
 }
 
-const DRAFT_STORAGE_KEY = 'tianshu_workbench_sql_tabs_v1';
+const DRAFT_STORAGE_KEY = WORKBENCH_DRAFT_STORAGE_KEY;
 
 const route = useRoute();
 const router = useRouter();
 const message = useMessage();
+const authStore = useAuthStore();
 const { hasAuth } = useAuth();
+
+function getSnapshotIdentity() {
+  return {
+    tenantId: authStore.userInfo.user?.tenantId ?? '000000',
+    userId: authStore.userInfo.user?.userId ?? 'anon'
+  };
+}
 
 const canExecute = computed(() => hasAuth('workbench:sql:execute'));
 const canCancel = computed(() => hasAuth('workbench:sql:cancel'));
@@ -443,6 +460,12 @@ function persistDrafts() {
       codeMode: t.codeMode
     }));
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ activeTabId: activeTabId.value, tabs: slim }));
+    const { tenantId, userId } = getSnapshotIdentity();
+    pruneWorkbenchTabSnapshots(
+      tenantId,
+      userId,
+      slim.map(t => t.id)
+    );
   } catch {
     // ignore storage errors
   }
@@ -475,11 +498,19 @@ function restoreDrafts() {
     if (!raw) return false;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed?.tabs) && parsed.tabs.length > 0) {
-      tabs.value = parsed.tabs.map((item: any) => ({
-        ...item,
-        kind: item.kind || 'SQL',
-        results: []
-      }));
+      const { tenantId, userId } = getSnapshotIdentity();
+      const snapshots = loadWorkbenchResultSnapshots<Api.Workbench.StatementResult>(tenantId, userId);
+      tabs.value = parsed.tabs.map((item: any) => {
+        const snap = item?.id ? snapshots[String(item.id)] : undefined;
+        const restoredResults = snap && !snap.skippedHighSensitivity && Array.isArray(snap.results) ? snap.results : [];
+        return {
+          ...item,
+          kind: item.kind || 'SQL',
+          results: restoredResults,
+          snapshotRestoredAt: restoredResults.length > 0 && snap ? snap.savedAt : null,
+          snapshotSkippedLevel: snap?.skippedHighSensitivity ? snap.maxSensitivityLevel || 'L4' : ''
+        };
+      });
       activeTabId.value = parsed.activeTabId || tabs.value[0].id;
       return true;
     }
@@ -703,6 +734,10 @@ async function runSql(customSql?: string, explainOnly = false, pageNum = 1, targ
       : await fetchWorkbenchExecuteSql(payload);
     if (!error && data) {
       tab.results = data.results || [];
+      tab.snapshotRestoredAt = null;
+      tab.snapshotSkippedLevel = '';
+      const { tenantId, userId } = getSnapshotIdentity();
+      saveWorkbenchTabSnapshot(tenantId, userId, tab.id, tab.results);
       if (data.subjectBrief) subjectProfile.value = data.subjectBrief;
       const blocked = tab.results.find(r => r.status === 'BLOCKED');
       if (blocked) {
@@ -1699,8 +1734,19 @@ watch(
   () => activeTab.value?.id,
   () => {
     const tab = activeTab.value;
-    if (tab?.kind === 'SQL') {
-      resultPaneOpen.value = (tab.results?.length || 0) > 0;
+    if (!tab) return;
+    if (tab.kind === 'SQL') {
+      resultPaneOpen.value = (tab.results?.length || 0) > 0 || Boolean(tab.snapshotSkippedLevel);
+    } else if (
+      tab.kind === 'TABLE_DATA' &&
+      tab.results.length === 0 &&
+      !tab.snapshotSkippedLevel &&
+      tab.tableName &&
+      tab.dsId &&
+      canExecute.value &&
+      !running.value
+    ) {
+      runSql(buildTableDataSql(tab.tableName, tab.schemaName, tab.whereClause, tab.orderByClause), false, 1, tab);
     }
   }
 );
@@ -1732,8 +1778,33 @@ onMounted(async () => {
   const restored = restoreDrafts();
   if (!restored) {
     createTab({ kind: 'SQL' });
-  } else if (activeTab.value?.dsId) {
-    ensureSchemaLoaded(activeTab.value.dsId);
+  } else if (activeTab.value) {
+    if (activeTab.value.dsId) {
+      ensureSchemaLoaded(activeTab.value.dsId);
+    }
+    if (activeTab.value.kind === 'SQL') {
+      resultPaneOpen.value =
+        (activeTab.value.results?.length || 0) > 0 || Boolean(activeTab.value.snapshotSkippedLevel);
+    } else if (
+      activeTab.value.kind === 'TABLE_DATA' &&
+      activeTab.value.results.length === 0 &&
+      !activeTab.value.snapshotSkippedLevel &&
+      activeTab.value.tableName &&
+      activeTab.value.dsId &&
+      canExecute.value
+    ) {
+      runSql(
+        buildTableDataSql(
+          activeTab.value.tableName,
+          activeTab.value.schemaName,
+          activeTab.value.whereClause,
+          activeTab.value.orderByClause
+        ),
+        false,
+        1,
+        activeTab.value
+      );
+    }
   }
   if (typeof route.query.dsId === 'string' && typeof route.query.tableName === 'string') {
     openTableQuery(
@@ -2510,6 +2581,7 @@ onBeforeUnmount(() => {
               </template>
               <template #2>
                 <WorkbenchResultPanel
+                  :key="activeTab.id"
                   mode="sql"
                   :results="activeTab.results"
                   :loading="running"
@@ -2522,6 +2594,8 @@ onBeforeUnmount(() => {
                   :db-name="activeTab.dbName"
                   :schema-name="activeTab.schemaName"
                   :dialect="activeDialect"
+                  :snapshot-restored-at="activeTab.snapshotRestoredAt"
+                  :snapshot-skipped-level="activeTab.snapshotSkippedLevel"
                   @run-current="runSql(undefined, false, 1)"
                   @change-page="handleChangeResultPage"
                   @export="handleExportStatement"
@@ -2587,6 +2661,7 @@ onBeforeUnmount(() => {
         <!-- ==================== B. 表数据直看标签页 ==================== -->
         <WorkbenchResultPanel
           v-else-if="activeTab.kind === 'TABLE_DATA'"
+          :key="activeTab.id"
           mode="table"
           :results="activeTab.results"
           :loading="running"
@@ -2604,6 +2679,8 @@ onBeforeUnmount(() => {
           :page-size="activeTab.pageSize"
           :page-size-options="pageSizeOptions"
           :code-mode="activeTab.codeMode"
+          :snapshot-restored-at="activeTab.snapshotRestoredAt"
+          :snapshot-skipped-level="activeTab.snapshotSkippedLevel"
           @change-page="handleChangeResultPage"
           @export="handleExportStatement"
           @open-changes="router.push('/workbench/changes')"

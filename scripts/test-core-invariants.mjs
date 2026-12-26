@@ -1182,6 +1182,162 @@ function transpileAndRun(source, extraGlobals = {}) {
     true,
     '历史未记录 dbName/schemaName 的置顶记录应向后兼容'
   );
+
+  // 16d. 结果网格「已脱敏」文案、DataGrip 单列排序/筛选纯函数与会话级安全快照单测
+  assert.ok(
+    wbResultSrc.includes("'已脱敏'") &&
+      !wbResultSrc.includes("'\u8131'") &&
+      wbResultSrc.includes('openColumnFilterPopover') &&
+      wbResultSrc.includes('handleColumnSortClick') &&
+      wbResultSrc.includes('snapshotRestoredAt'),
+    'workbench-result-panel.vue 必须使用「已脱敏」文案、具备 DataGrip 单列排序/筛选浮层及刷新快照状态展示'
+  );
+  const authStoreSrc = fs.readFileSync(path.join(rootDir, 'src/store/modules/auth/index.ts'), 'utf8');
+  assert.ok(
+    authStoreSrc.includes('clearWorkbenchSessionSnapshots(false)') &&
+      authStoreSrc.includes('clearWorkbenchSessionSnapshots(true)'),
+    'authStore 登出/401 必须清空工作台结果会话快照，切换账号时必须连同本地 SQL 草稿一并清空'
+  );
+
+  const gridOpsSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/result-grid-ops.ts'), 'utf8');
+  const gridOps = transpileAndRun(gridOpsSrc);
+  const plain = v => JSON.parse(JSON.stringify(v));
+
+  // 三态排序 + Shift 多列叠加 + ORDER BY 双向解析
+  let sorts = gridOps.toggleSortRules([], 'scjg', false);
+  assert.deepEqual(plain(sorts), [{ col: 'scjg', dir: 'asc' }]);
+  sorts = gridOps.toggleSortRules(sorts, 'scjg', false);
+  assert.deepEqual(plain(sorts), [{ col: 'scjg', dir: 'desc' }]);
+  sorts = gridOps.toggleSortRules(sorts, 'wfsj', true);
+  assert.equal(gridOps.serializeOrderByClause(sorts, 'postgresql'), 'scjg DESC, wfsj ASC');
+  assert.deepEqual(plain(gridOps.parseOrderByClause('scjg DESC, "wfsj" ASC')), [
+    { col: 'scjg', dir: 'desc' },
+    { col: 'wfsj', dir: 'asc' }
+  ]);
+  assert.deepEqual(plain(gridOps.toggleSortRules([{ col: 'scjg', dir: 'desc' }], 'scjg', false)), []);
+
+  // 自然排序（数值按大小、NULL 永远置底）
+  const rawRows = [
+    { id: '10', name: '王五', score: null },
+    { id: '2', name: '张三', score: 200 },
+    { id: '100', name: '李四', score: 50 }
+  ];
+  const sortedAsc = gridOps.sortResultRows(rawRows, [{ col: 'score', dir: 'asc' }], { score: 'INTEGER' });
+  assert.deepEqual(plain(sortedAsc.map(r => r.score)), [50, 200, null], 'ASC 排序数值按大小排列且 NULL 置底');
+  const sortedDesc = gridOps.sortResultRows(rawRows, [{ col: 'score', dir: 'desc' }], { score: 'INTEGER' });
+  assert.deepEqual(plain(sortedDesc.map(r => r.score)), [200, 50, null], 'DESC 排序数值倒序且 NULL 仍置底');
+
+  // SQL 谓词生成（单引号转义、数值裸字面量、IN 含 NULL、复合 WHERE 括号保护）
+  assert.equal(
+    gridOps.buildColumnFilterSql({ col: 'qqdw', operator: 'contains', value: "O'Neil" }, 'postgresql'),
+    "qqdw LIKE '%O''Neil%'"
+  );
+  assert.equal(
+    gridOps.buildColumnFilterSql({
+      col: 'scjg',
+      operator: 'between',
+      value: '100',
+      valueTo: '500',
+      dataType: 'INTEGER'
+    }),
+    'scjg BETWEEN 100 AND 500'
+  );
+  assert.equal(
+    gridOps.buildColumnFilterSql({ col: 'qqlx', operator: 'in', values: ['身份核查', null] }, 'postgresql'),
+    "(qqlx = '身份核查' OR qqlx IS NULL)"
+  );
+  assert.equal(
+    gridOps.composeWhereClause('a = 1 OR b = 2', [{ col: 'scjg', operator: 'gte', value: '200', dataType: 'INTEGER' }]),
+    '(a = 1 OR b = 2) AND scjg >= 200'
+  );
+
+  // 内存多列筛选
+  const filteredMem = gridOps.applyColumnFilters(rawRows, [
+    { col: 'score', operator: 'is_not_null' },
+    { col: 'score', operator: 'gt', value: '60', dataType: 'INTEGER' }
+  ]);
+  assert.deepEqual(plain(filteredMem.map(r => r.name)), ['张三']);
+
+  // 会话级安全快照：账号隔离、TTL 过期、L4 高敏拦截、LRU 淘汰与登出强清
+  const snapSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/result-snapshot.ts'), 'utf8');
+  const snapMod = transpileAndRun(snapSrc);
+  const createMemStorage = () => {
+    const store = new Map();
+    return {
+      get length() {
+        return store.size;
+      },
+      key: idx => Array.from(store.keys())[idx] ?? null,
+      getItem: k => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: k => store.delete(k)
+    };
+  };
+  const mockSession = createMemStorage();
+  const mockLocal = createMemStorage();
+  mockLocal.setItem(snapMod.WORKBENCH_DRAFT_STORAGE_KEY, '{"tabs":[]}');
+
+  const okStmt = [
+    {
+      index: 1,
+      sql: 'SELECT 1',
+      status: 'SUCCESS',
+      durationMs: 5,
+      pageNum: 1,
+      pageSize: 200,
+      returnedRows: 1,
+      hasMore: false,
+      maxSensitivityLevel: 'L1',
+      columns: [{ name: 'id' }],
+      rows: [{ id: 1 }]
+    }
+  ];
+  const saved1 = snapMod.saveWorkbenchTabSnapshot('000000', '1', 'tab_a', okStmt, {
+    storage: mockSession,
+    now: 1000
+  });
+  assert.equal(saved1.stored, true);
+  assert.equal(saved1.skippedHighSensitivity, false);
+
+  // 跨账号不可见
+  const otherUserSnaps = snapMod.loadWorkbenchResultSnapshots('000000', '2', { storage: mockSession, now: 2000 });
+  assert.deepEqual(Object.keys(otherUserSnaps), [], '不同账号不可读取彼此会话快照');
+
+  // L4 高敏结果禁止写入 rows，仅保留 skippedHighSensitivity 标记
+  const l4Stmt = [{ ...okStmt[0], maxSensitivityLevel: 'L4', rows: [{ id: 'secret' }] }];
+  const savedL4 = snapMod.saveWorkbenchTabSnapshot('000000', '1', 'tab_l4', l4Stmt, {
+    storage: mockSession,
+    now: 2000
+  });
+  assert.equal(savedL4.stored, false);
+  assert.equal(savedL4.skippedHighSensitivity, true);
+  const loadedAfterL4 = snapMod.loadWorkbenchResultSnapshots('000000', '1', { storage: mockSession, now: 3000 });
+  assert.equal(loadedAfterL4.tab_l4.results.length, 0, 'L4 高敏结果严禁落入 sessionStorage');
+  assert.equal(loadedAfterL4.tab_l4.skippedHighSensitivity, true);
+
+  // TTL 过期自动丢弃
+  const expired = snapMod.loadWorkbenchResultSnapshots('000000', '1', {
+    storage: mockSession,
+    now: 3000 + snapMod.WORKBENCH_SNAPSHOT_TTL_MS + 1
+  });
+  assert.deepEqual(Object.keys(expired), [], '超过 30 分钟 TTL 的快照必须自动失效');
+
+  // LRU 预算淘汰最老页签并保活当前页签
+  snapMod.saveWorkbenchTabSnapshot('000000', '1', 'tab_big', [{ ...okStmt[0], rows: [{ id: 'x'.repeat(200) }] }], {
+    storage: mockSession,
+    now: 5000,
+    maxBytes: 1200
+  });
+  const afterLru = snapMod.loadWorkbenchResultSnapshots('000000', '1', { storage: mockSession, now: 5001 });
+  assert.ok(afterLru.tab_big, 'LRU 淘汰时应保活最新写入页签');
+  assert.equal(Boolean(afterLru.tab_a), false, '超预算时应优先淘汰最老页签');
+
+  // 登出清空快照、切号连草稿一起清空
+  snapMod.clearWorkbenchSessionSnapshots(false, { session: mockSession, local: mockLocal });
+  assert.equal(mockSession.length, 0, '登出必须清空全部工作台结果会话快照');
+  assert.ok(mockLocal.getItem(snapMod.WORKBENCH_DRAFT_STORAGE_KEY), '同账号仅登出保留本地 SQL 草稿');
+  snapMod.clearWorkbenchSessionSnapshots(true, { session: mockSession, local: mockLocal });
+  assert.equal(mockLocal.getItem(snapMod.WORKBENCH_DRAFT_STORAGE_KEY), null, '切换账号必须一并清空本地 SQL 草稿');
   assert.ok(
     wbResultSrc.includes('flex-height') &&
       !wbResultSrc.includes(':max-height="310"') &&

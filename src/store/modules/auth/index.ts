@@ -9,6 +9,7 @@ import { SetupStoreId } from '@/enum';
 import { useRouteStore } from '../route';
 import { useTabStore } from '../tab';
 import { useNoticeStore } from '../notice';
+import { clearWorkbenchSessionSnapshots } from '@/views/workbench/sql/result-snapshot';
 import { clearAuthStorage, getToken } from './shared';
 
 export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
@@ -49,6 +50,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         recordUserId();
 
         clearAuthStorage();
+        // 登出或会话过期时立即清空工作台查询结果会话快照，防止内网终端残留
+        clearWorkbenchSessionSnapshots(false);
 
         authStore.$reset();
 
@@ -103,6 +106,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     if (!lastLoginUserId || lastLoginUserId !== userInfo.user?.userId) {
       localStg.remove('globalTabs');
       tabStore.clearTabs();
+      // 切换账号时连同本地 SQL 草稿与会话结果快照一并清空，严防跨账号残留
+      clearWorkbenchSessionSnapshots(true);
 
       localStg.remove('lastLoginUserId');
       return true;
