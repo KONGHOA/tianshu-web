@@ -1081,6 +1081,16 @@ function transpileAndRun(source, extraGlobals = {}) {
     dbIconSrc.includes('DatasourceTypeIcon') && dbIconSrc.includes('~icons/carbon/'),
     'db-brand-icon.vue 必须复用数据源管理统一的 DatasourceTypeIcon，并以 Carbon 单色矢量图标统一对象树/标签页图元'
   );
+  const dsTypeIconSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/metadata/components/datasource-type-icon.vue'),
+    'utf8'
+  );
+  assert.ok(
+    dsTypeIconSrc.includes('~icons/simple-icons/') &&
+      dsTypeIconSrc.includes('~icons/devicon') &&
+      !dsTypeIconSrc.includes('.webp'),
+    'datasource-type-icon.vue 必须使用本地离线 MIT/CC0 官方矢量图标集，严禁退回模糊位图 (.webp)'
+  );
   const workbenchVisualBundle = `${wbSqlSrc}\n${wbResultSrc}\n${aiDrawerSrc}\n${dbIconSrc}`;
   assert.equal(
     /[💾⚡📌✦☷⏱⌖⌕⇤⇥↻≡⚙⊞★☆⤢↗]/u.test(workbenchVisualBundle),

@@ -44,8 +44,8 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <template>
-  <!-- 数据源类型图标：统一复用数据源管理 DatasourceTypeIcon，全平台品牌视觉一致 -->
-  <DatasourceTypeIcon v-if="kind === 'datasource'" :type="dsType" :size="Math.max(18, size + 2)" framed />
+  <!-- 数据源类型图标：统一复用数据源管理 DatasourceTypeIcon，小尺寸透明无底框直出 -->
+  <DatasourceTypeIcon v-if="kind === 'datasource'" :type="dsType" :size="Math.max(17, size + 1)" :framed="false" />
 
   <!-- 对象树与标签语义图标：100% 统一使用全站 Carbon 线性矢量图标，字重与描边一致 -->
   <IconCarbonDataBase
