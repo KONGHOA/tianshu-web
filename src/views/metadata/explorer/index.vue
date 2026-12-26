@@ -97,6 +97,7 @@ const canOpenSyncDrawer = computed(() => hasAuth('metadata:sync:schedule') || ha
 const canConfigIngestion = computed(
   () => hasAuth('integration:job:add') || hasAuth('integration:job:edit') || hasAuth('integration:job:list')
 );
+const canOpenWorkbenchSql = computed(() => hasAuth('workbench:sql:query'));
 
 function resolveAllowedTableTab(
   rawTab: string,
@@ -953,6 +954,18 @@ const tableMoreOptions = computed<DropdownOption[]>(() => {
   return opts;
 });
 
+function handleOpenInWorkbenchSql() {
+  if (!tableDetail.value) return;
+  const query: Record<string, string> = {
+    dsId: String(tableDetail.value.dsId),
+    tableName: tableDetail.value.tableName,
+    autoRun: '1'
+  };
+  if (tableDetail.value.dbName) query.dbName = tableDetail.value.dbName;
+  if (tableDetail.value.schemaName) query.schemaName = tableDetail.value.schemaName;
+  router.push({ path: '/workbench/sql', query });
+}
+
 function handleTableMoreSelect(key: string | number) {
   if (key === 'schedule') {
     syncDrawerVisible.value = true;
@@ -1275,6 +1288,18 @@ onBeforeUnmount(() => {
           </NPopover>
 
           <span v-if="activeDsId" class="h-16px w-1px shrink-0 bg-slate-200/90 dark:bg-white/12" aria-hidden="true" />
+
+          <!-- 表级：直达 SQL 工作台快捷入口 -->
+          <button
+            v-if="viewLevel === 'TABLE' && tableDetail && canOpenWorkbenchSql"
+            type="button"
+            class="explorer-action-btn explorer-focusable"
+            title="在 SQL 查询工作台打开并自动预览前 100 行"
+            @click="handleOpenInWorkbenchSql"
+          >
+            <icon-carbon-code class="text-14px" />
+            <span>SQL 查询</span>
+          </button>
 
           <!-- 表级：纯图标 ··· 溢出菜单（去冗余“更多”文字，克制对齐） -->
           <NDropdown

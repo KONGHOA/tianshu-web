@@ -728,6 +728,35 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'workbench',
+    path: '/workbench',
+    component: 'layout.base',
+    meta: {
+      title: 'workbench',
+      i18nKey: 'route.workbench'
+    },
+    children: [
+      {
+        name: 'workbench_audit',
+        path: '/workbench/audit',
+        component: 'view.workbench_audit',
+        meta: {
+          title: 'workbench_audit',
+          i18nKey: 'route.workbench_audit'
+        }
+      },
+      {
+        name: 'workbench_sql',
+        path: '/workbench/sql',
+        component: 'view.workbench_sql',
+        meta: {
+          title: 'workbench_sql',
+          i18nKey: 'route.workbench_sql'
+        }
+      }
+    ]
+  },
+  {
     name: 'workflow',
     path: '/workflow',
     component: 'layout.base',

@@ -862,6 +862,76 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 13. Phase 1 智能数据工作台（SQL Studio + 八维审计 + 共享离线编辑器）收口守卫 ----------
+{
+  const editorSrc = fs.readFileSync(path.join(rootDir, 'src/components/custom/sql-code-editor.vue'), 'utf8');
+  const wbSqlSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/sql/index.vue'), 'utf8');
+  const wbResultSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/workbench/sql/modules/workbench-result-panel.vue'),
+    'utf8'
+  );
+  const wbAuditSrc = fs.readFileSync(path.join(rootDir, 'src/views/workbench/audit/index.vue'), 'utf8');
+  const wbApiSrc = fs.readFileSync(path.join(rootDir, 'src/service/api/workbench/index.ts'), 'utf8');
+  const studioSrc = fs.readFileSync(path.join(rootDir, 'src/views/service/studio/index.vue'), 'utf8');
+  const explorerSrc = fs.readFileSync(path.join(rootDir, 'src/views/metadata/explorer/index.vue'), 'utf8');
+
+  // 13a. 共享 CodeMirror 6 SQL 编辑器零外链/零 Worker，且工作台与服务实验室双端复用
+  assert.ok(
+    editorSrc.includes('@codemirror/view') && editorSrc.includes('@codemirror/lang-sql'),
+    'sql-code-editor.vue 必须基于离线 CodeMirror 6 构建'
+  );
+  assert.equal(
+    /https?:\/\/|new\s+Worker\s*\(/.test(editorSrc),
+    false,
+    'sql-code-editor.vue 必须保持 100% 内网离线零 Worker 与零外部 CDN 链接'
+  );
+  assert.ok(
+    wbSqlSrc.includes('SqlCodeEditor') && studioSrc.includes('SqlCodeEditor'),
+    'workbench/sql 与 service/studio 必须复用共享组件 SqlCodeEditor'
+  );
+
+  // 13b. SQL 工作台核心交互、取消、安全门控、草稿持久化与元数据深链
+  assert.ok(
+    wbSqlSrc.includes('NSplit') &&
+      wbSqlSrc.includes('handleCancelRunning') &&
+      wbSqlSrc.includes('NPopconfirm') &&
+      wbSqlSrc.includes("hasAuth('workbench:sql:execute')") &&
+      wbSqlSrc.includes('DRAFT_STORAGE_KEY') &&
+      wbSqlSrc.includes('route.query.tableName'),
+    'workbench/sql/index.vue 必须具备 NSplit 布局、真实取消、删除二次确认、权限门控、本地草稿与路由深链'
+  );
+  assert.ok(
+    wbResultSrc.includes('virtual-scroll') &&
+      wbResultSrc.includes('BCP_ZIP') &&
+      wbResultSrc.includes('columnAggregate'),
+    'workbench-result-panel.vue 必须支持虚拟滚动、6 格式离线导出与选中列即时聚合'
+  );
+  assert.equal(
+    /\bv-html\s*=|:global\(\.dark\)/.test(wbSqlSrc + wbResultSrc + wbAuditSrc),
+    false,
+    '工作台全部视图禁止使用 v-html 或失效的 :global(.dark)'
+  );
+
+  // 13c. 八维审计、401 会话过期守卫、元数据探索直达入口与文案洁净度
+  assert.ok(
+    wbAuditSrc.includes('downloadWorkbenchAuditFile') && wbAuditSrc.includes('sqlHash'),
+    'workbench/audit/index.vue 必须支持八维 SQL 审计导出与 SHA-256 哈希展示'
+  );
+  assert.ok(
+    wbApiSrc.includes('notifySessionExpired'),
+    'service/api/workbench/index.ts 原生 fetch 导出必须拦截 401 并触发 notifySessionExpired()'
+  );
+  assert.ok(
+    explorerSrc.includes("hasAuth('workbench:sql:query')") && explorerSrc.includes("'/workbench/sql'"),
+    'metadata/explorer/index.vue 必须提供受权限门控的 SQL 查询工作台深链入口'
+  );
+  assert.equal(
+    /GA\/T|GA\/DSJ|GADSJ/i.test(wbSqlSrc + wbResultSrc + wbAuditSrc),
+    false,
+    '工作台面向用户界面文案严禁暴露裸 GA/DSJ 标准编号'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1 智能数据工作台守卫）\n'
 );

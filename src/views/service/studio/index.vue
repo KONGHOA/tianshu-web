@@ -43,6 +43,7 @@ import {
 } from '@/service/api/data-service';
 import { fetchGetCatalogWorkbenchList } from '@/service/api/governance/catalog';
 import { fetchGetDatasourceList } from '@/service/api/metadata/datasource';
+import SqlCodeEditor from '@/components/custom/sql-code-editor.vue';
 
 defineOptions({ name: 'ServiceStudio' });
 
@@ -207,6 +208,11 @@ const dsOptions = computed(() =>
     value: d.dsId as CommonType.IdType
   }))
 );
+
+const selectedDsDialect = computed(() => {
+  const hit = datasources.value.find(d => String(d.dsId) === String(form.value.dsId));
+  return hit?.dsType || 'postgresql';
+});
 
 const consumerOptions = computed(() =>
   activeConsumers.value.map(c => ({
@@ -763,13 +769,16 @@ onMounted(async () => {
                   label="参数化动态 SQL 模板（仅支持 #{} 预编译与 <if>/<where>/<foreach>，严禁 ${} 拼接）"
                   required
                 >
-                  <NInput
-                    v-model:value="form.sqlTemplate"
-                    type="textarea"
-                    :autosize="{ minRows: 7, maxRows: 14 }"
-                    class="font-mono text-12.5px"
-                    placeholder="SELECT id, name FROM ..."
-                  />
+                  <div class="w-full overflow-hidden rounded-8px border border-black/10 dark:border-white/12">
+                    <SqlCodeEditor
+                      :model-value="form.sqlTemplate || ''"
+                      :dialect="selectedDsDialect"
+                      min-height="200px"
+                      max-height="360px"
+                      placeholder="SELECT id, name FROM ..."
+                      @update:model-value="val => (form.sqlTemplate = val)"
+                    />
+                  </div>
                 </NFormItem>
 
                 <NCollapse arrow-placement="left">
