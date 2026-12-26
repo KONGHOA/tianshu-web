@@ -44,6 +44,9 @@ const rightTab = ref<'assets' | 'tags'>('assets');
 
 const boundLoading = ref(false);
 const boundTables = ref<Api.GovernanceClassification.AssetGradingLedgerItem[]>([]);
+const boundPage = ref(1);
+const boundPageSize = ref(15);
+const boundTotal = ref(0);
 
 // 分类编辑弹窗
 const catModalVisible = ref(false);
@@ -87,10 +90,16 @@ const levelOptions = computed(() =>
     .map(lv => ({ label: `${lv.levelCode} ${lv.levelName}`, value: String(lv.levelId) }))
 );
 
+const TAG_GROUP_LABEL: Record<string, string> = {
+  SECURITY: '安全属性',
+  GOVERNANCE: '合规治理',
+  BUSINESS: '业务专题'
+};
+
 const tagGroupOptions = [
-  { label: '安全属性 (SECURITY)', value: 'SECURITY' },
-  { label: '合规治理 (GOVERNANCE)', value: 'GOVERNANCE' },
-  { label: '业务专题 (BUSINESS)', value: 'BUSINESS' }
+  { label: '安全属性', value: 'SECURITY' },
+  { label: '合规治理', value: 'GOVERNANCE' },
+  { label: '业务专题', value: 'BUSINESS' }
 ];
 
 function toTreeOptions(nodes: Api.GovernanceClassification.DataCategoryTreeNode[]): TreeOption[] {
@@ -140,20 +149,23 @@ async function loadTree() {
   }
 }
 
-async function loadBoundTables() {
+async function loadBoundTables(resetPage = false) {
+  if (resetPage) boundPage.value = 1;
   if (!selectedCat.value?.categoryId) {
     boundTables.value = [];
+    boundTotal.value = 0;
     return;
   }
   boundLoading.value = true;
   try {
     const { data, error } = await fetchGetAssetGradingLedger({
       categoryId: selectedCat.value.categoryId,
-      pageNum: 1,
-      pageSize: 50
+      pageNum: boundPage.value,
+      pageSize: boundPageSize.value
     });
     if (!error && data) {
       boundTables.value = data.rows || [];
+      boundTotal.value = Number(data.total || 0);
     }
   } finally {
     boundLoading.value = false;
@@ -164,7 +176,7 @@ function handleSelectTree(_keys: Array<string | number>, options: Array<TreeOpti
   const opt = options[0];
   if (opt?.raw) {
     selectedCat.value = opt.raw as Api.GovernanceClassification.DataCategoryTreeNode;
-    loadBoundTables();
+    loadBoundTables(true);
   }
 }
 
@@ -378,7 +390,16 @@ const tagColumns = computed<DataTableColumns<Api.GovernanceClassification.AssetT
     )
   },
   { key: 'tagCode', title: '标签编码', width: 150 },
-  { key: 'tagGroup', title: '所属分组', width: 120 },
+  {
+    key: 'tagGroup',
+    title: '所属分组',
+    width: 110,
+    render: row => (
+      <NTag size="small" bordered={false}>
+        {TAG_GROUP_LABEL[row.tagGroup || ''] || row.tagGroup || '—'}
+      </NTag>
+    )
+  },
   { key: 'remark', title: '业务口径说明', minWidth: 200, ellipsis: { tooltip: true } },
   {
     key: 'operate',
@@ -509,12 +530,32 @@ onMounted(() => {
             :loading="boundLoading"
             :columns="boundColumns"
             :data="boundTables"
+            :scroll-x="680"
             :row-key="r => String(r.tableId)"
           />
+          <div v-if="boundTotal > 0" class="flex justify-end">
+            <NPagination
+              v-model:page="boundPage"
+              v-model:page-size="boundPageSize"
+              :item-count="boundTotal"
+              :page-sizes="[15, 30, 50]"
+              show-size-picker
+              size="small"
+              @update:page="() => loadBoundTables()"
+              @update:page-size="() => loadBoundTables(true)"
+            />
+          </div>
         </template>
 
         <template v-else>
-          <NDataTable size="small" striped :columns="tagColumns" :data="tags" :row-key="r => String(r.tagId)" />
+          <NDataTable
+            size="small"
+            striped
+            :columns="tagColumns"
+            :data="tags"
+            :scroll-x="720"
+            :row-key="r => String(r.tagId)"
+          />
         </template>
       </div>
     </NGridItem>

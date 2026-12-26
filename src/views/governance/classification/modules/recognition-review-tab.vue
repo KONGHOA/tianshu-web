@@ -34,11 +34,42 @@ useDict('meta_ga_field_category');
 useDict('meta_ga_sensitivity_category');
 
 const canReview = computed(
-  () => hasAuth('governance:classification:grade') || hasAuth('metadata:classification:review')
+  () =>
+    hasAuth('governance:classification:grade') ||
+    hasAuth('governance:classification:manage') ||
+    hasAuth('metadata:classification:review')
 );
 const canScan = computed(
   () => hasAuth('governance:classification:manage') || hasAuth('metadata:classification:scan')
 );
+const canRemoveException = computed(
+  () =>
+    hasAuth('governance:classification:grade') ||
+    hasAuth('governance:classification:manage') ||
+    hasAuth('metadata:classification:review')
+);
+
+const EXEC_STATUS_LABEL: Record<string, string> = {
+  QUEUED: '排队中',
+  RUNNING: '扫描中',
+  SUCCESS: '已完成',
+  PARTIAL_SUCCESS: '部分成功',
+  FAILED: '执行失败',
+  CANCELLED: '已中止'
+};
+
+const SCOPE_TYPE_LABEL: Record<string, string> = {
+  DATASOURCE: '全数据源',
+  DATABASE: '指定库',
+  SCHEMA: '指定模式',
+  TABLE: '单表'
+};
+
+const MATCH_LEVEL_LABEL: Record<string, string> = {
+  DETECTED: '主命中',
+  MIXED_RISK: '混杂预警',
+  META_SUGGESTED: '列名初判'
+};
 
 const subTab = ref<'results' | 'executions' | 'exceptions'>('results');
 
@@ -112,6 +143,25 @@ function openReviewModal(ids: CommonType.IdType[], action: 'ACCEPT' | 'IGNORE' |
   reviewModalVisible.value = true;
 }
 
+async function quickAcceptSingle(row: Api.Metadata.ClassificationResult) {
+  reviewing.value = true;
+  try {
+    const { data, error } = await fetchReviewClassificationResults({
+      resultIds: [row.resultId],
+      action: 'ACCEPT',
+      overwriteExisting: false,
+      addToException: false
+    });
+    if (!error) {
+      window.$message?.success(`已快速采纳 ${data ?? 1} 条敏感识别建议`);
+      await Promise.all([loadResults(), loadExceptions()]);
+      emit('changed');
+    }
+  } finally {
+    reviewing.value = false;
+  }
+}
+
 async function submitReview() {
   reviewing.value = true;
   try {
@@ -175,8 +225,8 @@ const reviewColumns = computed<DataTableColumns<Api.Metadata.ClassificationResul
                       {details.map((d, idx) => (
                         <div key={idx} class="flex items-center justify-between gap-12px">
                           <span>{d.ruleName || d.ruleCode}</span>
-                          <span class="text-slate-400 tabular-nums">
-                            {d.matchLevel} · {d.hitRate ?? 0}% ({d.hitCount ?? 0})
+                          <span class="text-slate-500 tabular-nums dark:text-slate-400">
+                            {MATCH_LEVEL_LABEL[d.matchLevel || ''] || d.matchLevel} · {d.hitRate ?? 0}% ({d.hitCount ?? 0})
                           </span>
                         </div>
                       ))}
@@ -265,11 +315,11 @@ const reviewColumns = computed<DataTableColumns<Api.Metadata.ClassificationResul
     align: 'center',
     fixed: 'right',
     render: row => {
-      if (!canReview.value) return <span class="text-slate-400">-</span>;
+      if (!canReview.value) return <span class="text-slate-500 dark:text-slate-400">-</span>;
       return (
         <div class="flex items-center justify-center gap-8px">
           {row.reviewStatus !== 'ACCEPTED' && (
-            <NButton text size="tiny" type="primary" onClick={() => openReviewModal([row.resultId], 'ACCEPT')}>
+            <NButton text size="tiny" type="primary" loading={reviewing.value} onClick={() => quickAcceptSingle(row)}>
               采纳
             </NButton>
           )}
@@ -327,8 +377,8 @@ const execColumns = computed<DataTableColumns<Api.Metadata.ClassificationExecuti
     render: row => (
       <div>
         <div class="text-13px font-600">{row.dsName || row.dsId}</div>
-        <div class="text-11px text-slate-400">
-          {row.scopeType}
+        <div class="text-11px text-slate-500 dark:text-slate-400">
+          {SCOPE_TYPE_LABEL[row.scopeType] || row.scopeType}
           {row.tableName ? ` · ${row.tableName}` : ''}
         </div>
       </div>
@@ -387,7 +437,11 @@ const execColumns = computed<DataTableColumns<Api.Metadata.ClassificationExecuti
             : row.status === 'CANCELLED' || row.status === 'PARTIAL_SUCCESS'
               ? 'warning'
               : 'info';
-      return <NTag size="small" bordered={false} type={type}>{row.status}</NTag>;
+      return (
+        <NTag size="small" bordered={false} type={type}>
+          {EXEC_STATUS_LABEL[row.status] || row.status}
+        </NTag>
+      );
     }
   },
   {
@@ -411,11 +465,18 @@ const execColumns = computed<DataTableColumns<Api.Metadata.ClassificationExecuti
     fixed: 'right',
     render: row =>
       (row.status === 'QUEUED' || row.status === 'RUNNING') && canScan.value ? (
-        <NButton text size="tiny" type="error" onClick={() => handleCancelExec(row.execId)}>
-          中止
-        </NButton>
+        <NPopconfirm onPositiveClick={() => handleCancelExec(row.execId)}>
+          {{
+            trigger: () => (
+              <NButton text size="tiny" type="error">
+                中止
+              </NButton>
+            ),
+            default: () => '确认中止该扫描任务？'
+          }}
+        </NPopconfirm>
       ) : (
-        <span class="text-slate-400">-</span>
+        <span class="text-slate-500 dark:text-slate-400">-</span>
       )
   }
 ]);
@@ -487,18 +548,21 @@ const excColumns = computed<DataTableColumns<Api.GovernanceClassification.Classi
     title: '操作',
     width: 110,
     align: 'center',
-    render: row => (
-      <NPopconfirm onPositiveClick={() => handleRemoveException(row)}>
-        {{
-          trigger: () => (
-            <NButton text size="tiny" type="error">
-              移出例外
-            </NButton>
-          ),
-          default: () => '确认移出例外名单？下次扫描将恢复对该字段的规则识别。'
-        }}
-      </NPopconfirm>
-    )
+    render: row =>
+      canRemoveException.value ? (
+        <NPopconfirm onPositiveClick={() => handleRemoveException(row)}>
+          {{
+            trigger: () => (
+              <NButton text size="tiny" type="error">
+                移出例外
+              </NButton>
+            ),
+            default: () => '确认移出例外名单？下次扫描将恢复对该字段的规则识别。'
+          }}
+        </NPopconfirm>
+      ) : (
+        <span class="text-slate-500 dark:text-slate-400">-</span>
+      )
   }
 ]);
 

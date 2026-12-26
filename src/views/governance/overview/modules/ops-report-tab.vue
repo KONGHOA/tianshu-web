@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue';
-import { NButton, NDropdown, NSpace, NTag, useMessage } from 'naive-ui';
+import { NButton, NDropdown, NPopconfirm, NSpace, NTag, useMessage } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import { useAuth } from '@/hooks/business/auth';
 import {
@@ -22,7 +22,9 @@ const canReportRemove = computed(() => hasAuth('governance:overview:remove'));
 
 const SUMMARY_LABEL_MAP: Record<string, string> = {
   totalDatasources: '数据源总数',
+  datasourceCount: '数据源数',
   totalTables: '活跃表数',
+  totalCataloged: '已编目表数',
   totalRows: '总记录行',
   totalStorageMb: '总容量(MB)',
   catalogRate: '编目率(%)',
@@ -32,10 +34,17 @@ const SUMMARY_LABEL_MAP: Record<string, string> = {
   failedBills: '异常单数',
   passRate: '平账率(%)',
   totalDiffRows: '累计差异行',
+  profiledColumns: '已探查列数',
+  lowFillColumnsBelow80: '低填充预警列(<80%)',
   avgNonNullRate: '平均有值率(%)',
   avgComplianceRate: '平均达标率(%)',
+  totalColumns: '总字段数',
   mappedColumns: '已贯标列数',
-  dirtyRecords: '异常码值数'
+  confirmedMappedColumns: '已确认贯标列',
+  overallMappingRate: '综合贯标率(%)',
+  compliantColumns: '达标字段数',
+  dirtyRecords: '异常码值数',
+  openDirtyQuarantine: '待处置异常码值'
 };
 
 function formatSummaryKey(k: string | number): string {
@@ -216,9 +225,16 @@ const tableColumns: DataTableColumns<Api.GovernanceOverview.OpsReportRecord> = [
           : null,
         canReportRemove.value
           ? h(
-              NButton,
-              { size: 'tiny', type: 'error', quaternary: true, onClick: () => handleDelete(row) },
-              () => '删除'
+              NPopconfirm,
+              {
+                positiveText: '确认删除',
+                negativeText: '取消',
+                onPositiveClick: () => handleDelete(row)
+              },
+              {
+                trigger: () => h(NButton, { size: 'tiny', type: 'error', quaternary: true }, () => '删除'),
+                default: () => `确认删除报表归档「${row.reportNo}」？删除后无法恢复。`
+              }
             )
           : null
       ])
@@ -283,6 +299,7 @@ onMounted(() => {
         size="small"
         :loading="loading"
         :bordered="false"
+        :scroll-x="960"
         :columns="tableColumns"
         :data="rows"
         remote
@@ -299,8 +316,8 @@ onMounted(() => {
     </NCard>
 
     <!-- 报表在线预览抽屉 -->
-    <NDrawer v-model:show="previewVisible" :width="860">
-      <NDrawerContent :title="previewRecord?.reportTitle || '运维报表预览'" closable>
+    <NDrawer v-model:show="previewVisible" width="min(860px, 92vw)">
+      <NDrawerContent :title="previewRecord?.reportTitle || '运维报表预览'" closable :native-scrollbar="false">
         <NSpin :show="previewLoading">
           <div class="mb-12px flex flex-wrap items-center justify-between gap-8px">
             <div class="flex flex-wrap gap-8px">

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useAuth } from '@/hooks/business/auth';
 import HealthScorecardTab from './modules/health-scorecard-tab.vue';
 import OpsMonitorTab from './modules/ops-monitor-tab.vue';
@@ -10,9 +11,27 @@ defineOptions({
   name: 'GovernanceOverviewPage'
 });
 
+type OverviewTab = 'health' | 'ops' | 'report' | 'audit';
+
+const route = useRoute();
 const { hasAuth } = useAuth();
 const canViewAudit = computed(() => hasAuth('governance:overview:audit'));
-const activeTab = ref<'health' | 'ops' | 'report' | 'audit'>('health');
+const activeTab = ref<OverviewTab>('health');
+
+watch(
+  () => [route.query.tab, canViewAudit.value] as const,
+  ([rawTab, auditAllowed]) => {
+    const t = String(rawTab || '').toLowerCase();
+    if (t === 'ops' || t === 'report' || t === 'health') {
+      activeTab.value = t;
+    } else if (t === 'audit' && auditAllowed) {
+      activeTab.value = 'audit';
+    } else if (activeTab.value === 'audit' && !auditAllowed) {
+      activeTab.value = 'health';
+    }
+  },
+  { immediate: true }
+);
 </script>
 
 <template>

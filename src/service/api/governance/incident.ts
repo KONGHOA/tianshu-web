@@ -51,6 +51,7 @@ export function fetchCreateManualIncident(data: {
   dsId?: CommonType.IdType | null;
   tableId?: CommonType.IdType | null;
   tableName?: string;
+  assigneeUserId?: CommonType.IdType | null;
   assigneeName?: string;
   fixPlan?: string;
 }) {

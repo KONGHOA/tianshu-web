@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { h, onMounted, ref } from 'vue';
+import { computed, h, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { NButton, NPopconfirm, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import {
@@ -10,7 +11,8 @@ import {
   fetchSaveContract,
   fetchValidateContract
 } from '@/service/api/governance';
-import { fetchCatalogTables } from '@/service/api/metadata';
+import { fetchCatalogTables, fetchSearchCatalogTables } from '@/service/api/metadata';
+import { useAuth } from '@/hooks/business/auth';
 
 defineOptions({ name: 'DataContractTab' });
 
@@ -19,6 +21,43 @@ const props = defineProps<{
   canManage: boolean;
   canRemove: boolean;
 }>();
+
+const router = useRouter();
+const { hasAuth } = useAuth();
+const canViewIncident = computed(() => hasAuth('governance:incident:list'));
+
+const CONTRACT_STATUS_META: Record<string, { label: string; type: 'success' | 'error' | 'warning' | 'default' }> = {
+  PASS: { label: '通过', type: 'success' },
+  FAIL: { label: '违约', type: 'error' },
+  WARN: { label: '预警', type: 'warning' },
+  SKIPPED: { label: '未配置', type: 'default' },
+  NOT_EVALUATED: { label: '待评估', type: 'default' }
+};
+
+function formatContractStatus(st?: string): string {
+  return CONTRACT_STATUS_META[String(st || '').toUpperCase()]?.label || '未评估';
+}
+
+interface ParsedRunDetail {
+  schemaViolations: string[];
+  semanticsViolations: string[];
+  qualitySummary: string;
+  slaViolations: string[];
+}
+
+function parseRunDetail(jsonStr?: string): ParsedRunDetail {
+  try {
+    const obj = JSON.parse(jsonStr || '{}');
+    return {
+      schemaViolations: Array.isArray(obj.schemaViolations) ? obj.schemaViolations : [],
+      semanticsViolations: Array.isArray(obj.semanticsViolations) ? obj.semanticsViolations : [],
+      qualitySummary: typeof obj.qualitySummary === 'string' ? obj.qualitySummary : '',
+      slaViolations: Array.isArray(obj.slaViolations) ? obj.slaViolations : []
+    };
+  } catch {
+    return { schemaViolations: [], semanticsViolations: [], qualitySummary: '', slaViolations: [] };
+  }
+}
 
 const loading = ref(false);
 const rows = ref<Api.GovernanceLifecycle.DataContract[]>([]);
@@ -29,6 +68,7 @@ const validatingId = ref<CommonType.IdType | null>(null);
 // 新建/编辑契约弹窗
 const modalVisible = ref(false);
 const saving = ref(false);
+const tableSearching = ref(false);
 const tableOpts = ref<Array<{ label: string; value: CommonType.IdType }>>([]);
 const form = ref({
   contractName: '',
@@ -69,8 +109,32 @@ async function loadTables(dsId: CommonType.IdType | null) {
     tableOpts.value = [];
     return;
   }
-  const { data, error } = await fetchCatalogTables({ dsId, pageNum: 1, pageSize: 200 });
-  tableOpts.value = !error && data?.rows ? data.rows.map(t => ({ label: t.tableName, value: t.tableId })) : [];
+  tableSearching.value = true;
+  try {
+    const { data, error } = await fetchCatalogTables({ dsId, pageNum: 1, pageSize: 100 });
+    tableOpts.value = !error && data?.rows ? data.rows.map(t => ({ label: t.tableName, value: t.tableId })) : [];
+  } finally {
+    tableSearching.value = false;
+  }
+}
+
+async function searchTables(q: string) {
+  if (!q.trim()) {
+    await loadTables(form.value.dsId);
+    return;
+  }
+  tableSearching.value = true;
+  try {
+    const { data, error } = await fetchSearchCatalogTables(q.trim(), form.value.dsId);
+    if (!error && data) {
+      tableOpts.value = data.map(item => ({
+        label: item.subLabel ? `${item.label} (${item.subLabel})` : item.label,
+        value: item.id
+      }));
+    }
+  } finally {
+    tableSearching.value = false;
+  }
 }
 
 async function openCreate() {
@@ -133,7 +197,7 @@ async function handleValidate(contractId: CommonType.IdType) {
   try {
     const { data, error } = await fetchValidateContract(contractId);
     if (!error && data) {
-      const msg = `四维契约断言完成 [${data.overallStatus}]：Schema=${data.schemaStatus} · 语义=${data.semanticsStatus} · 质量=${data.qualityStatus} · SLA=${data.slaStatus}`;
+      const msg = `四维契约断言完成 [${formatContractStatus(data.overallStatus)}]：结构=${formatContractStatus(data.schemaStatus)} · 语义=${formatContractStatus(data.semanticsStatus)} · 质量=${formatContractStatus(data.qualityStatus)} · 时效=${formatContractStatus(data.slaStatus)}`;
       if (data.overallStatus === 'PASS') window.$message?.success(msg);
       else window.$message?.warning(`${msg}${data.incidentId ? `（已自动生成整改工单 #${data.incidentId}）` : ''}`);
       loadContracts();
@@ -166,8 +230,8 @@ async function handleDelete(contractId: CommonType.IdType) {
 }
 
 function statusTag(st?: string) {
-  const type = st === 'PASS' ? 'success' : st === 'FAIL' ? 'error' : st === 'WARN' ? 'warning' : 'default';
-  return h(NTag, { size: 'small', bordered: false, type }, { default: () => st || '未评估' });
+  const meta = CONTRACT_STATUS_META[String(st || '').toUpperCase()] || { label: '未评估', type: 'default' as const };
+  return h(NTag, { size: 'small', bordered: false, type: meta.type }, { default: () => meta.label });
 }
 
 const columns: DataTableColumns<Api.GovernanceLifecycle.DataContract> = [
@@ -272,7 +336,7 @@ onMounted(() => {
     >
       <NForm label-placement="left" label-width="125" size="small">
         <NFormItem label="契约名称" required>
-          <NInput v-model:value="form.contractName" placeholder="如：人口基础库 DWD 供给数据契约" />
+          <NInput v-model:value="form.contractName" placeholder="如：人口基础库加工供给数据契约" />
         </NFormItem>
         <NFormItem label="数据源" required>
           <NSelect
@@ -285,7 +349,15 @@ onMounted(() => {
           />
         </NFormItem>
         <NFormItem label="绑定物理表" required>
-          <NSelect v-model:value="form.tableId" filterable :options="tableOpts" placeholder="选择契约覆盖物理表" />
+          <NSelect
+            v-model:value="form.tableId"
+            filterable
+            remote
+            :loading="tableSearching"
+            :options="tableOpts"
+            placeholder="输入表名关键字远程搜索物理表"
+            @search="searchTables"
+          />
         </NFormItem>
         <NFormItem label="契约责任人">
           <NInput v-model:value="form.ownerName" placeholder="如：治安总队数据管理员" />
@@ -328,33 +400,86 @@ onMounted(() => {
       </template>
     </NModal>
 
-    <!-- 四维断言历史抽屉 -->
-    <NDrawer v-model:show="runDrawerVisible" :width="680">
-      <NDrawerContent title="数据契约四维联合断言历史" closable>
+    <!-- 四维断言历史抽屉（结构化四维违约检查清单） -->
+    <NDrawer v-model:show="runDrawerVisible" width="min(700px, 92vw)">
+      <NDrawerContent title="数据契约四维联合断言历史" closable :native-scrollbar="false">
         <NEmpty v-if="!activeRuns.length" description="暂无断言执行历史" />
-        <NSpace v-else vertical :size="10">
+        <NSpace v-else vertical :size="12">
           <div
             v-for="r in activeRuns"
             :key="String(r.runId)"
-            class="rd-8px border border-slate-200/80 p-12px dark:border-white/10"
+            class="rd-10px border border-slate-200/80 p-12px dark:border-white/10"
           >
-            <div class="flex items-center justify-between text-12px">
-              <NSpace :size="6">
+            <div class="flex flex-wrap items-center justify-between gap-8px text-12px">
+              <NSpace :size="6" wrap>
                 <NTag
                   size="small"
                   :type="r.overallStatus === 'PASS' ? 'success' : r.overallStatus === 'FAIL' ? 'error' : 'warning'"
                 >
-                  总评: {{ r.overallStatus }}
+                  总评：{{ formatContractStatus(r.overallStatus) }}
                 </NTag>
-                <NTag size="tiny" :bordered="false">Schema: {{ r.schemaStatus }}</NTag>
-                <NTag size="tiny" :bordered="false">语义: {{ r.semanticsStatus }}</NTag>
-                <NTag size="tiny" :bordered="false">质量: {{ r.qualityStatus }}</NTag>
-                <NTag size="tiny" :bordered="false">SLA: {{ r.slaStatus }}</NTag>
+                <NTag size="tiny" :bordered="false" :type="r.schemaStatus === 'FAIL' ? 'error' : 'default'">
+                  结构：{{ formatContractStatus(r.schemaStatus) }}
+                </NTag>
+                <NTag size="tiny" :bordered="false" :type="r.semanticsStatus === 'FAIL' ? 'error' : 'default'">
+                  语义：{{ formatContractStatus(r.semanticsStatus) }}
+                </NTag>
+                <NTag size="tiny" :bordered="false" :type="r.qualityStatus === 'FAIL' ? 'error' : 'default'">
+                  质量：{{ formatContractStatus(r.qualityStatus) }}
+                </NTag>
+                <NTag size="tiny" :bordered="false" :type="r.slaStatus === 'FAIL' ? 'error' : 'default'">
+                  时效：{{ formatContractStatus(r.slaStatus) }}
+                </NTag>
               </NSpace>
-              <span class="text-slate-400 tabular-nums">{{ r.runTime }} ({{ r.durationMs }}ms)</span>
+              <div class="flex items-center gap-8px">
+                <NButton
+                  v-if="r.incidentId && canViewIncident"
+                  size="tiny"
+                  type="error"
+                  quaternary
+                  @click="router.push({ path: '/governance/incident', query: { incidentId: String(r.incidentId) } })"
+                >
+                  查看工单 #{{ r.incidentId }}
+                </NButton>
+                <span class="text-slate-500 tabular-nums dark:text-slate-400">
+                  {{ r.runTime }} ({{ r.durationMs }}ms)
+                </span>
+              </div>
             </div>
-            <div v-if="r.detailJson" class="mt-8px text-11.5px text-slate-500 dark:text-slate-400">
-              已留存四维断言明细快照（{{ String(r.detailJson).length }} 字符）
+
+            <div
+              v-if="r.detailJson"
+              class="mt-10px flex flex-col gap-6px rd-8px bg-slate-50 p-10px text-12px dark:bg-white/4"
+            >
+              <template v-for="(parsed, idx) in [parseRunDetail(r.detailJson)]" :key="idx">
+                <div v-if="parsed.schemaViolations.length > 0" class="text-rose-600 dark:text-rose-400">
+                  <span class="font-600">结构违约：</span>
+                  {{ parsed.schemaViolations.join('；') }}
+                </div>
+                <div v-if="parsed.semanticsViolations.length > 0" class="text-rose-600 dark:text-rose-400">
+                  <span class="font-600">语义违约：</span>
+                  {{ parsed.semanticsViolations.join('；') }}
+                </div>
+                <div v-if="parsed.qualitySummary" class="text-slate-700 dark:text-slate-200">
+                  <span class="font-600">质量检核：</span>
+                  {{ parsed.qualitySummary }}
+                </div>
+                <div v-if="parsed.slaViolations.length > 0" class="text-amber-700 dark:text-amber-400">
+                  <span class="font-600">时效/规模违约：</span>
+                  {{ parsed.slaViolations.join('；') }}
+                </div>
+                <div
+                  v-if="
+                    parsed.schemaViolations.length === 0 &&
+                    parsed.semanticsViolations.length === 0 &&
+                    parsed.slaViolations.length === 0 &&
+                    !parsed.qualitySummary
+                  "
+                  class="text-emerald-600 dark:text-emerald-400"
+                >
+                  四维契约断言项全部通过，无违约记录
+                </div>
+              </template>
             </div>
           </div>
         </NSpace>

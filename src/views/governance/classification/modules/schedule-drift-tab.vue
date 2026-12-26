@@ -35,8 +35,21 @@ const canManage = computed(
   () => hasAuth('governance:classification:manage') || hasAuth('metadata:classification:scan')
 );
 const canHandleDrift = computed(
-  () => hasAuth('governance:classification:grade') || hasAuth('metadata:classification:review')
+  () =>
+    hasAuth('governance:classification:grade') ||
+    hasAuth('governance:classification:manage') ||
+    hasAuth('metadata:classification:review')
 );
+
+const RUN_STATUS_META: Record<string, { label: string; type: 'success' | 'error' | 'warning' | 'info' | 'default' }> = {
+  SUCCESS: { label: '成功', type: 'success' },
+  SKIPPED_NO_CHANGE: { label: '无变更跳过', type: 'info' },
+  PARTIAL_SUCCESS: { label: '部分成功', type: 'warning' },
+  RUNNING: { label: '执行中', type: 'info' },
+  QUEUED: { label: '排队中', type: 'info' },
+  FAILED: { label: '失败', type: 'error' },
+  CANCELLED: { label: '已中止', type: 'warning' }
+};
 
 const dsOptions = computed(() =>
   props.datasourceList.map(ds => ({ label: ds.label, value: String(ds.id) }))
@@ -167,15 +180,24 @@ const taskColumns = computed<DataTableColumns<Api.GovernanceClassification.Class
     key: 'lastRun',
     title: '最近执行与漂移',
     width: 180,
-    render: row => (
-      <div class="text-12px">
-        <div>
-          {row.lastRunStatus || '尚未运行'}
-          {(row.lastDriftCount ?? 0) > 0 && <span class="ml-6px text-rose-500 font-600">漂移 {row.lastDriftCount}</span>}
+    render: row => {
+      const st = row.lastRunStatus ? RUN_STATUS_META[row.lastRunStatus] : null;
+      return (
+        <div class="text-12px">
+          <div class="flex items-center gap-6px">
+            {st ? (
+              <NTag size="tiny" bordered={false} type={st.type}>
+                {st.label}
+              </NTag>
+            ) : (
+              <span class="text-slate-500 dark:text-slate-400">{row.lastRunStatus || '尚未运行'}</span>
+            )}
+            {(row.lastDriftCount ?? 0) > 0 && <span class="text-rose-500 font-600">漂移 {row.lastDriftCount}</span>}
+          </div>
+          <div class="text-11px text-slate-500 tabular-nums dark:text-slate-400">{row.lastRunTime || '-'}</div>
         </div>
-        <div class="text-11px text-slate-400 tabular-nums">{row.lastRunTime || '-'}</div>
-      </div>
-    )
+      );
+    }
   },
   {
     key: 'enabled',
@@ -357,15 +379,29 @@ const driftColumns = computed<DataTableColumns<Api.GovernanceClassification.Clas
     render: row =>
       row.handleStatus === 'OPEN' && canHandleDrift.value ? (
         <div class="flex items-center justify-center gap-8px">
-          <NButton text size="tiny" type="primary" onClick={() => handleDrift(row, 'RESOLVED')}>
-            确认处置
-          </NButton>
-          <NButton text size="tiny" type="warning" onClick={() => handleDrift(row, 'IGNORED')}>
-            忽略
-          </NButton>
+          <NPopconfirm onPositiveClick={() => handleDrift(row, 'RESOLVED')}>
+            {{
+              trigger: () => (
+                <NButton text size="tiny" type="primary">
+                  确认处置
+                </NButton>
+              ),
+              default: () => '确认已核查并处置该敏感漂移告警？'
+            }}
+          </NPopconfirm>
+          <NPopconfirm onPositiveClick={() => handleDrift(row, 'IGNORED')}>
+            {{
+              trigger: () => (
+                <NButton text size="tiny" type="warning">
+                  忽略
+                </NButton>
+              ),
+              default: () => '确认忽略该漂移告警？忽略后不再计入待处置数。'
+            }}
+          </NPopconfirm>
         </div>
       ) : (
-        <span class="text-slate-400">-</span>
+        <span class="text-slate-500 dark:text-slate-400">-</span>
       )
   }
 ]);

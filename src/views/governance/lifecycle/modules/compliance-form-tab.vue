@@ -50,6 +50,9 @@ const analytics = ref<{
 } | null>(null);
 const tasks = ref<Api.GovernanceLifecycle.ComplianceTask[]>([]);
 const taskLoading = ref(false);
+const taskPage = ref(1);
+const taskPageSize = ref(15);
+const taskTotal = ref(0);
 
 // 行内快速填报弹窗
 const fillModalVisible = ref(false);
@@ -114,17 +117,39 @@ async function handlePublish(formId: CommonType.IdType) {
   }
 }
 
+async function loadTaskPage() {
+  if (!activeFormId.value) return;
+  taskLoading.value = true;
+  try {
+    const { data, error } = await fetchGetComplianceTaskPage({
+      formId: activeFormId.value,
+      pageNum: taskPage.value,
+      pageSize: taskPageSize.value
+    });
+    if (!error && data) {
+      tasks.value = data.rows || [];
+      taskTotal.value = Number(data.total || 0);
+    }
+  } finally {
+    taskLoading.value = false;
+  }
+}
+
 async function openTasksDrawer(formId: CommonType.IdType) {
   activeFormId.value = formId;
+  taskPage.value = 1;
   taskDrawerVisible.value = true;
   taskLoading.value = true;
   try {
     const [anRes, tkRes] = await Promise.all([
       fetchGetComplianceFormAnalytics(formId),
-      fetchGetComplianceTaskPage({ formId, pageNum: 1, pageSize: 50 })
+      fetchGetComplianceTaskPage({ formId, pageNum: taskPage.value, pageSize: taskPageSize.value })
     ]);
     if (!anRes.error && anRes.data) analytics.value = anRes.data;
-    if (!tkRes.error && tkRes.data) tasks.value = tkRes.data.rows || [];
+    if (!tkRes.error && tkRes.data) {
+      tasks.value = tkRes.data.rows || [];
+      taskTotal.value = Number(tkRes.data.total || 0);
+    }
   } finally {
     taskLoading.value = false;
   }
@@ -284,14 +309,18 @@ const taskColumns: DataTableColumns<Api.GovernanceLifecycle.ComplianceTask> = [
     title: '操作',
     key: 'actions',
     width: 90,
-    render: row =>
-      props.canSubmit
+    render: row => {
+      if (row.taskStatus === 'COMPLETED') {
+        return h('span', { class: 'text-12px text-slate-500 dark:text-slate-400' }, '已归档');
+      }
+      return props.canSubmit
         ? h(
             NButton,
             { size: 'tiny', type: 'primary', quaternary: true, onClick: () => openFillModal(row) },
-            { default: () => (row.taskStatus === 'COMPLETED' ? '修改' : '立即填报') }
+            { default: () => '立即填报' }
           )
-        : null
+        : null;
+    }
   }
 ];
 
@@ -330,8 +359,8 @@ onMounted(() => {
         </NFormItem>
         <NFormItem label="表单模式">
           <NRadioGroup v-model:value="formModel.formType">
-            <NRadio value="COMPLETION">元数据补录型 (Completion)</NRadio>
-            <NRadio value="VERIFICATION">合规核验签字型 (Verification)</NRadio>
+            <NRadio value="COMPLETION">元数据补录型</NRadio>
+            <NRadio value="VERIFICATION">合规核验签字型</NRadio>
           </NRadioGroup>
         </NFormItem>
         <NFormItem label="限定数据源">
@@ -361,14 +390,18 @@ onMounted(() => {
     </NModal>
 
     <!-- 任务清单与单位考核排行抽屉 -->
-    <NDrawer v-model:show="taskDrawerVisible" :width="780">
-      <NDrawerContent :title="analytics ? `${analytics.form.formName} · 填报进度与单位排行` : '填报任务'" closable>
+    <NDrawer v-model:show="taskDrawerVisible" width="min(780px, 92vw)">
+      <NDrawerContent
+        :title="analytics ? `${analytics.form.formName} · 填报进度与单位排行` : '填报任务'"
+        closable
+        :native-scrollbar="false"
+      >
         <NSpin :show="taskLoading">
           <div v-if="analytics" class="flex flex-col gap-14px">
             <div class="rd-8px bg-slate-50 p-12px dark:bg-white/4">
               <div class="mb-8px flex items-center justify-between text-13px font-600">
                 <span>各事权单位完成率排行榜</span>
-                <span class="text-blue-600 tabular-nums">
+                <span class="text-blue-600 tabular-nums dark:text-sky-400">
                   总计 {{ analytics.completedTasks }} / {{ analytics.totalTasks }} ({{ analytics.completionRate }}%)
                 </span>
               </div>
@@ -379,13 +412,32 @@ onMounted(() => {
                   class="rd-6px border border-slate-200/80 bg-white px-10px py-6px text-12px dark:border-white/10 dark:bg-[#1c1c1e]"
                 >
                   <span class="font-500">{{ org.orgName }}</span>
-                  <span class="ml-8px text-blue-600 font-700 tabular-nums">{{ org.completionRate }}%</span>
-                  <span class="ml-4px text-11px text-slate-400">({{ org.completedTasks }}/{{ org.totalTasks }})</span>
+                  <span class="ml-8px text-blue-600 font-700 tabular-nums dark:text-sky-400">
+                    {{ org.completionRate }}%
+                  </span>
+                  <span class="ml-4px text-11px text-slate-500 dark:text-slate-400">
+                    ({{ org.completedTasks }}/{{ org.totalTasks }})
+                  </span>
                 </div>
               </div>
             </div>
 
-            <NDataTable size="small" :columns="taskColumns" :data="tasks" :bordered="false" striped />
+            <NDataTable size="small" :columns="taskColumns" :data="tasks" :scroll-x="620" :bordered="false" striped />
+            <div v-if="taskTotal > 0" class="flex justify-end">
+              <NPagination
+                v-model:page="taskPage"
+                v-model:page-size="taskPageSize"
+                :item-count="taskTotal"
+                :page-sizes="[15, 30, 50]"
+                show-size-picker
+                size="small"
+                @update:page="loadTaskPage"
+                @update:page-size="
+                  taskPage = 1;
+                  loadTaskPage();
+                "
+              />
+            </div>
           </div>
         </NSpin>
       </NDrawerContent>
@@ -411,10 +463,12 @@ onMounted(() => {
           <NSelect
             v-model:value="fillAnswers.retentionPeriod"
             :options="[
-              { label: '永久保存 (PERMANENT)', value: 'PERMANENT' },
-              { label: '1年 (1Y)', value: '1Y' },
-              { label: '3年 (3Y)', value: '3Y' },
-              { label: '5年 (5Y)', value: '5Y' }
+              { label: '永久保存', value: 'PERMANENT' },
+              { label: '6个月', value: '6M' },
+              { label: '1年', value: '1Y' },
+              { label: '3年', value: '3Y' },
+              { label: '5年', value: '5Y' },
+              { label: '10年', value: '10Y' }
             ]"
           />
         </NFormItem>
@@ -422,10 +476,13 @@ onMounted(() => {
           <NSelect
             v-model:value="fillAnswers.updateCycleCode"
             :options="[
-              { label: '实时 (01)', value: '01' },
-              { label: '每日 (03)', value: '03' },
-              { label: '每周 (04)', value: '04' },
-              { label: '每月 (05)', value: '05' }
+              { label: '实时', value: '01' },
+              { label: '每小时', value: '02' },
+              { label: '每日', value: '03' },
+              { label: '每周', value: '04' },
+              { label: '每月', value: '05' },
+              { label: '每季度', value: '06' },
+              { label: '每年', value: '07' }
             ]"
           />
         </NFormItem>

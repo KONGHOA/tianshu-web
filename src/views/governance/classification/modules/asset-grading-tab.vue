@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { NButton, NTag, NTooltip } from 'naive-ui';
 import type { DataTableColumns, DataTableRowKey } from 'naive-ui';
 import {
@@ -19,6 +19,7 @@ interface Props {
   securityLevels: Api.GovernanceClassification.SecurityLevel[];
   categories: Api.GovernanceClassification.DataCategory[];
   tags: Api.GovernanceClassification.AssetTag[];
+  selectedLevelId?: string | null;
   refreshTick: number;
 }
 
@@ -28,18 +29,20 @@ const emit = defineEmits<{
   (e: 'changed'): void;
 }>();
 
+const route = useRoute();
 const router = useRouter();
 const { hasAuth } = useAuth();
 const { options: tierOptions } = useDict('gov_national_tier');
 const { options: statusOptions } = useDict('gov_grading_status');
 const { options: acquireModeOptions } = useDict('meta_ga_acquire_mode');
 
-const canGrade = computed(
+const canConfirmGrade = computed(
   () =>
     hasAuth('governance:classification:grade') ||
     hasAuth('governance:classification:manage') ||
     hasAuth('metadata:classification:review')
 );
+const canExploreMetadata = computed(() => hasAuth('metadata:catalog:list'));
 
 const loading = ref(false);
 const autoGrading = ref(false);
@@ -312,18 +315,51 @@ const columns = computed<DataTableColumns<Api.GovernanceClassification.AssetGrad
     fixed: 'right',
     render: row => (
       <div class="flex items-center justify-center gap-8px">
-        {canGrade.value && (
+        {canConfirmGrade.value && (
           <NButton text size="tiny" type="primary" onClick={() => openConfirmSingle(row)}>
             定级确认
           </NButton>
         )}
-        <NButton text size="tiny" type="info" onClick={() => openExplorer(row)}>
-          资产详情
-        </NButton>
+        {canExploreMetadata.value && (
+          <NButton text size="tiny" type="info" onClick={() => openExplorer(row)}>
+            资产详情
+          </NButton>
+        )}
       </div>
     )
   }
 ]);
+
+watch(
+  () => props.selectedLevelId,
+  val => {
+    query.securityLevelId = val || null;
+    loadLedger(true);
+  }
+);
+
+watch(
+  () => [route.query.gradingStatus, route.query.keyword, route.query.securityLevelId] as const,
+  ([gs, kw, lv]) => {
+    let changed = false;
+    if (typeof gs === 'string' && gs && query.gradingStatus !== gs) {
+      query.gradingStatus = gs;
+      changed = true;
+    }
+    if (typeof kw === 'string' && kw && query.keyword !== kw) {
+      query.keyword = kw;
+      changed = true;
+    }
+    if (typeof lv === 'string' && lv && query.securityLevelId !== lv) {
+      query.securityLevelId = lv;
+      changed = true;
+    }
+    if (changed) {
+      loadLedger(true);
+    }
+  },
+  { immediate: true }
+);
 
 watch(
   () => props.refreshTick,
@@ -400,11 +436,18 @@ onMounted(() => {
       </div>
 
       <div class="flex items-center gap-8px">
-        <NButton v-if="canGrade" size="small" type="info" secondary :loading="autoGrading" @click="handleAutoGrade">
-          一键自动定级
+        <NButton
+          v-if="canConfirmGrade && query.dsId"
+          size="small"
+          type="info"
+          secondary
+          :loading="autoGrading"
+          @click="handleAutoGrade"
+        >
+          重算当前数据源
         </NButton>
         <NButton
-          v-if="canGrade"
+          v-if="canConfirmGrade"
           size="small"
           type="primary"
           :disabled="checkedKeys.length === 0"
@@ -486,12 +529,14 @@ onMounted(() => {
           </div>
         </NFormItem>
         <NFormItem label="定级依据说明">
-          <NInput
-            v-model:value="confirmForm.gradingBasis"
-            type="textarea"
-            :rows="2"
-            placeholder="填写人工裁定或业务备案说明..."
-          />
+          <div class="w-full flex flex-col gap-4px">
+            <NInput
+              v-model:value="confirmForm.gradingBasis"
+              type="textarea"
+              :rows="2"
+              placeholder="填写人工裁定或业务备案说明（重要/核心数据降级或解锁须填写不少于6字依据并由安全保密员复核）..."
+            />
+          </div>
         </NFormItem>
       </NForm>
       <template #footer>
