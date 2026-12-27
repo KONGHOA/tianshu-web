@@ -5,7 +5,7 @@ import { useThemeStore } from '@/store/modules/theme';
 
 defineOptions({ name: 'OverviewTrendChart' });
 
-type TrendMetricKey = 'deltaRows' | 'backlogRows' | 'latencyMs';
+type TrendMetricKey = 'deltaRows' | 'backlogRows';
 
 const props = defineProps<{
   series: Api.Integration.OverviewTrendPoint[];
@@ -17,8 +17,7 @@ const activeMetric = ref<TrendMetricKey>('deltaRows');
 
 const metricTabs: Array<{ key: TrendMetricKey; label: string }> = [
   { key: 'deltaRows', label: '入库增量' },
-  { key: 'backlogRows', label: '积压量' },
-  { key: 'latencyMs', label: '探活延迟' }
+  { key: 'backlogRows', label: '积压量' }
 ];
 
 const rangeLabel = computed(() => {
@@ -70,37 +69,22 @@ const stats = computed(() => {
       ]
     };
   }
-  if (activeMetric.value === 'backlogRows') {
-    let maxVal = 0;
-    let maxTime = '';
-    const latest = list.length ? Number(list[list.length - 1].backlogRows || 0) : 0;
-    for (const p of list) {
-      const v = Number(p.backlogRows || 0);
-      if (v > maxVal) {
-        maxVal = v;
-        maxTime = p.time;
-      }
+  let maxVal = 0;
+  let maxTime = '';
+  const latest = list.length ? Number(list[list.length - 1].backlogRows || 0) : 0;
+  for (const p of list) {
+    const v = Number(p.backlogRows || 0);
+    if (v > maxVal) {
+      maxVal = v;
+      maxTime = p.time;
     }
-    return {
-      titleLabel: `${rangeLabel.value}最新积压`,
-      headline: `${latest.toLocaleString()} 行`,
-      chips: [
-        { label: '窗口峰值', value: maxVal > 0 ? `${maxVal.toLocaleString()} 行 (${maxTime})` : '0 行' },
-        { label: '警戒线', value: '1,000 行' }
-      ]
-    };
   }
-  const validLat = list.filter(p => p.latencyMs !== null && p.latencyMs !== undefined);
-  const avg = validLat.length
-    ? Math.round(validLat.reduce((s, p) => s + Number(p.latencyMs || 0), 0) / validLat.length)
-    : null;
-  const maxLat = validLat.length ? Math.max(...validLat.map(p => Number(p.latencyMs || 0))) : null;
   return {
-    titleLabel: `${rangeLabel.value}平均探活耗时`,
-    headline: avg !== null ? `${avg} ms` : '—',
+    titleLabel: `${rangeLabel.value}最新积压`,
+    headline: `${latest.toLocaleString()} 行`,
     chips: [
-      { label: '峰值延迟', value: maxLat !== null ? `${maxLat} ms` : '—' },
-      { label: '预警阈值', value: '500 ms' }
+      { label: '窗口峰值', value: maxVal > 0 ? `${maxVal.toLocaleString()} 行 (${maxTime})` : '0 行' },
+      { label: '警戒线', value: '1,000 行' }
     ]
   };
 });
@@ -121,15 +105,12 @@ function buildOption(): ECOption {
   const warnSoft = dark ? 'rgba(245,158,11,0.28)' : 'rgba(210,95,0,0.18)';
   const prevStroke = dark ? 'rgba(255,255,255,0.32)' : 'rgba(23,23,26,0.28)';
 
-  const unit = activeMetric.value === 'latencyMs' ? 'ms' : '行';
   const rawValues: number[] = [];
   for (const p of list) {
     if (activeMetric.value === 'deltaRows') {
       rawValues.push(Number(p.deltaRows || 0), Number(p.prevDeltaRows || 0));
-    } else if (activeMetric.value === 'backlogRows') {
+    } else {
       rawValues.push(Number(p.backlogRows || 0));
-    } else if (p.latencyMs !== null && p.latencyMs !== undefined) {
-      rawValues.push(Number(p.latencyMs));
     }
   }
   const maxVal = rawValues.length ? Math.max(...rawValues) : 0;
@@ -164,108 +145,71 @@ function buildOption(): ECOption {
             </div>
           </div>`;
       }
-      if (activeMetric.value === 'backlogRows') {
-        const cur = Number(pt.backlogRows || 0);
-        return `
-          <div style="font-variant-numeric:tabular-nums">
-            <div style="font-size:17px;font-weight:600;line-height:1.2">${cur.toLocaleString()} 行</div>
-            <div style="margin-top:3px;color:#94a3b8;font-size:11.5px">${pt.time} 积压量${partialTag}</div>
-          </div>`;
-      }
-      const lat = pt.latencyMs;
+      const cur = Number(pt.backlogRows || 0);
       return `
         <div style="font-variant-numeric:tabular-nums">
-          <div style="font-size:17px;font-weight:600;line-height:1.2">${lat !== null && lat !== undefined ? `${lat} ms` : '无采样'}</div>
-          <div style="margin-top:3px;color:#94a3b8;font-size:11.5px">${pt.time} 平均探活耗时${partialTag}</div>
+          <div style="font-size:17px;font-weight:600;line-height:1.2">${cur.toLocaleString()} 行</div>
+          <div style="margin-top:3px;color:#94a3b8;font-size:11.5px">${pt.time} 积压量${partialTag}</div>
         </div>`;
     }
   };
 
-  let seriesConfig: ECOption['series'];
-  if (activeMetric.value === 'deltaRows') {
-    seriesConfig = [
-      {
-        name: rangeLabel.value,
-        type: 'bar',
-        barMaxWidth: 32,
-        data: list.map(p => ({
-          value: Number(p.deltaRows || 0),
-          itemStyle: p.isPartial
-            ? {
-                color: dark ? 'rgba(91,130,255,0.10)' : 'rgba(14,66,210,0.08)',
-                borderColor: accent,
-                borderWidth: 1.2,
-                borderType: 'dashed',
-                borderRadius: [5, 5, 0, 0]
-              }
-            : {
-                color: accentSoft,
-                borderColor: accent,
-                borderWidth: 1.5,
-                borderRadius: [5, 5, 0, 0]
-              }
-        }))
-      },
-      {
-        name: prevRangeLabel.value,
-        type: 'line',
-        symbol: 'none',
-        smooth: false,
-        lineStyle: { color: prevStroke, width: 1.5, type: 'dashed' },
-        itemStyle: { color: prevStroke },
-        data: list.map(p => Number(p.prevDeltaRows || 0))
-      }
-    ];
-  } else if (activeMetric.value === 'backlogRows') {
-    seriesConfig = [
-      {
-        name: '积压量',
-        type: 'bar',
-        barMaxWidth: 32,
-        data: list.map(p => {
-          const v = Number(p.backlogRows || 0);
-          const hot = v >= 1000;
-          return {
-            value: v,
-            itemStyle: {
-              color: hot ? warnSoft : accentSoft,
-              borderColor: hot ? warn : accent,
-              borderWidth: 1.4,
-              borderType: p.isPartial ? 'dashed' : 'solid',
-              borderRadius: [5, 5, 0, 0]
-            }
-          };
-        })
-      }
-    ];
-  } else {
-    seriesConfig = [
-      {
-        name: '探活延迟',
-        type: 'line',
-        smooth: 0.25,
-        showSymbol: false,
-        symbolSize: 6,
-        connectNulls: true,
-        lineStyle: { color: accent, width: 2 },
-        itemStyle: { color: accent },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              { offset: 0, color: dark ? 'rgba(91,130,255,0.18)' : 'rgba(14,66,210,0.14)' },
-              { offset: 1, color: 'rgba(14,66,210,0)' }
-            ]
+  const seriesConfig: ECOption['series'] =
+    activeMetric.value === 'deltaRows'
+      ? [
+          {
+            name: rangeLabel.value,
+            type: 'bar',
+            barMaxWidth: 32,
+            data: list.map(p => ({
+              value: Number(p.deltaRows || 0),
+              itemStyle: p.isPartial
+                ? {
+                    color: dark ? 'rgba(91,130,255,0.10)' : 'rgba(14,66,210,0.08)',
+                    borderColor: accent,
+                    borderWidth: 1.2,
+                    borderType: 'dashed',
+                    borderRadius: [5, 5, 0, 0]
+                  }
+                : {
+                    color: accentSoft,
+                    borderColor: accent,
+                    borderWidth: 1.5,
+                    borderRadius: [5, 5, 0, 0]
+                  }
+            }))
+          },
+          {
+            name: prevRangeLabel.value,
+            type: 'line',
+            symbol: 'none',
+            smooth: false,
+            lineStyle: { color: prevStroke, width: 1.5, type: 'dashed' },
+            itemStyle: { color: prevStroke },
+            data: list.map(p => Number(p.prevDeltaRows || 0))
           }
-        },
-        data: list.map(p => (p.latencyMs !== null && p.latencyMs !== undefined ? Number(p.latencyMs) : null))
-      }
-    ];
-  }
+        ]
+      : [
+          {
+            name: '积压量',
+            type: 'bar',
+            barMaxWidth: 32,
+            data: list.map(p => {
+              const v = Number(p.backlogRows || 0);
+              const hot = v >= 1000;
+              return {
+                value: v,
+                itemStyle: {
+                  color: hot ? warnSoft : accentSoft,
+                  borderColor: hot ? warn : accent,
+                  borderWidth: 1.4,
+                  borderType: p.isPartial ? 'dashed' : 'solid',
+                  borderRadius: [5, 5, 0, 0]
+                }
+              };
+            })
+          }
+        ];
 
   return {
     animationDuration: 260,
@@ -294,7 +238,7 @@ function buildOption(): ECOption {
       axisLabel: {
         color: axisLabelColor,
         fontSize: 11,
-        formatter: (val: number) => `${formatCompact(val)}${val === 0 ? '' : unit === 'ms' ? 'ms' : ''}`
+        formatter: (val: number) => formatCompact(val)
       }
     },
     series: seriesConfig
@@ -366,7 +310,7 @@ watch(
       </div>
     </div>
 
-    <div ref="domRef" class="h-220px w-full touch-pan-y" role="img" :aria-label="chartAriaLabel" />
+    <div ref="domRef" class="h-232px w-full touch-pan-y" role="img" :aria-label="chartAriaLabel" />
 
     <div
       class="mt-8px flex flex-wrap items-center gap-16px border-t border-slate-900/[0.06] pt-8px text-12px dark:border-white/[0.07]"
