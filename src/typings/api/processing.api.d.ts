@@ -21,6 +21,14 @@ declare namespace Api {
     type InstanceStatus = 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'STOPPED' | 'CIRCUIT_BROKEN';
     type DorisModel = 'UNIQUE' | 'DUPLICATE' | 'AGGREGATE';
     type StdApprovalStatus = 'APPROVED' | 'PENDING_APPROVAL' | 'RETURNED' | 'REJECTED';
+    type DecisionTier = 'AUTO_DECIDED' | 'SOFT_REVIEW' | 'NEED_CONFIRM' | 'USER_CONFIRMED';
+
+    interface AlignEvidenceTag {
+      channel: string;
+      label: string;
+      detail?: string;
+      tone?: 'success' | 'info' | 'warning' | 'error' | string;
+    }
 
     interface SelectableSourceTable {
       tableId: CommonType.IdType;
@@ -162,6 +170,14 @@ declare namespace Api {
       alignSource?: string;
       alignConfidence?: number;
       alignReason?: string;
+      decisionTier?: DecisionTier | string;
+      scoreBreakdownJson?: Record<string, number>;
+      evidenceTagsJson?: AlignEvidenceTag[];
+      recommendedTop1DeId?: CommonType.IdType | null;
+      recommendedTop1DqIdsJson?: CommonType.IdType[];
+      recommendedScore?: number | null;
+      itemIdent?: string;
+      itemName?: string;
       stdApprovalStatus?: StdApprovalStatus | string;
       pendingDeOrderId?: CommonType.IdType | null;
       pendingDeName?: string;
@@ -257,9 +273,21 @@ declare namespace Api {
       codeSetName?: string;
       dqIds: CommonType.IdType[];
       dqNames: string[];
+      dqIdentifiers?: string[];
+      publicItemId?: CommonType.IdType | null;
+      publicItemCode?: string;
+      itemName?: string;
+      itemDisplayName?: string;
+      itemIdent?: string;
       confidenceScore: number;
       matchSource: string;
       matchReason: string;
+      decisionTier?: DecisionTier | string;
+      margin?: number;
+      concordance?: 'CONCORDANT' | 'SINGLE_MODAL' | 'CONFLICT' | string;
+      collisionWarning?: string;
+      scoreBreakdown?: Record<string, number>;
+      evidenceTags?: AlignEvidenceTag[];
       priorConfirmCount?: number;
       priorDistinctUsers?: number;
       lastConfirmUserName?: string;
@@ -282,6 +310,14 @@ declare namespace Api {
       detectedSemanticCluster?: string;
       parsedHeadTerm?: string;
       parsedModifiers: string[];
+      decisionTier?: DecisionTier | string;
+      autoApplied?: boolean;
+      top1Margin?: number;
+      evidenceConcordance?: 'CONCORDANT' | 'SINGLE_MODAL' | 'CONFLICT' | string;
+      conflictAlert?: string;
+      inferredModelName?: string;
+      inferredDomain?: string;
+      evidenceTags?: AlignEvidenceTag[];
       candidates: AlignCandidateItem[];
       cleaningSuggestions: CleaningSuggestion[];
       consensusSummary?: string;

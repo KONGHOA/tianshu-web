@@ -1666,6 +1666,41 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// 21. 数据处理中心智能标准数据项（限定词+数据元）自动决策与异常优先交互守卫
+{
+  const step2Src = fs.readFileSync(
+    path.join(rootDir, 'src/views/processing/wizard/modules/step2-data-align.vue'),
+    'utf8'
+  );
+  const capsulesSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/processing/wizard/components/align-evidence-capsules.vue'),
+    'utf8'
+  );
+  const composerSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/processing/wizard/components/align-dataitem-composer.vue'),
+    'utf8'
+  );
+  assert.equal(
+    step2Src.includes('采纳高置信') || step2Src.includes('batchAdoptHighConfidence'),
+    false,
+    'step2-data-align.vue 已升级为自动成项 + 异常优先决策模式，禁止回归手工点击「采纳高置信」按钮'
+  );
+  assert.ok(
+    step2Src.includes('AlignEvidenceCapsules') &&
+      step2Src.includes('AlignDataitemComposer') &&
+      step2Src.includes('fetchSubmitProcAlignFeedback') &&
+      step2Src.includes('AUTO_DECIDED') &&
+      step2Src.includes('SOFT_REVIEW') &&
+      step2Src.includes('NEED_CONFIRM'),
+    'step2-data-align.vue 必须集成证据胶囊、复合数据项组装器、三层自动决策与实时反馈回流'
+  );
+  assert.equal(
+    /\bv-html\s*=|:global\(\.dark\)|GA\/T\s*\d+|GA\/DSJ|GADSJ/i.test(step2Src + capsulesSrc + composerSrc),
+    false,
+    '智能成项页面与子组件严禁使用 v-html、:global(.dark) 或暴露裸标准编号'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 大字段转存对象存储守卫 + 公共管理列与工作台重构守卫 + 接入总览去重瘦身守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 大字段转存对象存储守卫 + 公共管理列与工作台重构守卫 + 接入总览去重瘦身守卫 + 智能标准数据项自动决策守卫）\n'
 );

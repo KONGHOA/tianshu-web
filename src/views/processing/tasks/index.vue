@@ -1132,7 +1132,11 @@ onBeforeUnmount(() => {
             待审 {{ candidateSynonymCount }}
           </span>
           <span v-else class="text-xs text-slate-400 tabular-nums dark:text-neutral-500">
-            Top-1 {{ Number(alignMetrics.top1AcceptRate ?? 0).toFixed(0) }}%
+            {{
+              Number(alignMetrics.evaluatedFeedbackCount ?? 0) > 0
+                ? `Top-1 ${Number(alignMetrics.top1AcceptRate ?? 0).toFixed(0)}%`
+                : '待积累反馈'
+            }}
           </span>
         </div>
       </button>
