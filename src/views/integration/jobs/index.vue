@@ -44,6 +44,7 @@ import IntPipelineBadge from '../components/int-pipeline-badge.vue';
 import IntTermHelp from '../components/int-term-help.vue';
 import { PIPELINE_STAGE_OPTIONS, RUN_STATUS_TAG, SCHEDULE_STATUS_LABEL } from '../components/int-constants';
 import IntVirtualTableDrawer from '../components/virtual-table-drawer.vue';
+import PublicColumnTemplateModal from '../components/public-column-template-modal.vue';
 import JobBatchImportModal from './modules/job-batch-import-modal.vue';
 import JobGroupTreePanel from './modules/job-group-tree-panel.vue';
 import JobMoveGroupModal from './modules/job-move-group-modal.vue';
@@ -83,8 +84,32 @@ const treeTotalJobs = ref(0);
 const treeFailedJobs = ref(0);
 const tags = ref<Api.Integration.JobTag[]>([]);
 const owners = ref<Api.Integration.JobOwnerOption[]>([]);
-const treeCollapsed = ref(false);
+const TREE_COLLAPSED_KEY = 'tianshu_int_jobs_tree_collapsed_v1';
+function loadInitialTreeCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const saved = window.localStorage.getItem(TREE_COLLAPSED_KEY);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch {
+    // ignore storage restriction
+  }
+  return window.innerWidth < 1440;
+}
+
+const treeCollapsed = ref(loadInitialTreeCollapsed());
 const mobileTreeDrawerShow = ref(false);
+const tagPopoverShow = ref(false);
+const pubColTplModalShow = ref(false);
+
+function toggleTreeCollapsed() {
+  treeCollapsed.value = !treeCollapsed.value;
+  try {
+    window.localStorage.setItem(TREE_COLLAPSED_KEY, treeCollapsed.value ? '1' : '0');
+  } catch {
+    // ignore storage restriction
+  }
+}
 
 const scopeMeta = ref<Api.Integration.JobScopeMeta>({
   effectiveScope: 'ALL',
@@ -134,10 +159,10 @@ const shapeCounts = ref<Api.Integration.JobShapeCounts>({
 
 const RUN_SHAPE_TABS: Array<{ key: Api.Integration.RunShapeKey; label: string }> = [
   { key: 'ALL', label: '全部' },
-  { key: 'ONCE', label: '一次性任务' },
-  { key: 'FULL', label: '全量任务' },
-  { key: 'INCREMENT', label: '增量任务' },
-  { key: 'REALTIME', label: '实时任务' }
+  { key: 'ONCE', label: '一次性' },
+  { key: 'FULL', label: '全量' },
+  { key: 'INCREMENT', label: '增量' },
+  { key: 'REALTIME', label: '实时' }
 ];
 
 const SHAPE_BADGE_META: Record<string, { label: string; cls: string }> = {
@@ -279,13 +304,25 @@ const selectedGroupBreadcrumb = computed(() => {
 });
 
 const activeTags = computed(() => tags.value.filter(t => (t.status || 'ACTIVE') === 'ACTIVE'));
-const primaryTagChips = computed(() => activeTags.value.slice(0, 8));
-const overflowTagOptions = computed<DropdownOption[]>(() =>
-  activeTags.value.slice(8).map(t => ({
-    label: `${t.tagName}${t.jobCount ? ` (${t.jobCount})` : ''}`,
-    key: String(t.tagId)
-  }))
-);
+const selectedTagObj = computed(() => activeTags.value.find(t => String(t.tagId) === String(query.tagId)) || null);
+
+const governanceToolOptions = computed<DropdownOption[]>(() => {
+  const items: DropdownOption[] = [];
+  if (canBatchImport.value) {
+    items.push({ label: '整库批量接入', key: 'batch-import' });
+  }
+  items.push({ label: '公共管理列模板', key: 'pub-col-templates' });
+  items.push({ label: '虚拟表结构管理', key: 'virtual-tables' });
+  items.push({ label: canManageTags.value ? '运营标签治理' : '标签配额与审计', key: 'tag-governance' });
+  return items;
+});
+
+function handleGovernanceToolSelect(key: string) {
+  if (key === 'batch-import') batchImportShow.value = true;
+  else if (key === 'pub-col-templates') pubColTplModalShow.value = true;
+  else if (key === 'virtual-tables') vtableDrawerShow.value = true;
+  else if (key === 'tag-governance') tagGovModalShow.value = true;
+}
 
 const currentFilterCriteria = computed<Api.Integration.JobFilterCriteria>(() => ({
   viewScope: effectiveScope.value,
@@ -1090,8 +1127,8 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '任务名称',
       key: 'jobName',
-      minWidth: 218,
-      width: 256,
+      minWidth: 196,
+      width: 218,
       sorter: (a, b) => a.jobName.localeCompare(b.jobName, 'zh-CN'),
       render: row => {
         const shapeBadge = resolveShapeBadge(row.runShape);
@@ -1135,7 +1172,7 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '数据链路（源端 → 目标端）',
       key: 'pipeline',
-      minWidth: 280,
+      minWidth: 240,
       render: row =>
         h(IntPipelineBadge, {
           sourceType: inferSourceType(row),
@@ -1151,7 +1188,7 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '运行与今日入库',
       key: 'status',
-      width: 188,
+      width: 168,
       sorter: (a, b) => runStatusRank(a.lastRunStatus) - runStatusRank(b.lastRunStatus),
       render: row => {
         const runTime = formatShortRunTime(row.lastRunTime);
@@ -1198,7 +1235,7 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '发布与责任',
       key: 'createTime',
-      width: 144,
+      width: 124,
       sorter: (a, b) => String(a.createTime || '').localeCompare(String(b.createTime || '')),
       render: row => {
         const owner = resolveOwnerName(row);
@@ -1250,7 +1287,7 @@ const tableColumns = computed<DataTableColumns<Api.Integration.JobDefinition>>((
     {
       title: '操作',
       key: 'actions',
-      width: 152,
+      width: 138,
       align: 'right',
       fixed: 'right',
       render: row =>
@@ -1391,224 +1428,152 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="int-jobs-page min-h-520px w-full flex-col-stretch gap-10px overflow-hidden lt-sm:overflow-auto"
+    class="int-jobs-page min-h-520px w-full flex-col-stretch gap-8px overflow-hidden lt-sm:overflow-auto"
     :class="{ 'is-dark': themeStore.darkMode }"
   >
-    <!-- 1. 顶部一体化全景壳体：命令顶栏 + 角色视角切换 + Ctrl+K 直达 + 4 列紧凑态势带 -->
-    <section class="int-shell shrink-0 overflow-hidden">
-      <header
-        class="flex flex-wrap items-center justify-between gap-10px border-b border-[#0F172A]/[0.06] px-16px py-8px dark:border-white/8"
-      >
-        <div class="flex flex-wrap items-center gap-10px">
-          <h1 class="m-0 text-16px text-[#0F172A] font-600 leading-22px tracking-[-0.01em] dark:text-slate-100">
-            同步任务
-          </h1>
-          <span class="int-count-pill tabular-nums">共 {{ summary.totalJobs.toLocaleString('zh-CN') }} 条</span>
+    <!-- 1. 顶部极简单层命令栏（46px）：标题 + 视角 + 轻量内联态势胶囊 + 统一搜索 + 治理工具 + 新建任务 -->
+    <header class="int-shell flex shrink-0 flex-wrap items-center justify-between gap-x-10px gap-y-6px px-14px py-7px">
+      <div class="flex min-w-0 flex-wrap items-center gap-10px">
+        <h1 class="m-0 text-15.5px text-[#0F172A] font-600 leading-22px tracking-[-0.01em] dark:text-slate-100">
+          同步任务
+        </h1>
 
-          <!-- 双段责任视角切换器（我负责的 / 全部任务） -->
-          <div class="int-segmented" role="tablist" aria-label="责任视角切换">
-            <button
-              v-for="opt in scopeOptions"
-              :key="opt.value"
-              type="button"
-              role="tab"
-              :aria-selected="effectiveScope === opt.value"
-              class="int-seg-btn focus-visible:outline-2 focus-visible:outline-primary"
-              :class="{ 'is-selected': effectiveScope === opt.value }"
-              @click="handleScopeChange(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
-
+        <!-- 双段责任视角切换器（我负责的 / 全部任务） -->
+        <div class="int-segmented" role="tablist" aria-label="责任视角切换">
           <button
-            v-if="summary.zetaStreamJobs > 0"
+            v-for="opt in scopeOptions"
+            :key="opt.value"
             type="button"
-            class="int-stream-pill tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
-            :class="{ 'is-active': query.runShape === 'REALTIME' }"
-            @click="handleSummaryShortcut('STREAM')"
+            role="tab"
+            :aria-selected="effectiveScope === opt.value"
+            class="int-seg-btn focus-visible:outline-2 focus-visible:outline-primary"
+            :class="{ 'is-selected': effectiveScope === opt.value }"
+            @click="handleScopeChange(opt.value)"
           >
-            <span class="int-live-dot h-6px w-6px rd-full bg-[#0F8A43] dark:bg-emerald-400" aria-hidden="true" />
-            <span>实时流 {{ summary.zetaStreamJobs }}</span>
+            {{ opt.label }}
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-8px">
-          <!-- Ctrl+K 毫秒直达命令面板入口 -->
-          <button
-            type="button"
-            class="int-quick-trigger focus-visible:outline-2 focus-visible:outline-primary"
-            @click="quickSearchShow = true"
-          >
-            <icon-carbon-search class="text-13px opacity-75" />
-            <span>快速定位任务</span>
-            <kbd class="int-kbd">Ctrl K</kbd>
-          </button>
-
-          <NButton v-if="canBatchImport" size="small" quaternary @click="batchImportShow = true">
-            <template #icon>
-              <icon-carbon-batch-job />
-            </template>
-            批量接入
-          </NButton>
-
-          <NTooltip trigger="hover">
-            <template #trigger>
-              <NButton size="small" quaternary @click="vtableDrawerShow = true">
-                <template #icon>
-                  <icon-carbon-grid />
-                </template>
-                虚拟表
-              </NButton>
-            </template>
-            登记 Kafka、SFTP/FTP、HTTP 等非关系源字段结构
-          </NTooltip>
-
-          <NTooltip trigger="hover">
-            <template #trigger>
-              <button
-                type="button"
-                class="int-icon-btn focus-visible:outline-2 focus-visible:outline-primary"
-                aria-label="刷新同步任务列表与目录树"
-                :disabled="loading"
-                @click="refreshAll"
-              >
-                <icon-carbon-renew class="text-15px" :class="{ 'animate-spin': loading }" />
-              </button>
-            </template>
-            刷新目录树与任务统计
-          </NTooltip>
-
-          <NButton v-if="canAddJob" size="small" type="primary" @click="createSceneShow = true">
-            <template #icon>
-              <icon-carbon-add />
-            </template>
-            新建同步任务
-          </NButton>
-        </div>
-      </header>
-
-      <!-- 4 格发丝线可穿透态势带 -->
-      <div
-        class="grid grid-cols-2 divide-y divide-[#0F172A]/[0.07] lg:grid-cols-4 lg:divide-x lg:divide-y-0 dark:divide-white/8"
-      >
-        <button
-          type="button"
-          class="int-kpi-cell focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
-          @click="handleSummaryShortcut('ALL')"
+        <!-- 轻量内联可穿透态势摘要（替代 4 格重复大卡片，零垂直浪费） -->
+        <div
+          class="hidden flex-wrap items-center gap-4px border-l border-[#0F172A]/[0.08] pl-10px text-12px tabular-nums xl:flex dark:border-white/10"
         >
-          <div class="flex items-center gap-6px text-12px text-[#526074] dark:text-[#98A2B3]">
-            <icon-carbon-flow-data class="text-13px opacity-75" />
-            <span>{{ selectedGroupBreadcrumb ? '当前目录任务' : '当前视角任务' }}</span>
-          </div>
-          <div class="mt-3px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
-            <span class="text-19px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
+          <button
+            type="button"
+            class="int-metric-pill"
+            title="点击重置筛选查看当前视角全部任务"
+            @click="handleSummaryShortcut('ALL')"
+          >
+            <span class="text-[#64748B] dark:text-[#98A2B3]">全部</span>
+            <span class="font-mono text-[#0F172A] font-600 dark:text-slate-100">
               {{ summary.totalJobs.toLocaleString('zh-CN') }}
             </span>
-            <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
-              草稿 {{ summary.draftJobs }} · 下线 {{ summary.offlineJobs }}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          class="int-kpi-cell focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
-          :class="{ 'is-active': activeTelemetrySlot === 'PUBLISHED' }"
-          @click="handleSummaryShortcut('PUBLISHED')"
-        >
-          <div class="flex items-center gap-6px text-12px text-[#526074] dark:text-[#98A2B3]">
-            <icon-carbon-checkmark-filled class="text-13px text-[#0F8A43] dark:text-emerald-400" />
-            <span>已发布上线</span>
-            <span
-              v-if="activeTelemetrySlot === 'PUBLISHED'"
-              class="rd-full bg-primary/12 px-6px py-0.5px text-10.5px text-primary font-600"
-            >
-              筛选中
-            </span>
-          </div>
-          <div class="mt-3px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
-            <span class="text-19px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
+          </button>
+          <span class="text-[#CBD5E1] dark:text-white/15">·</span>
+          <button
+            type="button"
+            class="int-metric-pill"
+            :class="{ 'is-active': activeTelemetrySlot === 'PUBLISHED' }"
+            title="点击直筛已发布上线任务"
+            @click="handleSummaryShortcut('PUBLISHED')"
+          >
+            <span class="h-6px w-6px rd-full bg-[#0F8A43] dark:bg-emerald-400" aria-hidden="true" />
+            <span class="text-[#64748B] dark:text-[#98A2B3]">已上线</span>
+            <span class="font-mono text-[#0F172A] font-600 dark:text-slate-100">
               {{ summary.publishedJobs.toLocaleString('zh-CN') }}
             </span>
-            <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
-              调度托管 {{ summary.dsManagedJobs }} · 实时流 {{ summary.zetaStreamJobs }}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          class="int-kpi-cell focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
-          :class="{
-            'is-active': activeTelemetrySlot === 'FAILED',
-            'is-danger': totalFailedJobs > 0
-          }"
-          @click="handleSummaryShortcut('FAILED')"
-        >
-          <div class="flex items-center gap-6px text-12px text-[#526074] dark:text-[#98A2B3]">
-            <icon-carbon-warning-alt
-              class="text-13px"
-              :class="totalFailedJobs > 0 ? 'text-[#C81E2B] dark:text-rose-400' : 'opacity-70'"
+          </button>
+          <span class="text-[#CBD5E1] dark:text-white/15">·</span>
+          <button
+            type="button"
+            class="int-metric-pill"
+            :class="{
+              'is-danger': totalFailedJobs > 0,
+              'is-danger-active': activeTelemetrySlot === 'FAILED'
+            }"
+            title="点击直筛最近执行失败任务"
+            @click="handleSummaryShortcut('FAILED')"
+          >
+            <span
+              class="h-6px w-6px rd-full"
+              :class="totalFailedJobs > 0 ? 'bg-[#C81E2B] dark:bg-rose-400' : 'bg-[#CBD5E1] dark:bg-white/25'"
+              aria-hidden="true"
             />
-            <span>最近执行失败</span>
-            <span
-              v-if="activeTelemetrySlot === 'FAILED'"
-              class="rd-full bg-[#C81E2B]/12 px-6px py-0.5px text-10.5px text-[#C81E2B] font-600 dark:bg-rose-500/20 dark:text-rose-300"
-            >
-              筛选中
-            </span>
-          </div>
-          <div class="mt-3px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
-            <span
-              class="text-19px font-600 leading-none tracking-[-0.02em]"
-              :class="totalFailedJobs > 0 ? 'text-[#C81E2B] dark:text-rose-400' : 'text-[#0F172A] dark:text-slate-100'"
-            >
-              {{ totalFailedJobs }}
-            </span>
-            <span
-              class="text-12px"
-              :class="
-                totalFailedJobs > 0
-                  ? 'text-[#C81E2B] font-500 dark:text-rose-300'
-                  : 'text-[#0F8A43] dark:text-emerald-400'
-              "
-            >
-              {{ totalFailedJobs > 0 ? '点击直筛排障' : '全部平稳运行' }}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          class="int-kpi-cell group focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
-          @click="router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } })"
-        >
-          <div class="flex items-center gap-6px text-12px text-[#526074] dark:text-[#98A2B3]">
-            <icon-carbon-chart-line class="text-13px opacity-75" />
-            <span>今日入库行数</span>
-          </div>
-          <div class="mt-3px flex flex-wrap items-baseline gap-x-8px gap-y-2px tabular-nums">
-            <span class="text-19px text-[#0F172A] font-600 leading-none tracking-[-0.02em] dark:text-slate-100">
-              {{ formatCompactRows(summary.todayRows) }}
+            <span>失败</span>
+            <span class="font-mono font-600">{{ totalFailedJobs }}</span>
+          </button>
+          <span class="text-[#CBD5E1] dark:text-white/15">·</span>
+          <button
+            type="button"
+            class="int-metric-pill"
+            title="点击前往数据对账中心核验今日入库"
+            @click="router.push({ path: '/governance/reconcile', query: { domain: 'INTEGRATION' } })"
+          >
+            <span class="text-[#64748B] dark:text-[#98A2B3]">今日</span>
+            <span class="font-mono text-[#0F172A] font-600 dark:text-slate-100">
+              {{ formatCompactRows(summary.todayRows) }} 行
             </span>
             <span
               v-if="summary.todayDirtyRows > 0"
-              class="rd-full bg-[#B45309]/10 px-7px py-1px text-11px text-[#B45309] font-600 dark:bg-amber-500/20 dark:text-amber-300"
+              class="rd-full bg-[#B45309]/12 px-5px py-0.5px text-10.5px text-[#B45309] font-600 dark:bg-amber-500/20 dark:text-amber-300"
             >
-              脏数据 {{ formatCompactRows(summary.todayDirtyRows) }}
+              脏 {{ formatCompactRows(summary.todayDirtyRows) }}
             </span>
-            <span
-              v-else
-              class="inline-flex items-center gap-2px text-12px text-[#526074] transition-colors group-hover:text-primary dark:text-[#98A2B3]"
-            >
-              查看对账
-              <icon-carbon-arrow-up-right class="text-12px" />
-            </span>
-          </div>
-        </button>
+          </button>
+        </div>
       </div>
-    </section>
+
+      <div class="flex flex-wrap items-center gap-8px">
+        <!-- 统一搜索框（集成本地实时过滤 + Ctrl+K 全局毫秒直达触发） -->
+        <NInput
+          v-model:value="query.keyword"
+          size="small"
+          clearable
+          placeholder="搜索任务、表名或责任人"
+          class="!w-210px xl:!w-248px"
+          @input="handleKeywordInput"
+          @keyup.enter="handleSearch"
+          @clear="handleSearch"
+        >
+          <template #prefix>
+            <icon-carbon-search class="text-14px text-[#526074] dark:text-[#98A2B3]" />
+          </template>
+          <template #suffix>
+            <button
+              type="button"
+              title="打开全局快速定位（Ctrl+K 或 /）"
+              class="int-kbd cursor-pointer transition-colors hover:border-primary/40 hover:text-primary"
+              @click.stop="quickSearchShow = true"
+            >
+              Ctrl K
+            </button>
+          </template>
+        </NInput>
+
+        <!-- 治理工具统一收纳菜单（零功能删减：批量接入 / 公共管理列模板 / 虚拟表 / 标签治理） -->
+        <NDropdown
+          trigger="click"
+          placement="bottom-end"
+          :options="governanceToolOptions"
+          @select="(k: string) => handleGovernanceToolSelect(k)"
+        >
+          <NButton size="small" secondary>
+            <template #icon>
+              <icon-carbon-settings class="text-14px" />
+            </template>
+            治理工具
+            <icon-carbon-chevron-down class="ml-3px text-12px opacity-75" />
+          </NButton>
+        </NDropdown>
+
+        <NButton v-if="canAddJob" size="small" type="primary" @click="createSceneShow = true">
+          <template #icon>
+            <icon-carbon-add />
+          </template>
+          新建任务
+        </NButton>
+      </div>
+    </header>
 
     <!-- 页级错误提示 -->
     <div
@@ -1647,17 +1612,17 @@ onBeforeUnmount(() => {
 
       <!-- 右侧任务表格与批量治理主工作区 -->
       <div class="min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden">
-        <!-- 第 1 排：5 态运行形态快速视图 + 仅看失败 + 搜索/高级筛选 -->
+        <!-- 单层极简表头筛选条（42px）：目录折叠 + 5 态运行形态 + 仅看失败 + 标签浮层 + 高级筛选 + 刷新 -->
         <div
           class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-[#0F172A]/[0.06] px-14px py-7px dark:border-white/8"
         >
           <div class="flex min-w-0 flex-wrap items-center gap-8px">
-            <!-- 桌面折叠目录树 -->
+            <!-- 桌面折叠目录树（自动记忆偏好） -->
             <button
               type="button"
               class="int-icon-btn hidden lg:inline-flex"
               :title="treeCollapsed ? '展开资产目录树' : '收起资产目录树'"
-              @click="treeCollapsed = !treeCollapsed"
+              @click="toggleTreeCollapsed"
             >
               <icon-carbon-side-panel-open v-if="treeCollapsed" class="text-14px" />
               <icon-carbon-side-panel-close v-else class="text-14px" />
@@ -1704,20 +1669,70 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="flex flex-wrap items-center gap-6px">
-            <NInput
-              v-model:value="query.keyword"
-              size="small"
-              clearable
-              placeholder="筛选名称、表名或责任人"
-              class="!w-176px xl:!w-216px"
-              @input="handleKeywordInput"
-              @keyup.enter="handleSearch"
-              @clear="handleSearch"
-            >
-              <template #prefix>
-                <icon-carbon-search class="text-14px text-[#526074] dark:text-[#98A2B3]" />
+            <!-- 运营标签按需浮层（替代常驻 12 个标签排，点击即筛） -->
+            <NPopover v-model:show="tagPopoverShow" trigger="click" placement="bottom-end" :width="320">
+              <template #trigger>
+                <NButton size="small" :type="selectedTagObj ? 'primary' : 'default'" secondary>
+                  <template #icon>
+                    <icon-carbon-tag-group class="text-14px" />
+                  </template>
+                  <span>{{ selectedTagObj ? selectedTagObj.tagName : '标签' }}</span>
+                  <span v-if="!selectedTagObj && activeTags.length" class="ml-4px font-mono text-11px opacity-70">
+                    {{ activeTags.length }}
+                  </span>
+                </NButton>
               </template>
-            </NInput>
+              <div class="flex flex-col gap-10px p-4px">
+                <div
+                  class="flex items-center justify-between border-b border-[#0F172A]/[0.07] pb-8px dark:border-white/8"
+                >
+                  <span class="text-13px text-[#0F172A] font-600 dark:text-slate-100">按运营标签筛选</span>
+                  <div class="flex items-center gap-6px">
+                    <NButton
+                      v-if="query.tagId"
+                      size="tiny"
+                      text
+                      type="primary"
+                      @click="
+                        query.tagId = null;
+                        handleSearch();
+                      "
+                    >
+                      清除
+                    </NButton>
+                    <NButton
+                      size="tiny"
+                      text
+                      @click="
+                        tagPopoverShow = false;
+                        tagGovModalShow = true;
+                      "
+                    >
+                      {{ canManageTags ? '标签治理' : '配额审计' }}
+                    </NButton>
+                  </div>
+                </div>
+                <div v-if="activeTags.length" class="flex flex-wrap gap-6px">
+                  <button
+                    v-for="tag in activeTags"
+                    :key="String(tag.tagId)"
+                    type="button"
+                    class="int-tag-chip"
+                    :class="{ 'is-active': String(query.tagId) === String(tag.tagId) }"
+                    @click="
+                      handleToggleTag(tag.tagId);
+                      tagPopoverShow = false;
+                    "
+                  >
+                    <span>{{ tag.tagName }}</span>
+                    <span v-if="tag.jobCount" class="ml-4px font-mono text-10.5px opacity-70">
+                      {{ tag.jobCount }}
+                    </span>
+                  </button>
+                </div>
+                <div v-else class="py-10px text-center text-12px text-[#64748B]">暂无可用运营标签</div>
+              </div>
+            </NPopover>
 
             <NPopover v-model:show="filterPopoverShow" trigger="click" placement="bottom-end" :width="308">
               <template #trigger>
@@ -1802,86 +1817,25 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </NPopover>
+
+            <NTooltip trigger="hover">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="int-icon-btn focus-visible:outline-2 focus-visible:outline-primary"
+                  aria-label="刷新同步任务列表与目录树"
+                  :disabled="loading"
+                  @click="refreshAll"
+                >
+                  <icon-carbon-renew class="text-14px" :class="{ 'animate-spin': loading }" />
+                </button>
+              </template>
+              刷新目录树与任务统计
+            </NTooltip>
           </div>
         </div>
 
-        <!-- 第 2 排：目录面包屑 + 受控运营标签快捷条 + 分级标签治理入口 -->
-        <div
-          class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-[#0F172A]/[0.06] bg-[#FAFBFD] px-14px py-5px dark:border-white/8 dark:bg-white/[0.02]"
-        >
-          <div class="flex min-w-0 flex-wrap items-center gap-6px">
-            <!-- 当前选中目录面包屑 -->
-            <span
-              v-if="selectedGroupBreadcrumb"
-              class="inline-flex h-24px items-center gap-5px rd-6px bg-primary/10 px-8px text-12px text-primary font-500"
-            >
-              <span class="max-w-220px truncate">{{ selectedGroupBreadcrumb }}</span>
-              <button
-                type="button"
-                class="inline-flex cursor-pointer border-0 bg-transparent p-0 text-primary hover:opacity-75"
-                aria-label="清除目录筛选"
-                @click="handleSelectGroup(null)"
-              >
-                <icon-carbon-close class="text-12px" />
-              </button>
-            </span>
-
-            <!-- 导入批次过滤提示 -->
-            <span
-              v-if="query.importBatchId"
-              class="inline-flex h-24px items-center gap-5px rd-6px bg-violet-500/12 px-8px text-12px text-violet-700 font-500 dark:bg-violet-500/20 dark:text-violet-300"
-            >
-              <span>导入批次</span>
-              <button
-                type="button"
-                class="inline-flex cursor-pointer border-0 bg-transparent p-0 text-current hover:opacity-75"
-                @click="
-                  query.importBatchId = null;
-                  handleSearch();
-                "
-              >
-                <icon-carbon-close class="text-12px" />
-              </button>
-            </span>
-
-            <span class="text-11.5px text-[#64748B] dark:text-[#98A2B3]">运营标签</span>
-
-            <!-- Top 8 活跃运营标签快捷条 -->
-            <button
-              v-for="tag in primaryTagChips"
-              :key="String(tag.tagId)"
-              type="button"
-              class="int-tag-chip"
-              :class="{ 'is-active': String(query.tagId) === String(tag.tagId) }"
-              @click="handleToggleTag(tag.tagId)"
-            >
-              <span>{{ tag.tagName }}</span>
-              <span v-if="tag.jobCount" class="ml-3px font-mono text-10.5px opacity-70">{{ tag.jobCount }}</span>
-            </button>
-
-            <NDropdown
-              v-if="overflowTagOptions.length"
-              trigger="click"
-              :options="overflowTagOptions"
-              @select="(k: string) => handleToggleTag(k)"
-            >
-              <button type="button" class="int-tag-chip">
-                <span>更多 +{{ overflowTagOptions.length }}</span>
-              </button>
-            </NDropdown>
-          </div>
-
-          <button
-            type="button"
-            class="inline-flex h-24px shrink-0 cursor-pointer items-center gap-4px rd-6px border border-transparent bg-transparent px-7px text-11.5px text-[#526074] font-500 transition-colors hover:border-[#0F172A]/10 hover:bg-white hover:text-primary dark:text-[#98A2B3] dark:hover:border-white/12 dark:hover:bg-white/6 dark:hover:text-sky-300"
-            @click="tagGovModalShow = true"
-          >
-            <icon-carbon-tag-group class="text-13px" />
-            <span>{{ canManageTags ? '标签治理' : '配额与审计' }}</span>
-          </button>
-        </div>
-
-        <!-- 跨页全选与批量治理浮条 -->
+        <!-- 跨页全选与批量治理浮条（仅勾选时出现） -->
         <div
           v-if="checkedRowKeys.length > 0"
           class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-b border-primary/20 bg-primary/[0.06] px-14px py-8px text-12.5px dark:border-primary/30 dark:bg-primary/14"
@@ -1925,11 +1879,61 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- 活跃高级筛选芯片行 -->
+        <!-- 条件活跃筛选芯片条（仅当目录/标签/批次/高级筛选生效时按需出现，平时 0px 占位） -->
         <div
-          v-if="advancedFilterChips.length"
-          class="flex shrink-0 flex-wrap items-center gap-6px border-b border-[#0F172A]/[0.07] bg-[#FAFBFD] px-14px py-7px dark:border-white/8 dark:bg-white/[0.02]"
+          v-if="selectedGroupBreadcrumb || selectedTagObj || query.importBatchId || advancedFilterChips.length"
+          class="flex shrink-0 flex-wrap items-center gap-6px border-b border-[#0F172A]/[0.07] bg-[#FAFBFD] px-14px py-6px dark:border-white/8 dark:bg-white/[0.02]"
         >
+          <span
+            v-if="selectedGroupBreadcrumb"
+            class="inline-flex h-23px items-center gap-5px rd-full bg-primary/10 px-9px text-12px text-primary font-500"
+          >
+            <span class="max-w-240px truncate">目录：{{ selectedGroupBreadcrumb }}</span>
+            <button
+              type="button"
+              class="inline-flex cursor-pointer border-0 bg-transparent p-0 text-primary hover:opacity-75"
+              aria-label="清除目录筛选"
+              @click="handleSelectGroup(null)"
+            >
+              <icon-carbon-close class="text-12px" />
+            </button>
+          </span>
+
+          <span
+            v-if="selectedTagObj"
+            class="inline-flex h-23px items-center gap-5px rd-full bg-primary/10 px-9px text-12px text-primary font-500"
+          >
+            <span>标签：{{ selectedTagObj.tagName }}</span>
+            <button
+              type="button"
+              class="inline-flex cursor-pointer border-0 bg-transparent p-0 text-primary hover:opacity-75"
+              aria-label="清除标签筛选"
+              @click="
+                query.tagId = null;
+                handleSearch();
+              "
+            >
+              <icon-carbon-close class="text-12px" />
+            </button>
+          </span>
+
+          <span
+            v-if="query.importBatchId"
+            class="inline-flex h-23px items-center gap-5px rd-full bg-violet-500/12 px-9px text-12px text-violet-700 font-500 dark:bg-violet-500/20 dark:text-violet-300"
+          >
+            <span>导入批次</span>
+            <button
+              type="button"
+              class="inline-flex cursor-pointer border-0 bg-transparent p-0 text-current hover:opacity-75"
+              @click="
+                query.importBatchId = null;
+                handleSearch();
+              "
+            >
+              <icon-carbon-close class="text-12px" />
+            </button>
+          </span>
+
           <button
             v-for="chip in advancedFilterChips"
             :key="chip.key"
@@ -1940,7 +1944,8 @@ onBeforeUnmount(() => {
             <span>{{ chip.label }}</span>
             <icon-carbon-close class="text-12px" aria-hidden="true" />
           </button>
-          <NButton size="tiny" text type="primary" @click="clearAdvancedFilters">清空条件</NButton>
+
+          <NButton size="tiny" text type="primary" @click="handleReset">重置全部</NButton>
         </div>
 
         <!-- 表格主体（flex-height 表头吸顶内部滚动，确保 20/50/100 行全部完整可达、零底部裁切死区） -->
@@ -1997,7 +2002,7 @@ onBeforeUnmount(() => {
               :data="rows"
               :row-key="r => r.jobId"
               :row-class-name="rowClassName"
-              :scroll-x="1008"
+              :scroll-x="926"
               class="int-data-table h-full"
             />
           </div>
@@ -2353,6 +2358,9 @@ onBeforeUnmount(() => {
 
     <JobTagGovernanceModal v-model:show="tagGovModalShow" :can-manage="canManageTags" @changed="refreshAll" />
 
+    <!-- 公共管理列模板治理弹窗 -->
+    <PublicColumnTemplateModal v-model:show="pubColTplModalShow" :can-manage="canEditJob" />
+
     <!-- 配置任务运营标签弹窗 -->
     <NModal v-model:show="tagModalShow" preset="card" title="配置任务运营标签" style="width: 440px; max-width: 92vw">
       <div class="flex flex-col gap-12px">
@@ -2495,55 +2503,68 @@ onBeforeUnmount(() => {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
-.int-count-pill {
+.int-metric-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background-color: #f1f5f9;
-  color: #526074;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.int-jobs-page.is-dark .int-count-pill {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
-}
-
-.int-quick-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 28px;
-  padding: 0 9px;
-  border-radius: 7px;
-  border: 1px solid rgba(15, 23, 42, 0.11);
-  background-color: #f8fafc;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
   color: #475569;
   font-size: 12px;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease;
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
 }
 
-.int-quick-trigger:hover {
-  background-color: #ffffff;
-  border-color: rgba(var(--primary-color), 0.4);
+.int-metric-pill:hover {
+  background-color: #f1f5f9;
   color: #0f172a;
 }
 
-.int-jobs-page.is-dark .int-quick-trigger {
-  border-color: rgba(255, 255, 255, 0.12);
-  background-color: rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
+.int-metric-pill.is-active {
+  border-color: rgba(var(--primary-color), 0.3);
+  background-color: rgba(var(--primary-color), 0.08);
+  color: rgb(var(--primary-color));
 }
 
-.int-jobs-page.is-dark .int-quick-trigger:hover {
-  background-color: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+.int-metric-pill.is-danger {
+  color: #c81e2b;
+}
+
+.int-metric-pill.is-danger-active {
+  border-color: rgba(200, 30, 43, 0.35);
+  background-color: rgba(200, 30, 43, 0.1);
+  color: #c81e2b;
+  font-weight: 600;
+}
+
+.int-jobs-page.is-dark .int-metric-pill {
+  color: #98a2b3;
+}
+
+.int-jobs-page.is-dark .int-metric-pill:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+}
+
+.int-jobs-page.is-dark .int-metric-pill.is-active {
+  background-color: rgba(var(--primary-color), 0.2);
+  color: #93c5fd;
+}
+
+.int-jobs-page.is-dark .int-metric-pill.is-danger {
+  color: #fda4af;
+}
+
+.int-jobs-page.is-dark .int-metric-pill.is-danger-active {
+  border-color: rgba(244, 63, 94, 0.4);
+  background-color: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
 }
 
 .int-kbd {
@@ -2611,35 +2632,6 @@ onBeforeUnmount(() => {
 .int-jobs-page.is-dark .int-tag-chip.is-danger-active {
   background-color: rgba(244, 63, 94, 0.22);
   color: #fda4af;
-}
-
-.int-stream-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border: 1px solid rgba(15, 138, 67, 0.25);
-  border-radius: 999px;
-  background-color: rgba(15, 138, 67, 0.07);
-  color: #0f8a43;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease;
-}
-
-.int-stream-pill:hover,
-.int-stream-pill.is-active {
-  background-color: rgba(15, 138, 67, 0.15);
-  border-color: rgba(15, 138, 67, 0.45);
-}
-
-.int-jobs-page.is-dark .int-stream-pill {
-  border-color: rgba(52, 211, 153, 0.3);
-  background-color: rgba(16, 185, 129, 0.14);
-  color: #6ee7b7;
 }
 
 .int-icon-btn {

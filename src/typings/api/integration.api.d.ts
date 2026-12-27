@@ -18,6 +18,88 @@ declare namespace Api {
       updateTime?: string;
     }
 
+    interface OssConfigOption {
+      ossConfigId: CommonType.IdType;
+      configKey: string;
+      bucketName: string;
+      prefix?: string;
+      endpoint: string;
+      domain?: string;
+      isHttps: boolean;
+      region?: string;
+      accessPolicy?: string;
+      status: '0' | '1' | string;
+      isDefault: boolean;
+      remark?: string;
+    }
+
+    type PublicColumnValueMode =
+      | 'PK_HASH'
+      | 'UUID'
+      | 'UNIX_SECONDS'
+      | 'NOW_TIMESTAMP'
+      | 'NOW_DATETIME14'
+      | 'CONST'
+      | 'SYSTEM_VAR'
+      | 'SQL_EXPR';
+
+    type PublicColumnConflictPolicy = 'RENAME_MANAGED' | 'KEEP_SOURCE' | 'OVERWRITE_SOURCE' | 'FAIL_FAST';
+
+    interface PublicColumnRule {
+      colKey?: string;
+      columnName: string;
+      displayName?: string;
+      enabled?: boolean;
+      dataType: string;
+      valueMode: PublicColumnValueMode | string;
+      constValue?: string;
+      varName?: string;
+      fallbackValue?: string;
+      pkColumns?: string;
+      algorithm?: string;
+      sqlExpr?: string;
+      conflictPolicy?: PublicColumnConflictPolicy | 'INHERIT' | string;
+      conflictAlias?: string;
+    }
+
+    interface PublicColumnsConfig {
+      enabled: boolean;
+      templateCode?: string;
+      defaultConflictPolicy: PublicColumnConflictPolicy | string;
+      conflictRenamePrefix: string;
+      columns: PublicColumnRule[];
+      runtimeVars?: Record<string, string>;
+    }
+
+    interface PublicColumnTemplate {
+      templateId: CommonType.IdType;
+      templateCode: string;
+      templateName: string;
+      templateDesc?: string;
+      defaultConflictPolicy: PublicColumnConflictPolicy | string;
+      conflictRenamePrefix: string;
+      columnsJson: PublicColumnRule[];
+      isBuiltin: '0' | '1';
+      isDefault: '0' | '1';
+      orderNum: number;
+      remark?: string;
+      createTime?: string;
+      updateTime?: string;
+    }
+
+    interface PublicColumnTemplateSaveBo {
+      templateId?: CommonType.IdType | null;
+      templateCode?: string;
+      templateName: string;
+      templateDesc?: string;
+      defaultConflictPolicy?: PublicColumnConflictPolicy | string;
+      conflictRenamePrefix?: string;
+      columnsJson: PublicColumnRule[];
+      isDefault?: '0' | '1';
+      orderNum?: number;
+      remark?: string;
+    }
+
     interface VirtualTableField {
       name: string;
       type: string;
@@ -427,6 +509,8 @@ declare namespace Api {
       dirtyRows: Array<Record<string, any>>;
       elapsedMs: number;
       summary: string;
+      publicColumnWarnings?: string[];
+      publicColumnErrors?: string[];
     }
 
     interface JobWatermark {

@@ -182,6 +182,44 @@ export function fetchIntJobSummary(params?: { viewScope?: string; groupId?: Comm
   });
 }
 
+export function fetchIntOssConfigs() {
+  return request<Api.Integration.OssConfigOption[]>({
+    url: '/integration/job/oss-configs',
+    method: 'get'
+  });
+}
+
+// ==================== 可自定义公共管理列模板 ====================
+
+export function fetchIntPublicColumnTemplates() {
+  return request<Api.Integration.PublicColumnTemplate[]>({
+    url: '/integration/job/public-column-templates',
+    method: 'get'
+  });
+}
+
+export function fetchSaveIntPublicColumnTemplate(data: Api.Integration.PublicColumnTemplateSaveBo) {
+  return request<Api.Integration.PublicColumnTemplate>({
+    url: '/integration/job/public-column-templates/save',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchSetDefaultIntPublicColumnTemplate(templateId: CommonType.IdType) {
+  return request<void>({
+    url: `/integration/job/public-column-templates/${templateId}/default`,
+    method: 'post'
+  });
+}
+
+export function fetchDeleteIntPublicColumnTemplate(templateId: CommonType.IdType) {
+  return request<void>({
+    url: `/integration/job/public-column-templates/${templateId}`,
+    method: 'delete'
+  });
+}
+
 export function fetchIntJobQuickSearch(params: { keyword: string; viewScope?: string; limit?: number }) {
   return request<Api.Integration.JobQuickSearchItem[]>({
     url: '/integration/job/quick-search',

@@ -50,8 +50,8 @@ export const INT_TERM_GLOSSARY = {
     desc: '源表结构变了（加删列、改类型）时作业的处理策略：严格阻断、自动加列演化或忽略继续。'
   },
   ga240_cols: {
-    title: '标准管理公共列（6 列）',
-    desc: '每张接入表自动附加的 6 个管理列：主记录 ID、来源系统、采集地、入库时间、敏感级别、备注。'
+    title: '公共管理列注入（可自定义）',
+    desc: '按所选模板自动追加审计与溯源管理列（如主记录ID、入库时间、密级、备注），支持任意增删改与源列同名冲突智能处置。'
   },
   dirty_policy: {
     title: '异常脏数据处置',
@@ -120,6 +120,10 @@ export const INT_TERM_GLOSSARY = {
   p75_latency: {
     title: '通道健康检测延迟',
     desc: '周期性检测源库与引擎连通耗时；P75 表示 75% 的检测耗时低于该值，更能反映常态响应速度。'
+  },
+  lob_to_oss: {
+    title: '大字段转存对象存储',
+    desc: '将源表 BLOB/CLOB/二进制大字段自动上传至对象存储并按 SHA-256 去重，仅把解耦链接回写至目标库，批同步与实时流统一生效。'
   }
 } as const satisfies Record<string, IntTermEntry>;
 
@@ -220,6 +224,329 @@ export const CONNECTOR_TYPE_OPTIONS = [
   { label: 'HTTP / REST 接口', value: 'HTTP' },
   { label: 'S3 对象存储', value: 'S3' }
 ];
+
+export const LOB_LINK_FORMAT_OPTIONS = [
+  { label: '标准解耦链接（oss://配置/桶/路径，推荐）', value: 'OSS_URI' },
+  { label: '仅对象相对路径（ObjectKey）', value: 'OBJECT_KEY' },
+  { label: '完整 HTTP 访问地址', value: 'HTTP_URL' }
+];
+
+export const LOB_KEY_STRATEGY_OPTIONS = [
+  { label: '内容指纹去重（SHA-256 两级散列，推荐）', value: 'CAS_HASH' },
+  { label: '主键分层路径（按主键目录归档）', value: 'PK_BASED' }
+];
+
+export const LOB_OVERSIZE_POLICY_OPTIONS = [
+  { label: '超限报错阻断（FAIL）', value: 'FAIL' },
+  { label: '跳过卸载保留原值（SKIP）', value: 'SKIP' },
+  { label: '超限置空继续（NULL）', value: 'NULL' }
+];
+
+export const LOB_TOAST_POLICY_OPTIONS = [
+  { label: '未变更大字段置空防误传（推荐）', value: 'KEEP_NULL' },
+  { label: '透传原始占位符', value: 'PASSTHROUGH' }
+];
+
+export const PUBLIC_COL_VALUE_MODE_OPTIONS = [
+  { label: '主键指纹哈希（自动按主键生成）', value: 'PK_HASH' },
+  { label: '随机唯一标识（UUID）', value: 'UUID' },
+  { label: '入库秒级时间戳（10位整数）', value: 'UNIX_SECONDS' },
+  { label: '当前时间戳（TIMESTAMP）', value: 'NOW_TIMESTAMP' },
+  { label: '当前时间14位串（yyyyMMddHHmmss）', value: 'NOW_DATETIME14' },
+  { label: '固定常量值', value: 'CONST' },
+  { label: '作业上下文变量', value: 'SYSTEM_VAR' },
+  { label: '自定义 SQL 表达式', value: 'SQL_EXPR' }
+];
+
+export const PUBLIC_COL_DATA_TYPE_OPTIONS = [
+  { label: 'VARCHAR(16)', value: 'VARCHAR(16)' },
+  { label: 'VARCHAR(64)', value: 'VARCHAR(64)' },
+  { label: 'VARCHAR(128)', value: 'VARCHAR(128)' },
+  { label: 'VARCHAR(256)', value: 'VARCHAR(256)' },
+  { label: 'BIGINT', value: 'BIGINT' },
+  { label: 'INT', value: 'INT' },
+  { label: 'TIMESTAMP', value: 'TIMESTAMP' },
+  { label: 'DATE', value: 'DATE' }
+];
+
+export const PUBLIC_COL_CONFLICT_POLICY_OPTIONS = [
+  { label: '保留源列，管理列自动加前缀改名（推荐）', value: 'RENAME_MANAGED' },
+  { label: '保留源列，跳过注入该管理列', value: 'KEEP_SOURCE' },
+  { label: '以管理列覆写同名源列', value: 'OVERWRITE_SOURCE' },
+  { label: '发现同名立即阻断并提示修复', value: 'FAIL_FAST' }
+];
+
+export const PUBLIC_COL_ROW_CONFLICT_OPTIONS = [
+  { label: '跟随全局策略', value: 'INHERIT' },
+  { label: '管理列改名', value: 'RENAME_MANAGED' },
+  { label: '保留源列跳过', value: 'KEEP_SOURCE' },
+  { label: '覆写源列', value: 'OVERWRITE_SOURCE' },
+  { label: '阻断报错', value: 'FAIL_FAST' }
+];
+
+export const PUBLIC_COL_SYSTEM_VAR_OPTIONS = [
+  { label: 'collect_region（采集地行政区划）', value: 'collect_region' },
+  { label: 'sensitivity_level（数据敏感级别）', value: 'sensitivity_level' },
+  { label: 'job_code（作业编码）', value: 'job_code' },
+  { label: 'job_name（作业名称）', value: 'job_name' },
+  { label: 'batch_no（同步批次号）', value: 'batch_no' },
+  { label: 'source_table（来源物理表）', value: 'source_table' },
+  { label: 'source_ds_name（源数据源名）', value: 'source_ds_name' },
+  { label: 'tenant_id（租户编号）', value: 'tenant_id' }
+];
+
+export const SCHEDULE_PRESET_OPTIONS = [
+  { key: 'ONCE', label: '仅跑一次', desc: '手动触发单次搬运', cron: '', executionMode: 'ONCE', jobMode: 'BATCH' },
+  {
+    key: 'DAILY_02',
+    label: '每天凌晨 02:00',
+    desc: '常规 T+1 离线夜间入仓',
+    cron: '0 0 2 * * ?',
+    executionMode: 'PERIODIC',
+    jobMode: 'BATCH'
+  },
+  {
+    key: 'HOURLY',
+    label: '每小时整点',
+    desc: '小时级增量近实时追平',
+    cron: '0 0 * * * ?',
+    executionMode: 'PERIODIC',
+    jobMode: 'BATCH'
+  },
+  {
+    key: 'EVERY_15M',
+    label: '每 15 分钟',
+    desc: '高频业务表准实时轮询',
+    cron: '0 0/15 * * * ?',
+    executionMode: 'PERIODIC',
+    jobMode: 'BATCH'
+  },
+  {
+    key: 'REALTIME',
+    label: '实时常驻（CDC）',
+    desc: '秒级监听数据库变更日志',
+    cron: '',
+    executionMode: 'REALTIME',
+    jobMode: 'STREAMING'
+  },
+  {
+    key: 'CUSTOM',
+    label: '自定义周期（Cron）',
+    desc: '精细设置秒/分/时/周定时表达式',
+    cron: '0 0 2 * * ?',
+    executionMode: 'PERIODIC',
+    jobMode: 'BATCH'
+  }
+] as const;
+
+export const DEFAULT_STD_RAW_6_COLUMNS: Api.Integration.PublicColumnRule[] = [
+  {
+    colKey: 'zjlid',
+    columnName: 'zjlid',
+    displayName: '主记录唯一标识',
+    enabled: true,
+    dataType: 'VARCHAR(128)',
+    valueMode: 'PK_HASH',
+    pkColumns: '',
+    algorithm: 'MURMUR64',
+    conflictPolicy: 'INHERIT',
+    conflictAlias: ''
+  },
+  {
+    colKey: 'sjlyxtfldm',
+    columnName: 'sjlyxtfldm',
+    displayName: '数据来源系统分类代码',
+    enabled: true,
+    dataType: 'VARCHAR(16)',
+    valueMode: 'CONST',
+    constValue: '01',
+    conflictPolicy: 'INHERIT',
+    conflictAlias: ''
+  },
+  {
+    colKey: 'cjd',
+    columnName: 'cjd',
+    displayName: '采集地行政区划',
+    enabled: true,
+    dataType: 'VARCHAR(16)',
+    valueMode: 'SYSTEM_VAR',
+    varName: 'collect_region',
+    fallbackValue: '430000',
+    conflictPolicy: 'INHERIT',
+    conflictAlias: ''
+  },
+  {
+    colKey: 'xxrksj',
+    columnName: 'xxrksj',
+    displayName: '信息入库时间(Unix秒)',
+    enabled: true,
+    dataType: 'BIGINT',
+    valueMode: 'UNIX_SECONDS',
+    conflictPolicy: 'INHERIT',
+    conflictAlias: ''
+  },
+  {
+    colKey: 'sjmgjb',
+    columnName: 'sjmgjb',
+    displayName: '数据记录敏感级别',
+    enabled: true,
+    dataType: 'VARCHAR(16)',
+    valueMode: 'SYSTEM_VAR',
+    varName: 'sensitivity_level',
+    fallbackValue: '05',
+    conflictPolicy: 'INHERIT',
+    conflictAlias: ''
+  },
+  {
+    colKey: 'bz',
+    columnName: 'bz',
+    displayName: '入库备注（选填）',
+    enabled: true,
+    dataType: 'VARCHAR(128)',
+    valueMode: 'SYSTEM_VAR',
+    varName: 'job_code',
+    fallbackValue: 'tianshu-ingest',
+    conflictPolicy: 'INHERIT',
+    conflictAlias: ''
+  }
+];
+
+export function createDefaultPublicColumnsConfig(enabled = true): Api.Integration.PublicColumnsConfig {
+  return {
+    enabled,
+    templateCode: enabled ? 'STD_RAW_6' : 'NONE',
+    defaultConflictPolicy: 'RENAME_MANAGED',
+    conflictRenamePrefix: 'ts_',
+    columns: DEFAULT_STD_RAW_6_COLUMNS.map(col => ({ ...col }))
+  };
+}
+
+export interface PublicColumnConflictEntry {
+  ruleName: string;
+  finalName: string;
+  collided: boolean;
+  action: 'ADD' | 'RENAME_MANAGED' | 'KEEP_SOURCE' | 'OVERWRITE_SOURCE' | 'FAIL_FAST' | 'DISABLED';
+  message: string;
+}
+
+export interface PublicColumnResolutionPreview {
+  entries: PublicColumnConflictEntry[];
+  warnings: string[];
+  errors: string[];
+  conflictCount: number;
+  activeInjectCount: number;
+}
+
+/** 前端 0ms 实时冲突预演引擎（与后端 PublicColumnsEngine.resolveForTable 算法严格同源） */
+export function resolvePublicColumnConflicts(
+  upstreamColumnNames: string[],
+  config: Partial<Api.Integration.PublicColumnsConfig> | null | undefined
+): PublicColumnResolutionPreview {
+  if (!config || config.enabled === false || !Array.isArray(config.columns) || !config.columns.length) {
+    return { entries: [], warnings: [], errors: [], conflictCount: 0, activeInjectCount: 0 };
+  }
+  const normalizedPrefix = (config.conflictRenamePrefix || 'ts_').trim() || 'ts_';
+  const globalPolicy = (config.defaultConflictPolicy || 'RENAME_MANAGED').toUpperCase();
+  const occupied = new Set<string>(upstreamColumnNames.filter(Boolean).map(c => c.trim().toLowerCase()));
+  const entries: PublicColumnConflictEntry[] = [];
+  const warnings: string[] = [];
+  const errors: string[] = [];
+  let conflictCount = 0;
+  let activeInjectCount = 0;
+
+  for (const rule of config.columns) {
+    const rawName = (rule.columnName || '').trim();
+    if (!rawName) continue;
+    if (rule.enabled === false) {
+      entries.push({
+        ruleName: rawName,
+        finalName: rawName,
+        collided: false,
+        action: 'DISABLED',
+        message: '已关闭，不注入'
+      });
+      continue;
+    }
+    const lower = rawName.toLowerCase();
+    if (!occupied.has(lower)) {
+      occupied.add(lower);
+      activeInjectCount += 1;
+      entries.push({
+        ruleName: rawName,
+        finalName: rawName,
+        collided: false,
+        action: 'ADD',
+        message: '无冲突，直接注入'
+      });
+      continue;
+    }
+
+    conflictCount += 1;
+    const rowPolicy = (rule.conflictPolicy || 'INHERIT').toUpperCase();
+    const effective = rowPolicy === 'INHERIT' || !rowPolicy ? globalPolicy : rowPolicy;
+
+    if (effective === 'KEEP_SOURCE') {
+      const msg = `源表已有「${rawName}」，保留源列并跳过注入管理列`;
+      warnings.push(msg);
+      entries.push({
+        ruleName: rawName,
+        finalName: rawName,
+        collided: true,
+        action: 'KEEP_SOURCE',
+        message: msg
+      });
+    } else if (effective === 'OVERWRITE_SOURCE') {
+      activeInjectCount += 1;
+      const msg = `源表已有「${rawName}」，将使用管理列值覆写源列`;
+      warnings.push(msg);
+      entries.push({
+        ruleName: rawName,
+        finalName: rawName,
+        collided: true,
+        action: 'OVERWRITE_SOURCE',
+        message: msg
+      });
+    } else if (effective === 'FAIL_FAST') {
+      const msg = `源表已有同名列「${rawName}」，按阻断策略禁止保存/发布`;
+      errors.push(msg);
+      entries.push({
+        ruleName: rawName,
+        finalName: rawName,
+        collided: true,
+        action: 'FAIL_FAST',
+        message: msg
+      });
+    } else {
+      const baseCandidate = (rule.conflictAlias || '').trim() || `${normalizedPrefix}${rawName}`;
+      let finalName = baseCandidate;
+      let seq = 2;
+      while (occupied.has(finalName.toLowerCase())) {
+        finalName = `${baseCandidate}_${seq}`;
+        seq += 1;
+      }
+      occupied.add(finalName.toLowerCase());
+      activeInjectCount += 1;
+      const msg = `与源列「${rawName}」同名，源列原样保留，管理列自动改名为「${finalName}」`;
+      warnings.push(msg);
+      entries.push({
+        ruleName: rawName,
+        finalName,
+        collided: true,
+        action: 'RENAME_MANAGED',
+        message: msg
+      });
+    }
+  }
+
+  return { entries, warnings, errors, conflictCount, activeInjectCount };
+}
+
+const LIKELY_LOB_TYPE_RE =
+  /(?:^|[^a-z])(blob|longblob|mediumblob|tinyblob|clob|nclob|bytea|binary|varbinary|longvarbinary|image|longtext|mediumtext|raw|bfile|bytes)(?:$|[^a-z])/i;
+
+export function isLikelyLobType(dataType?: string): boolean {
+  return Boolean(dataType && LIKELY_LOB_TYPE_RE.test(dataType.trim()));
+}
 
 export const FORMAT_TYPE_OPTIONS = [
   { label: 'JSON', value: 'json' },
@@ -419,6 +746,33 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         role: 'transform',
         desc: '从 JSON 报文抽取嵌套属性列',
         defaultConfig: { columns: [] }
+      },
+      {
+        type: 'LobToOss',
+        label: '大字段转存对象存储',
+        role: 'transform',
+        desc: 'BLOB/CLOB/二进制卸载至对象存储并回写链接（批流同源）',
+        defaultConfig: {
+          ossConfigId: null,
+          ossConfigKey: '',
+          bucket: '',
+          prefix: 'tianshu-lob',
+          fields: [],
+          linkFormat: 'OSS_URI',
+          keyStrategy: 'CAS_HASH',
+          pkField: '',
+          minBytes: 0,
+          maxBytes: 52428800,
+          oversizePolicy: 'FAIL',
+          compressClob: false,
+          decodeBase64: false,
+          checkRemoteHead: false,
+          uploadThreads: 4,
+          emitSizeCol: false,
+          emitHashCol: false,
+          emitMimeCol: false,
+          toastUnchangedPolicy: 'KEEP_NULL'
+        }
       }
     ]
   },
@@ -446,10 +800,23 @@ export const SEATUNNEL_OPERATOR_GROUPS: PaletteGroup[] = [
         defaultConfig: { sourceColumn: 'sfzh', normRule: 'ID18_TO_15', normColumn: 'sfzh_norm', deId: '' }
       },
       {
-        type: 'GaPublic240',
-        label: '标准管理公共列（6 列）',
+        type: 'PublicColumns',
+        label: '公共管理列（自定义模板）',
         role: 'police',
-        desc: '自动注入主记录ID/来源/采集地/入库时间/密级/备注',
+        desc: '按模板自由增删管理列并智能处置源列同名冲突',
+        defaultConfig: {
+          enabled: true,
+          templateCode: 'STD_RAW_6',
+          defaultConflictPolicy: 'RENAME_MANAGED',
+          conflictRenamePrefix: 'ts_',
+          columns: DEFAULT_STD_RAW_6_COLUMNS
+        }
+      },
+      {
+        type: 'GaPublic240',
+        label: '标准管理公共列（兼容）',
+        role: 'police',
+        desc: '兼容旧任务公共列算子，支持升级为自定义冲突策略',
         defaultConfig: { pkColumns: 'id', sjlyxtfldm: '01', cjd: '430000', sjmgjb: '05', bz: 'tianshu-ingest' }
       },
       {

@@ -20,12 +20,15 @@ import {
   fetchStdLogicalModelDetail,
   fetchStdLogicalModelPage
 } from '@/service/api/governance';
+import { type DropdownOption } from 'naive-ui';
 import {
   fetchCreateTargetFromModel,
   fetchDryRunIntJob,
   fetchIntJobDetail,
   fetchIntJobTemplates,
+  fetchIntOssConfigs,
   fetchIntPreviewCron,
+  fetchIntPublicColumnTemplates,
   fetchIntVirtualTableList,
   fetchIntZetaOptionRules,
   fetchOfflineIntJob,
@@ -39,10 +42,15 @@ import { extractRequestErrorMessage, isRequestErrorNotified } from '@/service/re
 import { useThemeStore } from '@/store/modules/theme';
 import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
 import {
+  DEFAULT_STD_RAW_6_COLUMNS,
   DIRTY_POLICY_OPTIONS,
   FORMAT_TYPE_OPTIONS,
   JOB_MODE_LABEL,
   JOB_MODE_OPTIONS,
+  LOB_KEY_STRATEGY_OPTIONS,
+  LOB_LINK_FORMAT_OPTIONS,
+  LOB_OVERSIZE_POLICY_OPTIONS,
+  LOB_TOAST_POLICY_OPTIONS,
   MISSED_FIRE_OPTIONS,
   PIPELINE_STAGE_OPTIONS,
   type PaletteOperator,
@@ -51,13 +59,19 @@ import {
   SUBMIT_CHANNEL_OPTIONS,
   SUBMIT_CHANNEL_SHORT,
   SYNC_TYPE_OPTIONS,
+  createDefaultPublicColumnsConfig,
   formatOrgLayerLabel,
-  getOperatorLabel
+  getOperatorLabel,
+  isLikelyLobType,
+  resolvePublicColumnConflicts
 } from '../components/int-constants';
 import IntTermHelp from '../components/int-term-help.vue';
+import PublicColumnsEditor from '../components/public-columns-editor.vue';
 import StFlowNode, { type StNodeCardData } from '../components/st-flow-node.vue';
+import StudioFinalSchemaPreview from '../components/studio-final-schema-preview.vue';
 import StudioReconcilePanel from '../components/studio-reconcile-panel.vue';
 import StudioRunsPanel from '../components/studio-runs-panel.vue';
+import StudioScheduleCard from '../components/studio-schedule-card.vue';
 import StudioVersionsPanel from '../components/studio-versions-panel.vue';
 
 hljs.registerLanguage('ini', iniLang);
@@ -94,15 +108,30 @@ function startEditTitle() {
   nextTick(() => titleInputRef.value?.focus?.());
 }
 
-// 渐进披露与交互辅助状态
+// 渐进披露与四步专注流状态
 const showAdvancedRead = ref(false);
 const showModelDdl = ref(false);
+const showLobAdvanced = ref(false);
+const showGovernancePanel = ref(false);
+const activeWizardStep = ref<'endpoints' | 'schema' | 'schedule' | 'governance'>('endpoints');
+const schemaSubTab = ref<'mapping' | 'pubcol' | 'lob' | 'preview'>('mapping');
+const wizardScrollRef = ref<HTMLElement | null>(null);
 const paletteOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >= 1360);
 const showCanvasHints = ref(false);
 const codeSplitMode = ref<'split' | 'hocon' | 'ds'>('split');
 const codeWrap = ref(false);
 const showOptionRules = ref(false);
 const dryRunDiffOnly = ref(false);
+
+function scrollToWizardStep(step: 'endpoints' | 'schema' | 'schedule' | 'governance') {
+  activeWizardStep.value = step;
+  nextTick(() => {
+    const el = document.getElementById(`ts-step-${step}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+}
 
 const loading = ref(false);
 const saving = ref(false);
@@ -140,6 +169,8 @@ const codeSets = ref<Api.GovernanceStandard.StdCodeSet[]>([]);
 const dataElements = ref<Api.GovernanceStandard.StdDataElement[]>([]);
 const zetaClusters = ref<Api.MonitorEngine.SelectableEngineCluster[]>([]);
 const dsClusters = ref<Api.MonitorEngine.SelectableEngineCluster[]>([]);
+const ossConfigs = ref<Api.Integration.OssConfigOption[]>([]);
+const publicColumnTemplates = ref<Api.Integration.PublicColumnTemplate[]>([]);
 const tablesByDs = ref<Record<string, Api.Metadata.MetaTableListItem[]>>({});
 const referencesLoaded = ref(false);
 let lastRouteInitKey = '';
@@ -218,6 +249,28 @@ const form = reactive({
 });
 
 const fieldMappings = ref<FieldMappingRow[]>([]);
+const publicColumnsConfig = ref<Api.Integration.PublicColumnsConfig>(createDefaultPublicColumnsConfig(true));
+const lobOffloadForm = reactive({
+  enabled: false,
+  ossConfigId: null as CommonType.IdType | null,
+  ossConfigKey: '',
+  bucket: '',
+  prefix: 'tianshu-lob',
+  fields: [] as string[],
+  linkFormat: 'OSS_URI',
+  keyStrategy: 'CAS_HASH',
+  pkField: '',
+  minBytes: 0,
+  maxBytes: 52428800,
+  oversizePolicy: 'FAIL',
+  compressClob: false,
+  decodeBase64: false,
+  checkRemoteHead: false,
+  emitSizeCol: false,
+  emitHashCol: false,
+  emitMimeCol: false,
+  toastUnchangedPolicy: 'KEEP_NULL'
+});
 const dagNodes = ref<Api.Integration.DagNode[]>([]);
 const dagEdges = ref<Api.Integration.DagEdge[]>([]);
 const selectedNodeId = ref<string | null>(null);
@@ -325,6 +378,107 @@ const dsClusterOptions = computed(() =>
   dsClusters.value.map(c => ({ label: `${c.clusterName} [${c.healthStatus}]`, value: c.clusterId }))
 );
 
+const ossConfigOptions = computed(() =>
+  ossConfigs.value.map(c => ({
+    label: `${c.configKey} · ${c.bucketName} (${c.endpoint})${c.isDefault ? ' [默认]' : ''}`,
+    value: c.ossConfigId
+  }))
+);
+
+const detectedWizardLobFields = computed(() =>
+  fieldMappings.value.filter(f => f.sourceField.trim() && isLikelyLobType(f.sourceType)).map(f => f.sourceField.trim())
+);
+
+const wizardFieldSelectOptions = computed(() =>
+  fieldMappings.value
+    .filter(f => f.sourceField.trim())
+    .map(f => ({
+      label: f.sourceType ? `${f.sourceField} (${f.sourceType})` : f.sourceField,
+      value: f.sourceField.trim()
+    }))
+);
+
+const publicColumnUpstreamNames = computed(() =>
+  fieldMappings.value.filter(f => f.sourceField.trim()).map(f => (f.targetField || f.sourceField).trim())
+);
+
+const publicColumnResolution = computed(() =>
+  resolvePublicColumnConflicts(publicColumnUpstreamNames.value, publicColumnsConfig.value)
+);
+
+const activePublicColCount = computed(() => {
+  if (publicColumnsConfig.value.enabled === false) return 0;
+  return (publicColumnsConfig.value.columns || []).filter(c => c.enabled !== false && c.columnName?.trim()).length;
+});
+
+const finalTargetColCount = computed(() => {
+  const baseCount = publicColumnUpstreamNames.value.length;
+  let lobMeta = 0;
+  if (lobOffloadForm.enabled) {
+    const lobCount = lobOffloadForm.fields.length || detectedWizardLobFields.value.length;
+    const perField =
+      (lobOffloadForm.emitSizeCol ? 1 : 0) +
+      (lobOffloadForm.emitHashCol ? 1 : 0) +
+      (lobOffloadForm.emitMimeCol ? 1 : 0);
+    lobMeta = lobCount * perField;
+  }
+  const addedManaged = publicColumnResolution.value.entries.filter(
+    e => e.action === 'ADD' || e.action === 'RENAME_MANAGED'
+  ).length;
+  return baseCount + lobMeta + addedManaged;
+});
+
+const headerMoreOptions = computed<DropdownOption[]>(() => {
+  const list: DropdownOption[] = [
+    { label: '校验拓扑与编译脚本', key: 'compile' },
+    { label: '字段推演与诊断面板', key: 'schema' },
+    { label: '套用场景模板', key: 'template' }
+  ];
+  if (form.publishStatus === 'PUBLISHED') {
+    list.push({ type: 'divider', key: 'd-pub' });
+    list.push({
+      label: '下线任务与调度',
+      key: 'offline',
+      props: { style: { color: '#B45309' } }
+    });
+  }
+  return list;
+});
+
+function handleHeaderMoreSelect(key: string) {
+  if (key === 'compile') {
+    runPreviewCompile(false, editorMode.value === 'form' && !isAdvancedTopology.value);
+  } else if (key === 'schema') {
+    rightDrawer.value = 'schema';
+    if (!compileResult.value) {
+      runPreviewCompile(true, editorMode.value === 'form' && !isAdvancedTopology.value);
+    }
+  } else if (key === 'template') {
+    tplModalShow.value = true;
+  } else if (key === 'offline') {
+    handleOffline();
+  }
+}
+
+const scheduleShortBadge = computed(() => {
+  if (form.jobMode === 'STREAMING' || form.syncType === 'CDC') return '实时常驻';
+  if (form.executionMode === 'ONCE') return '仅跑一次';
+  const c = (form.cronExpr || '').trim();
+  if (c === '0 0 2 * * ?') return '每天 02:00';
+  if (c === '0 0 * * * ?') return '每小时';
+  if (c === '0 0/15 * * * ?') return '每 15 分钟';
+  return c ? '定时周期' : '手动触发';
+});
+
+const governanceCompactSummary = computed(() => {
+  const gate = SCHEMA_GATE_OPTIONS.find(o => o.value === form.schemaGatePolicy)?.label || '结构变更阻断';
+  const dirty = DIRTY_POLICY_OPTIONS.find(o => o.value === form.dirtyPolicy)?.label || '问题隔离库';
+  const parts = [`并发 ${form.parallelism}`, gate, dirty];
+  if (form.reconcileEnabled === '1') parts.push('自动对账 ✓');
+  if (form.lineageEnabled === '1') parts.push('自动血缘 ✓');
+  return parts.join(' · ');
+});
+
 const ROLE_MAP: Record<string, StNodeCardData['role']> = {};
 SEATUNNEL_OPERATOR_GROUPS.forEach(g => {
   g.items.forEach(item => {
@@ -343,6 +497,22 @@ function inferRole(type: string): StNodeCardData['role'] {
 
 function summarizeNodeConfig(n: Api.Integration.DagNode): string {
   const c = n.config || {};
+  if (n.type === 'PublicColumns' || (n.type === 'GaPublic240' && Array.isArray(c.columns))) {
+    const activeCnt = Array.isArray(c.columns) ? c.columns.filter((r: any) => r?.enabled !== false).length : 6;
+    const policyMap: Record<string, string> = {
+      RENAME_MANAGED: '冲突改名',
+      KEEP_SOURCE: '保留源列',
+      OVERWRITE_SOURCE: '覆写源列',
+      FAIL_FAST: '冲突阻断'
+    };
+    const pText = policyMap[String(c.defaultConflictPolicy || 'RENAME_MANAGED')] || '冲突改名';
+    return `${c.templateCode || '自定义'} · ${activeCnt}列 [${pText}]`;
+  }
+  if (n.type === 'LobToOss') {
+    const fList = Array.isArray(c.fields) ? c.fields.filter(Boolean) : [];
+    const targetTag = c.ossConfigKey || c.bucket || '对象存储';
+    return `${targetTag} · ${fList.length ? `${fList.length}列` : '自动识别'} [${c.linkFormat || 'OSS_URI'}]`;
+  }
   if (c.tableName) return String(c.tableName);
   if (c.topic) return `topic: ${c.topic}`;
   if (c.index) return `index: ${c.index}`;
@@ -411,6 +581,118 @@ const selectedNodeSchema = computed<Api.Integration.NodeSchemaState | null>(() =
   return compileResult.value.schemas[selectedNodeId.value] || null;
 });
 
+const selectedNodePublicColumnsConfig = computed<Api.Integration.PublicColumnsConfig>({
+  get() {
+    const n = selectedNode.value;
+    if (!n) return createDefaultPublicColumnsConfig(true);
+    const c = n.config || {};
+    if (Array.isArray(c.columns)) {
+      return {
+        enabled: c.enabled !== false,
+        templateCode: String(c.templateCode || ''),
+        defaultConflictPolicy: String(c.defaultConflictPolicy || 'RENAME_MANAGED'),
+        conflictRenamePrefix: String(c.conflictRenamePrefix || 'ts_'),
+        columns: c.columns
+      };
+    }
+    return {
+      enabled: true,
+      templateCode: 'STD_RAW_6',
+      defaultConflictPolicy: String(c.defaultConflictPolicy || 'RENAME_MANAGED'),
+      conflictRenamePrefix: String(c.conflictRenamePrefix || 'ts_'),
+      columns: DEFAULT_STD_RAW_6_COLUMNS.map(col => {
+        if (col.columnName === 'zjlid' && c.pkColumns) return { ...col, pkColumns: String(c.pkColumns) };
+        if (col.columnName === 'sjlyxtfldm' && c.sjlyxtfldm) return { ...col, constValue: String(c.sjlyxtfldm) };
+        if (col.columnName === 'cjd' && c.cjd) return { ...col, fallbackValue: String(c.cjd) };
+        if (col.columnName === 'sjmgjb' && c.sjmgjb) return { ...col, fallbackValue: String(c.sjmgjb) };
+        if (col.columnName === 'bz' && c.bz !== undefined) return { ...col, fallbackValue: String(c.bz) };
+        return { ...col };
+      })
+    };
+  },
+  set(val) {
+    if (!selectedNode.value) return;
+    selectedNode.value.config = {
+      ...selectedNode.value.config,
+      enabled: val.enabled,
+      templateCode: val.templateCode,
+      defaultConflictPolicy: val.defaultConflictPolicy,
+      conflictRenamePrefix: val.conflictRenamePrefix,
+      columns: val.columns
+    };
+  }
+});
+
+const selectedNodeUpstreamNames = computed(() => {
+  const cols = selectedNodeSchema.value?.inputColumns || [];
+  if (cols.length) return cols.map(c => c.name);
+  return publicColumnUpstreamNames.value;
+});
+
+const selectedLobUpstreamFieldOptions = computed(() => {
+  const cols = selectedNodeSchema.value?.inputColumns || [];
+  if (cols.length) {
+    return cols.map(c => ({ label: `${c.name} (${c.type})`, value: c.name }));
+  }
+  return wizardFieldSelectOptions.value;
+});
+
+function handleWizardOssConfigSelect(ossConfigId: CommonType.IdType | null) {
+  lobOffloadForm.ossConfigId = ossConfigId;
+  const hit = ossConfigs.value.find(c => String(c.ossConfigId) === String(ossConfigId));
+  if (hit) {
+    lobOffloadForm.ossConfigKey = hit.configKey;
+    lobOffloadForm.bucket = hit.bucketName;
+    if (hit.prefix) lobOffloadForm.prefix = hit.prefix;
+  }
+}
+
+function handleWizardLobToggle(val: boolean) {
+  lobOffloadForm.enabled = val;
+  if (val && !lobOffloadForm.ossConfigId && ossConfigs.value.length) {
+    const def = ossConfigs.value.find(c => c.isDefault) || ossConfigs.value[0];
+    if (def) handleWizardOssConfigSelect(def.ossConfigId);
+  }
+  if (val && !lobOffloadForm.fields.length && detectedWizardLobFields.value.length) {
+    lobOffloadForm.fields = [...detectedWizardLobFields.value];
+  }
+}
+
+function autoDetectWizardLobFields() {
+  if (!detectedWizardLobFields.value.length) {
+    window.$message?.info('当前源表未检测到 BLOB/CLOB/二进制类型列，可手工下拉勾选任意文本/大字段');
+    return;
+  }
+  lobOffloadForm.fields = [...detectedWizardLobFields.value];
+  handleWizardLobToggle(true);
+  window.$message?.success(`已自动勾选 ${detectedWizardLobFields.value.length} 个大字段并启用对象存储转存`);
+}
+
+function handleNodeOssConfigSelect(ossConfigId: CommonType.IdType | null) {
+  if (!selectedNode.value) return;
+  selectedNode.value.config.ossConfigId = ossConfigId;
+  const hit = ossConfigs.value.find(c => String(c.ossConfigId) === String(ossConfigId));
+  if (hit) {
+    selectedNode.value.config.ossConfigKey = hit.configKey;
+    selectedNode.value.config.bucket = hit.bucketName;
+    if (hit.prefix) selectedNode.value.config.prefix = hit.prefix;
+  }
+}
+
+function autoDetectNodeLobFields() {
+  if (!selectedNode.value) return;
+  const cols = selectedNodeSchema.value?.inputColumns || [];
+  const detected = cols.length
+    ? cols.filter(c => isLikelyLobType(c.type)).map(c => c.name)
+    : detectedWizardLobFields.value;
+  if (!detected.length) {
+    window.$message?.info('上游列中未检测到 BLOB/CLOB/二进制列，可手动添加或留空由运行时自动识别');
+    return;
+  }
+  selectedNode.value.config.fields = [...detected];
+  window.$message?.success(`已自动识别并填入 ${detected.length} 个大字段`);
+}
+
 const selectedNodeSnippet = computed<string>(() => {
   if (!selectedNodeId.value || !compileResult.value?.nodeSnippets) return '';
   return compileResult.value.nodeSnippets[selectedNodeId.value] || '';
@@ -435,20 +717,33 @@ const filteredPaletteGroups = computed(() => {
 });
 
 function originTagColor(tag: string): 'default' | 'info' | 'success' | 'warning' | 'error' {
-  if (tag === 'GA240') return 'warning';
-  if (tag === 'GA_DICT' || tag === 'GA201') return 'success';
-  if (tag === 'DIRTY_META') return 'error';
-  if (tag === 'SOURCE') return 'info';
+  if (tag === 'GA240' || tag === 'OFFLOADED' || tag === 'PUBLIC_RENAMED' || tag === 'PUBLIC_OVERWRITTEN') {
+    return 'warning';
+  }
+  if (tag === 'GA_DICT' || tag === 'GA201' || tag === 'ADDED' || tag === 'TRANSCODED') return 'success';
+  if (tag === 'DIRTY_META' || tag === 'DIRTY') return 'error';
+  if (tag === 'SOURCE' || tag === 'ENCRYPTED' || tag === 'MASKED') return 'info';
   return 'default';
 }
 
 function originTagLabel(tag: string): string {
   const map: Record<string, string> = {
     SOURCE: '源表透传',
+    INHERITED: '上游继承',
+    ADDED: '新增管理/衍生列',
+    RENAMED: '映射改名',
+    CLEANED: '清洗列',
+    ENCRYPTED: '加密列',
+    MASKED: '脱敏列',
+    TRANSCODED: '标准落码',
+    OFFLOADED: '对象存储外链',
     GA240: '管理公共列',
+    PUBLIC_RENAMED: '冲突自动改名',
+    PUBLIC_OVERWRITTEN: '公共列覆写源列',
     GA201: '双轨归一化',
     GA_DICT: '标准落码',
     DIRTY_META: '异常诊断列',
+    DIRTY: '异常诊断列',
     TRANSFORM: '变换衍生',
     VIRTUAL: '虚拟表定义'
   };
@@ -507,14 +802,6 @@ const scheduleSummaryLabel = computed(() => {
           ? `定时 ${form.cronExpr.trim()}`
           : '手动触发';
   return `${mode} · ${channel} · ${cronText}`;
-});
-
-const governanceSummaryLabel = computed(() => {
-  const gate = SCHEMA_GATE_OPTIONS.find(o => o.value === form.schemaGatePolicy)?.label || '门禁阻断';
-  const extras: string[] = [gate];
-  if (form.reconcileEnabled === '1') extras.push('自动对账');
-  if (form.lineageEnabled === '1') extras.push('血缘回写');
-  return extras.join(' · ');
 });
 
 const hoconLineCount = computed(() => {
@@ -749,9 +1036,16 @@ async function handlePreviewCron() {
   }
 }
 
+async function reloadPublicColumnTemplates() {
+  const { data, error } = await fetchIntPublicColumnTemplates();
+  if (!error && data) {
+    publicColumnTemplates.value = data || [];
+  }
+}
+
 async function loadReferences() {
   if (referencesLoaded.value) return;
-  const [tplRes, dsRes, vtRes, modelRes, csRes, deRes, zRes, dRes] = await Promise.all([
+  const [tplRes, dsRes, vtRes, modelRes, csRes, deRes, zRes, dRes, ossRes, pubTplRes] = await Promise.all([
     fetchIntJobTemplates(),
     fetchGetDatasourceList({ pageNum: 1, pageSize: 200 }),
     fetchIntVirtualTableList(),
@@ -759,7 +1053,9 @@ async function loadReferences() {
     fetchStdCodeSetPage({ pageNum: 1, pageSize: 100 }),
     fetchStdDataElementPage({ pageNum: 1, pageSize: 100 }),
     fetchSelectableEngineClusters('SEATUNNEL_ZETA'),
-    fetchSelectableEngineClusters('DOLPHINSCHEDULER')
+    fetchSelectableEngineClusters('DOLPHINSCHEDULER'),
+    fetchIntOssConfigs(),
+    fetchIntPublicColumnTemplates()
   ]);
   if (!tplRes.error && tplRes.data) templates.value = tplRes.data || [];
   if (!dsRes.error && dsRes.data) datasources.value = dsRes.data.rows || [];
@@ -769,6 +1065,8 @@ async function loadReferences() {
   if (!deRes.error && deRes.data) dataElements.value = deRes.data.rows || [];
   if (!zRes.error && zRes.data) zetaClusters.value = zRes.data || [];
   if (!dRes.error && dRes.data) dsClusters.value = dRes.data || [];
+  if (!ossRes.error && ossRes.data) ossConfigs.value = ossRes.data || [];
+  if (!pubTplRes.error && pubTplRes.data) publicColumnTemplates.value = pubTplRes.data || [];
   referencesLoaded.value = true;
 }
 
@@ -844,7 +1142,7 @@ function buildPayload(forceSynthesizeFromForm = false) {
     readLimitBps: form.readLimitBps,
     dirtyPolicy: form.dirtyPolicy,
     dirtyMaxRows: form.dirtyMaxRows,
-    injectGa240Cols: form.injectGa240Cols,
+    injectGa240Cols: publicColumnsConfig.value.enabled && activePublicColCount.value > 0 ? '1' : '0',
     zetaClusterId: form.zetaClusterId,
     dsClusterId: form.dsClusterId,
     cronExpr: form.submitChannel === 'ZETA_DIRECT' || form.executionMode === 'ONCE' ? '' : form.cronExpr,
@@ -865,7 +1163,9 @@ function buildPayload(forceSynthesizeFromForm = false) {
       cdcServerId: form.cdcServerId,
       cdcDatabaseNames: form.cdcDatabaseNames,
       cdcSchemaNames: form.cdcSchemaNames,
-      ignoreTmpFile: form.ignoreTmpFile
+      ignoreTmpFile: form.ignoreTmpFile,
+      publicColumns: JSON.parse(JSON.stringify(publicColumnsConfig.value)),
+      ...(lobOffloadForm.enabled ? { lobOffload: { ...lobOffloadForm, fields: [...lobOffloadForm.fields] } } : {})
     },
     fieldMappingsJson: fieldMappings.value.filter(f => f.sourceField.trim()),
     dagNodesJson: useCanvasDag ? dagNodes.value : [],
@@ -1220,6 +1520,44 @@ function resetNewJobForm() {
   sourceMode.value = 'TABLE';
   ddlPreview.value = null;
   fieldMappings.value = [];
+  const defTpl = publicColumnTemplates.value.find(t => t.isDefault === '1');
+  if (defTpl) {
+    publicColumnsConfig.value = {
+      enabled: (defTpl.columnsJson || []).length > 0,
+      templateCode: defTpl.templateCode,
+      defaultConflictPolicy: defTpl.defaultConflictPolicy || 'RENAME_MANAGED',
+      conflictRenamePrefix: defTpl.conflictRenamePrefix || 'ts_',
+      columns: (defTpl.columnsJson || []).map(c => ({ ...c, enabled: c.enabled !== false }))
+    };
+    form.injectGa240Cols = publicColumnsConfig.value.enabled ? '1' : '0';
+  } else {
+    publicColumnsConfig.value = createDefaultPublicColumnsConfig(true);
+    form.injectGa240Cols = '1';
+  }
+  schemaSubTab.value = 'mapping';
+  activeWizardStep.value = 'endpoints';
+  showGovernancePanel.value = false;
+  Object.assign(lobOffloadForm, {
+    enabled: false,
+    ossConfigId: null,
+    ossConfigKey: '',
+    bucket: '',
+    prefix: 'tianshu-lob',
+    fields: [],
+    linkFormat: 'OSS_URI',
+    keyStrategy: 'CAS_HASH',
+    pkField: '',
+    minBytes: 0,
+    maxBytes: 52428800,
+    oversizePolicy: 'FAIL',
+    compressClob: false,
+    decodeBase64: false,
+    checkRemoteHead: false,
+    emitSizeCol: false,
+    emitHashCol: false,
+    emitMimeCol: false,
+    toastUnchangedPolicy: 'KEEP_NULL'
+  });
   dagNodes.value = [];
   dagEdges.value = [];
   selectedNodeId.value = null;
@@ -1290,6 +1628,48 @@ async function loadExistingJob(jobId: CommonType.IdType) {
     form.cdcDatabaseNames = String(wiz.cdcDatabaseNames ?? strategy.databaseNames ?? '');
     form.cdcSchemaNames = String(wiz.cdcSchemaNames ?? strategy.schemaNames ?? '');
     form.ignoreTmpFile = wiz.ignoreTmpFile !== false;
+    const savedPub = wiz.publicColumns as Partial<Api.Integration.PublicColumnsConfig> | undefined;
+    if (savedPub && (Array.isArray(savedPub.columns) || savedPub.enabled !== undefined)) {
+      publicColumnsConfig.value = {
+        enabled: savedPub.enabled !== false,
+        templateCode: String(savedPub.templateCode || ''),
+        defaultConflictPolicy: String(savedPub.defaultConflictPolicy || 'RENAME_MANAGED'),
+        conflictRenamePrefix: String(savedPub.conflictRenamePrefix || 'ts_'),
+        columns: Array.isArray(savedPub.columns) ? savedPub.columns.map(c => ({ ...c })) : []
+      };
+    } else if (j.injectGa240Cols === '0') {
+      publicColumnsConfig.value = {
+        enabled: false,
+        templateCode: 'NONE',
+        defaultConflictPolicy: 'RENAME_MANAGED',
+        conflictRenamePrefix: 'ts_',
+        columns: []
+      };
+    } else {
+      publicColumnsConfig.value = createDefaultPublicColumnsConfig(true);
+    }
+    const savedLob = wiz.lobOffload as Record<string, any> | undefined;
+    Object.assign(lobOffloadForm, {
+      enabled: Boolean(savedLob?.enabled),
+      ossConfigId: savedLob?.ossConfigId ?? null,
+      ossConfigKey: String(savedLob?.ossConfigKey || ''),
+      bucket: String(savedLob?.bucket || ''),
+      prefix: String(savedLob?.prefix || 'tianshu-lob'),
+      fields: Array.isArray(savedLob?.fields) ? savedLob.fields.map(String) : [],
+      linkFormat: String(savedLob?.linkFormat || 'OSS_URI'),
+      keyStrategy: String(savedLob?.keyStrategy || 'CAS_HASH'),
+      pkField: String(savedLob?.pkField || ''),
+      minBytes: Number(savedLob?.minBytes ?? 0),
+      maxBytes: Number(savedLob?.maxBytes ?? 52428800),
+      oversizePolicy: String(savedLob?.oversizePolicy || 'FAIL'),
+      compressClob: Boolean(savedLob?.compressClob),
+      decodeBase64: Boolean(savedLob?.decodeBase64),
+      checkRemoteHead: Boolean(savedLob?.checkRemoteHead),
+      emitSizeCol: Boolean(savedLob?.emitSizeCol),
+      emitHashCol: Boolean(savedLob?.emitHashCol),
+      emitMimeCol: Boolean(savedLob?.emitMimeCol),
+      toastUnchangedPolicy: String(savedLob?.toastUnchangedPolicy || 'KEEP_NULL')
+    });
 
     fieldMappings.value = (data.latestVersion?.fieldMappingsJson || []).map(item => ({
       sourceField: String(item.sourceField || ''),
@@ -1330,24 +1710,34 @@ function validateFormEndpoints(strictForPublish = false): boolean {
   }
   if (hasStreamCronConflict.value) {
     window.$message?.error('防呆拦截：实时流/整库多表模式不能同时启用定时表达式（Cron）');
-    rightDrawer.value = 'schedule';
+    if (editorMode.value === 'form') scrollToWizardStep('schedule');
+    else rightDrawer.value = 'schedule';
     return false;
   }
   if (editorMode.value === 'form' && !isAdvancedTopology.value) {
     if (sourceMode.value === 'TABLE' && !form.sourceDsId) {
-      window.$message?.warning('请先在左侧「1. 数据来源」中选择源数据源');
+      window.$message?.warning('请先在「① 来源与目标」中选择源数据源');
+      scrollToWizardStep('endpoints');
       return false;
     }
     if (sourceMode.value === 'VTABLE' && !form.sourceVtableId) {
-      window.$message?.warning('请先在左侧「1. 数据来源」中选择虚拟表');
+      window.$message?.warning('请先在「① 来源与目标」中选择虚拟表');
+      scrollToWizardStep('endpoints');
       return false;
     }
-    if (!form.targetDsId && strictForPublish) {
-      window.$message?.warning('请先在右侧「2. 目标去向」中选择目标数据源，否则无法生成输出连接凭据');
+    if (!form.targetDsId) {
+      window.$message?.warning(
+        strictForPublish
+          ? '请先在「① 来源与目标」中选择目标数据源，否则无法生成输出连接凭据'
+          : '尚未选择目标数据源，保存前请先在「① 来源与目标」选择目标库'
+      );
+      scrollToWizardStep('endpoints');
       return false;
     }
-    if (!form.targetDsId && !strictForPublish) {
-      window.$message?.warning('尚未选择目标数据源，保存前请先在右侧「2. 目标去向」选择目标库');
+    if (publicColumnResolution.value.errors.length > 0) {
+      window.$message?.error(publicColumnResolution.value.errors[0]);
+      schemaSubTab.value = 'pubcol';
+      scrollToWizardStep('schema');
       return false;
     }
   }
@@ -1784,27 +2174,11 @@ onActivated(() => {
         </button>
       </nav>
 
-      <!-- 右：3 级收敛行动组（辅助轻态 -> 次级描边 -> 唯一实心主行动） -->
-      <div class="flex shrink-0 items-center gap-4px xl:gap-6px">
-        <NButton
-          size="small"
-          quaternary
-          class="!px-8px"
-          :loading="compiling"
-          @click="runPreviewCompile(false, editorMode === 'form' && !isAdvancedTopology)"
-        >
-          <template #icon>
-            <icon-carbon-checkmark-filled
-              v-if="compileResult?.validation.valid"
-              class="text-14px text-[#047857] dark:text-emerald-400"
-            />
-            <icon-carbon-warning-alt
-              v-else-if="compileResult && !compileResult.validation.valid"
-              class="text-14px text-[#C81E2B] dark:text-rose-400"
-            />
-            <icon-carbon-checkmark-outline v-else class="text-14px" />
-          </template>
-          校验
+      <!-- 右：收敛主行动组（试运行 -> 保存草稿 -> 唯一实心主行动 -> ⋯ 更多收纳次级操作） -->
+      <div class="flex shrink-0 items-center gap-5px xl:gap-6px">
+        <NButton size="small" quaternary class="!px-8px" :loading="dryRunning" @click="handleDryRunSample">
+          <template #icon><icon-carbon-chemistry class="text-14px" /></template>
+          试运行
         </NButton>
 
         <NButton size="small" secondary class="!px-9px" :loading="saving" @click="handleSaveDraft">
@@ -1813,10 +2187,6 @@ onActivated(() => {
         </NButton>
 
         <template v-if="form.publishStatus === 'PUBLISHED'">
-          <NButton size="small" quaternary type="warning" class="!px-8px" @click="handleOffline">
-            <template #icon><icon-carbon-cloud-offline class="text-14px" /></template>
-            下线
-          </NButton>
           <NButton
             size="small"
             type="primary"
@@ -1836,7 +2206,7 @@ onActivated(() => {
             quaternary
             :disabled="true"
             :title="getCanvasRunDisabledReason()"
-            class="!cursor-not-allowed !px-8px !opacity-60"
+            class="!hidden !cursor-not-allowed !px-7px !opacity-60 xl:!inline-flex"
             @click="handleRunNow"
           >
             <template #icon><icon-carbon-play-filled-alt class="text-13px" /></template>
@@ -1847,668 +2217,1230 @@ onActivated(() => {
             发布上线
           </NButton>
         </template>
+
+        <NDropdown
+          trigger="click"
+          placement="bottom-end"
+          :options="headerMoreOptions"
+          @select="(k: string) => handleHeaderMoreSelect(k)"
+        >
+          <NButton size="small" quaternary class="!w-28px !px-0" aria-label="更多工作台操作">
+            <template #icon><icon-carbon-overflow-menu-horizontal class="text-16px" /></template>
+          </NButton>
+        </NDropdown>
       </div>
     </header>
 
     <!-- 2. 主体内容区 -->
     <div class="min-h-0 flex flex-1 flex-col overflow-hidden">
-      <!-- ==================== Tab 1: 编排开发（三态互通 + 按需右侧检视器） ==================== -->
+      <!-- ==================== Tab 1: 编排开发（左专注导轨 + 四步流 / 全幅画布 / 脚本 + 按需检视器） ==================== -->
       <template v-if="activeTab === 'editor'">
-        <!-- 二级编排栏：唯一分段器 + 标志性数据链路微胶囊 + 情景工具 -->
-        <div
-          class="mb-8px flex shrink-0 flex-wrap items-center justify-between gap-10px rd-10px border border-[#0F172A]/[0.07] bg-white px-12px py-6px dark:border-white/10 dark:bg-[#161922]"
-        >
-          <div class="flex flex-wrap items-center gap-8px">
-            <div class="ts-segmented" role="tablist" aria-label="编排视图切换">
-              <button
-                v-for="m in [
-                  { key: 'form', label: '表单向导' },
-                  { key: 'canvas', label: '拓扑画布' },
-                  { key: 'code', label: '作业脚本' }
-                ]"
-                :key="m.key"
-                type="button"
-                role="tab"
-                :aria-selected="editorMode === m.key"
-                class="ts-seg-btn"
-                :class="{ 'is-selected': editorMode === m.key }"
-                @click="handleSwitchEditorMode(m.key as any)"
-              >
-                {{ m.label }}
-              </button>
-            </div>
-
-            <NButton v-if="editorMode === 'canvas'" size="tiny" quaternary @click="paletteOpen = !paletteOpen">
-              <template #icon>
-                <icon-carbon-side-panel-close v-if="paletteOpen" class="text-14px" />
-                <icon-carbon-side-panel-open v-else class="text-14px" />
-              </template>
-              {{ paletteOpen ? '收起算子库' : '展开算子库' }}
-            </NButton>
-
-            <span
-              v-if="isAdvancedTopology"
-              class="inline-flex items-center gap-4px rd-full bg-[#FFFBEB] px-8px py-2px text-11.5px text-[#B45309] font-500 dark:bg-amber-500/18 dark:text-amber-300"
-            >
-              <icon-carbon-branch class="text-12px" />
-              高级拓扑态
-            </span>
-
-            <button
-              v-if="compileResult && !compileResult.validation.valid"
-              type="button"
-              class="inline-flex cursor-pointer items-center gap-4px rd-full border-0 bg-[#FEF2F2] px-8px py-2px text-11.5px text-[#C81E2B] font-600 dark:bg-rose-500/18 dark:text-rose-300"
-              @click="rightDrawer = 'schema'"
-            >
-              <icon-carbon-warning-alt class="text-12px" />
-              {{ compileResult.validation.errors.length }} 项校验错误，点击诊断
-            </button>
-          </div>
-
-          <!-- 标志性记忆点：顶部数据链路微胶囊 -->
-          <div
-            class="hidden max-w-440px items-center gap-6px rd-full border border-[#0F172A]/[0.07] bg-[#F8FAFC] px-10px py-3px text-12px lg:inline-flex dark:border-white/10 dark:bg-white/[0.04]"
-          >
-            <DatasourceTypeIcon :type="sourceEngineType" :size="15" :framed="false" />
-            <span class="max-w-135px truncate font-mono text-12px text-[#0F172A] font-500 dark:text-[#F1F5F9]">
-              {{ sourcePipelineText }}
-            </span>
-            <span
-              class="inline-flex shrink-0 items-center gap-3px rd-full bg-[#EFF6FF] px-7px py-1px text-11px text-[#1D4ED8] font-600 dark:bg-blue-500/20 dark:text-blue-300"
-            >
-              <span>{{ pipelineModeLabel }}</span>
-              <icon-carbon-arrow-right class="text-11px" />
-            </span>
-            <DatasourceTypeIcon :type="targetEngineType" :size="15" :framed="false" />
-            <span class="max-w-135px truncate font-mono text-12px text-[#0F172A] font-500 dark:text-[#F1F5F9]">
-              {{ targetPipelineText }}
-            </span>
-          </div>
-
-          <!-- 右侧情景动作（不再与作业脚本卡片复制按钮重复） -->
-          <div class="flex items-center gap-6px">
-            <NButton size="tiny" secondary type="primary" :loading="dryRunning" @click="handleDryRunSample">
-              <template #icon><icon-carbon-chemistry class="text-13px" /></template>
-              试运行对比
-            </NButton>
-            <NButton size="tiny" quaternary @click="tplModalShow = true">
-              <template #icon><icon-carbon-template class="text-13px" /></template>
-              套用模板
-            </NButton>
-            <NButton v-if="editorMode === 'canvas'" size="tiny" quaternary @click="autoLayout">
-              <template #icon><icon-carbon-magic-wand class="text-13px" /></template>
-              自动排版
-            </NButton>
-          </div>
-        </div>
-
-        <!-- 主区 + 按需右侧检视器 + 52px 图标垂直工具条 -->
+        <!-- 主区 + 按需右侧检视器（彻底移除常驻 52px 右侧空图标条） -->
         <div class="relative min-h-0 flex flex-1 gap-8px overflow-hidden">
           <!-- 左/中主编辑视口 -->
           <div class="min-w-0 flex flex-1 overflow-hidden">
             <NSpin :show="loading" class="h-full w-full" content-class="h-full w-full flex flex-col">
-              <!-- ===== 视图 ①：全宽舒展表单向导（容器查询响应式 + 上置标签 + 渐进披露） ===== -->
+              <!-- ===== 视图 ①：左专注步骤轨 + 中央四步垂直专注流 ===== -->
               <div
                 v-if="editorMode === 'form'"
-                class="ts-studio-form-container ts-thin-scroll h-full flex flex-col gap-12px overflow-y-auto pr-2px"
+                class="min-h-0 h-full flex flex-col gap-10px overflow-hidden lg:flex-row"
               >
-                <NAlert
-                  v-if="isAdvancedTopology"
-                  type="warning"
-                  title="当前任务包含高级拓扑算子（如标准落标、SQL 清洗或异常数据双端口分流）"
-                >
-                  <div class="flex flex-wrap items-center justify-between gap-8px">
-                    <span class="text-12.5px">
-                      为避免表单简化覆盖您自定义的多分支或标准算子连线，请在「拓扑画布」中编辑节点；右侧检视器仍可直接修改调度与门禁策略。
-                    </span>
-                    <NButton size="small" type="primary" @click="handleSwitchEditorMode('canvas')">
-                      切换至拓扑画布编辑
-                    </NButton>
-                  </div>
-                </NAlert>
-
-                <!-- 调度与门禁紧凑摘要条（默认收起右侧抽屉时，一眼可览且一键直达） -->
+                <!-- 窄屏(<lg)顶部紧凑模式与步骤栏 -->
                 <div
-                  class="flex shrink-0 flex-wrap items-center justify-between gap-8px rd-10px border border-[#0F172A]/[0.07] bg-white px-14px py-8px dark:border-white/10 dark:bg-[#161922]"
+                  class="flex shrink-0 flex-wrap items-center justify-between gap-8px rd-10px border border-[#0F172A]/[0.08] bg-white px-10px py-6px lg:hidden dark:border-white/10 dark:bg-[#161922]"
                 >
-                  <div class="flex flex-wrap items-center gap-x-16px gap-y-4px text-12.5px">
+                  <div class="ts-segmented" role="tablist" aria-label="编排视图切换">
                     <button
+                      v-for="m in [
+                        { key: 'form', label: '向导' },
+                        { key: 'canvas', label: '画布' },
+                        { key: 'code', label: '脚本' }
+                      ]"
+                      :key="m.key"
                       type="button"
-                      class="inline-flex cursor-pointer items-center gap-6px border-0 bg-transparent p-0 text-[#0F172A] transition-colors hover:text-[#2563EB] dark:text-[#F1F5F9] dark:hover:text-blue-400"
-                      @click="toggleRightDrawer('schedule')"
+                      role="tab"
+                      :aria-selected="editorMode === m.key"
+                      class="ts-seg-btn"
+                      :class="{ 'is-selected': editorMode === m.key }"
+                      @click="handleSwitchEditorMode(m.key as any)"
                     >
-                      <icon-carbon-time class="text-14px text-[#2563EB] dark:text-blue-400" />
-                      <span class="text-[#526074] dark:text-[#98A2B3]">调度与通道</span>
-                      <span class="font-500">{{ scheduleSummaryLabel }}</span>
-                    </button>
-                    <span class="hidden h-12px w-1px bg-[#0F172A]/[0.1] sm:inline-block dark:bg-white/12" />
-                    <button
-                      type="button"
-                      class="inline-flex cursor-pointer items-center gap-6px border-0 bg-transparent p-0 text-[#0F172A] transition-colors hover:text-[#2563EB] dark:text-[#F1F5F9] dark:hover:text-blue-400"
-                      @click="toggleRightDrawer('governance')"
-                    >
-                      <icon-carbon-security class="text-14px text-[#047857] dark:text-emerald-400" />
-                      <span class="text-[#526074] dark:text-[#98A2B3]">门禁与护栏</span>
-                      <span class="font-500">{{ governanceSummaryLabel }}</span>
+                      {{ m.label }}
                     </button>
                   </div>
-                  <div class="flex items-center gap-6px">
-                    <NButton size="tiny" quaternary type="primary" @click="toggleRightDrawer('schedule')">
-                      {{ rightDrawer === 'schedule' ? '收起调度配置' : '修改调度与通道' }}
-                    </NButton>
-                    <NButton size="tiny" quaternary @click="toggleRightDrawer('governance')">门禁限流</NButton>
+                  <div class="flex flex-wrap items-center gap-4px">
+                    <button
+                      v-for="st in [
+                        { key: 'endpoints', label: '① 来源目标' },
+                        { key: 'schema', label: '② 字段加工' },
+                        { key: 'schedule', label: '③ 频率通道' },
+                        { key: 'governance', label: '④ 门禁治理' }
+                      ]"
+                      :key="st.key"
+                      type="button"
+                      class="cursor-pointer rd-6px border-0 px-7px py-3px text-12px font-500 transition-colors"
+                      :class="
+                        activeWizardStep === st.key
+                          ? 'bg-primary/12 text-primary font-600'
+                          : 'bg-transparent text-[#526074] hover:bg-[#F1F5F9] dark:text-[#98A2B3] dark:hover:bg-white/8'
+                      "
+                      @click="scrollToWizardStep(st.key as any)"
+                    >
+                      {{ st.label }}
+                    </button>
                   </div>
                 </div>
 
-                <!-- 源端 ↔ 目标端容器自适应双塔卡片（容器 >= 900px 并排，否则自然单列零挤压） -->
-                <div class="ts-endpoints-grid">
-                  <!-- 左卡：数据来源 -->
-                  <section class="ts-card flex flex-col">
-                    <div class="ts-card-header">
-                      <div class="flex items-center gap-8px">
-                        <DatasourceTypeIcon :type="sourceEngineType" :size="22" />
-                        <div>
-                          <h3 class="m-0 text-14px text-[#0F172A] font-600 leading-tight dark:text-[#F1F5F9]">
-                            数据来源
-                          </h3>
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-6px">
-                        <div class="ts-segmented" role="radiogroup" aria-label="源端资产类型">
-                          <button
-                            type="button"
-                            class="ts-seg-btn"
-                            :class="{ 'is-selected': sourceMode === 'TABLE' }"
-                            :disabled="isAdvancedTopology"
-                            @click="sourceMode = 'TABLE'"
-                          >
-                            关系库表
-                          </button>
-                          <button
-                            type="button"
-                            class="ts-seg-btn"
-                            :class="{ 'is-selected': sourceMode === 'VTABLE' }"
-                            :disabled="isAdvancedTopology"
-                            @click="sourceMode = 'VTABLE'"
-                          >
-                            虚拟表
-                          </button>
-                        </div>
-                        <IntTermHelp term="virtual_table" />
-                      </div>
-                    </div>
-
-                    <div class="flex flex-1 flex-col p-16px">
-                      <NForm label-placement="top" size="small" :disabled="isAdvancedTopology" class="ts-studio-form">
-                        <template v-if="sourceMode === 'TABLE'">
-                          <NGrid :cols="2" :x-gap="14" :y-gap="2">
-                            <NFormItemGi label="源数据源" required>
-                              <NSelect
-                                v-model:value="form.sourceDsId"
-                                data-testid="source-ds-select"
-                                :options="dsOptions"
-                                filterable
-                                clearable
-                                placeholder="选择源端数据源"
-                                @update:value="handleSourceDsChange"
-                              />
-                            </NFormItemGi>
-                            <NFormItemGi label="源物理表">
-                              <NSelect
-                                v-model:value="form.sourceTableId"
-                                data-testid="source-table-select"
-                                :options="getTableOptionsForDs(form.sourceDsId)"
-                                filterable
-                                remote
-                                clearable
-                                :loading="sourceTablesLoading"
-                                :virtual-scroll="false"
-                                placeholder="搜索并选表（自动带出列映射）"
-                                @search="handleSourceTableSearch"
-                                @update:value="val => handleSourceTableSelect(val)"
-                              />
-                            </NFormItemGi>
-                          </NGrid>
-                        </template>
-                        <template v-else>
-                          <NFormItem label="选择虚拟表（Kafka / SFTP / FTP / HTTP）">
-                            <NSelect
-                              v-model:value="form.sourceVtableId"
-                              :options="virtualTableOptions"
-                              filterable
-                              clearable
-                              placeholder="选择已登记的虚拟表"
-                              @update:value="handleVirtualTableSelect"
-                            />
-                          </NFormItem>
-                          <div
-                            v-if="selectedVtableObj"
-                            class="mb-12px rd-8px border border-[#0F172A]/[0.07] bg-[#F8FAFC] px-10px py-7px text-12px text-[#526074] dark:border-white/10 dark:bg-white/[0.03] dark:text-[#98A2B3]"
-                          >
-                            <div class="font-500 text-[#0F172A] dark:text-[#F1F5F9]">
-                              {{ selectedVtableObj.connectorType }} · 格式 {{ selectedVtableObj.formatType }} · 字段
-                              {{ selectedVtableObj.fieldsJson?.length || 0 }} 列
-                            </div>
-                            <div class="mt-2px truncate font-mono text-11.5px">
-                              {{ JSON.stringify(selectedVtableObj.connectorPropsJson || {}) }}
-                            </div>
-                          </div>
-                        </template>
-
-                        <NFormItem label="源表全限定名" required>
-                          <NInput
-                            v-model:value="form.sourceTableName"
-                            class="font-mono"
-                            placeholder="如 public.t_hotel_checkin"
-                          />
-                        </NFormItem>
-
-                        <NGrid :cols="2" :x-gap="14" :y-gap="2">
-                          <NFormItemGi label="同步方式">
-                            <NSelect v-model:value="form.syncType" :options="SYNC_TYPE_OPTIONS" />
-                          </NFormItemGi>
-
-                          <NFormItemGi v-if="form.syncType === 'INCREMENT'" label="水位类型">
-                            <NSelect
-                              v-model:value="form.incrementType"
-                              :options="[
-                                { label: '时间戳', value: 'TIMESTAMP' },
-                                { label: '自增数字', value: 'NUMERIC_ID' }
-                              ]"
-                            />
-                          </NFormItemGi>
-
-                          <NFormItemGi v-if="form.syncType === 'INCREMENT'" :span="2">
-                            <template #label>
-                              <IntTermHelp term="watermark" label="增量水位列" />
-                            </template>
-                            <NInput
-                              v-model:value="form.incrementColumn"
-                              class="font-mono"
-                              placeholder="如 update_time 或自增主键 id"
-                            />
-                          </NFormItemGi>
-                        </NGrid>
-
-                        <!-- CDC 专属参数面板 -->
-                        <div
-                          v-if="form.syncType === 'CDC'"
-                          class="mb-12px rd-8px border border-[#B45309]/25 bg-[#FFFBEB]/70 p-12px dark:border-amber-500/30 dark:bg-amber-500/8"
-                        >
-                          <div
-                            class="mb-8px flex items-center gap-6px text-12px text-[#B45309] font-600 dark:text-amber-300"
-                          >
-                            <IntTermHelp term="cdc" label="变更数据捕获（CDC）参数" />
-                            <span class="font-400">PG / MySQL / Oracle</span>
-                          </div>
-                          <NGrid :cols="2" :x-gap="12" :y-gap="2">
-                            <NFormItemGi label="启动模式">
-                              <NSelect
-                                v-model:value="form.cdcStartupMode"
-                                :options="[
-                                  { label: '全量+增量 (initial)', value: 'initial' },
-                                  { label: '仅最新增量 (latest)', value: 'latest' },
-                                  { label: '最早位点 (earliest)', value: 'earliest' }
-                                ]"
-                              />
-                            </NFormItemGi>
-                            <NFormItemGi label="PG 复制槽">
-                              <NInput v-model:value="form.cdcSlotName" placeholder="tianshu_cdc_slot" />
-                            </NFormItemGi>
-                            <NFormItemGi label="解码插件">
-                              <NSelect
-                                v-model:value="form.cdcDecodingPlugin"
-                                :options="[
-                                  { label: 'pgoutput（推荐）', value: 'pgoutput' },
-                                  { label: 'decoderbufs', value: 'decoderbufs' }
-                                ]"
-                              />
-                            </NFormItemGi>
-                            <NFormItemGi label="MySQL ServerId">
-                              <NInputNumber v-model:value="form.cdcServerId" :min="1" class="w-full" />
-                            </NFormItemGi>
-                            <NFormItemGi label="库名列表">
-                              <NInput v-model:value="form.cdcDatabaseNames" placeholder="选填，逗号分隔" />
-                            </NFormItemGi>
-                            <NFormItemGi label="Schema 列表">
-                              <NInput v-model:value="form.cdcSchemaNames" placeholder="选填，PG/Oracle Schema" />
-                            </NFormItemGi>
-                          </NGrid>
-                        </div>
-
-                        <!-- 渐进披露：高级读取与并发调优（折叠态一行回显关键参数） -->
-                        <div
-                          class="mt-auto rd-9px border border-[#0F172A]/[0.07] bg-[#F8FAFC] dark:border-white/10 dark:bg-white/[0.025]"
-                        >
-                          <button
-                            type="button"
-                            class="w-full flex cursor-pointer items-center justify-between gap-8px border-0 bg-transparent px-12px py-9px text-left transition-colors hover:bg-[#0F172A]/[0.02] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:hover:bg-white/[0.03]"
-                            @click="showAdvancedRead = !showAdvancedRead"
-                          >
-                            <div class="min-w-0 flex items-center gap-6px">
-                              <icon-carbon-chevron-down
-                                v-if="showAdvancedRead"
-                                class="shrink-0 text-14px text-[#526074] dark:text-[#98A2B3]"
-                              />
-                              <icon-carbon-chevron-right
-                                v-else
-                                class="shrink-0 text-14px text-[#526074] dark:text-[#98A2B3]"
-                              />
-                              <span class="shrink-0 text-12.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">
-                                高级读取与并发调优
-                              </span>
-                              <span
-                                v-if="hasCustomAdvancedRead"
-                                class="shrink-0 rd-full bg-[#EFF6FF] px-6px py-1px text-11px text-[#1D4ED8] font-600 dark:bg-blue-500/20 dark:text-blue-300"
-                              >
-                                已自定义
-                              </span>
-                            </div>
-                            <span
-                              v-if="!showAdvancedRead"
-                              class="truncate text-11.5px text-[#526074] dark:text-[#98A2B3]"
-                            >
-                              {{ advancedReadSummary }}
-                            </span>
-                          </button>
-
-                          <div
-                            v-if="showAdvancedRead"
-                            class="border-t border-[#0F172A]/[0.06] px-12px pb-6px pt-12px dark:border-white/8"
-                          >
-                            <NGrid :cols="2" :x-gap="14" :y-gap="2">
-                              <NFormItemGi v-if="form.syncType !== 'CDC'">
-                                <template #label>
-                                  <IntTermHelp term="partition_parallel" label="分片列" />
-                                </template>
-                                <NInput
-                                  v-model:value="form.partitionColumn"
-                                  class="font-mono"
-                                  placeholder="选填，数值主键列如 id"
-                                />
-                              </NFormItemGi>
-                              <NFormItemGi v-if="form.syncType !== 'CDC'" label="分片并行数">
-                                <NInputNumber v-model:value="form.partitionNum" :min="0" :max="64" class="w-full" />
-                              </NFormItemGi>
-                              <NFormItemGi label="分片行数">
-                                <NInputNumber v-model:value="form.splitSize" :min="500" :step="1000" class="w-full" />
-                              </NFormItemGi>
-                              <NFormItemGi label="拉取批大小">
-                                <NInputNumber v-model:value="form.fetchSize" :min="100" :step="256" class="w-full" />
-                              </NFormItemGi>
-                              <NFormItemGi :span="2" label="WHERE 过滤条件">
-                                <NInput
-                                  v-model:value="form.whereCondition"
-                                  class="font-mono"
-                                  placeholder="选填（不含 WHERE），如 del_flag = '0'"
-                                />
-                              </NFormItemGi>
-                            </NGrid>
-                          </div>
-                        </div>
-                      </NForm>
-                    </div>
-                  </section>
-
-                  <!-- 右卡：目标去向 -->
-                  <section class="ts-card flex flex-col">
-                    <div class="ts-card-header">
-                      <div class="flex items-center gap-8px">
-                        <DatasourceTypeIcon :type="targetEngineType" :size="22" />
-                        <h3 class="m-0 text-14px text-[#0F172A] font-600 leading-tight dark:text-[#F1F5F9]">
-                          目标去向
-                        </h3>
-                      </div>
-                      <div class="flex items-center gap-7px">
-                        <span class="text-12px text-[#526074] dark:text-[#98A2B3]">
-                          <IntTermHelp term="ga240_cols" label="标准管理公共列（6 列）" />
-                        </span>
-                        <NSwitch
-                          v-model:value="form.injectGa240Cols"
-                          checked-value="1"
-                          unchecked-value="0"
-                          size="small"
-                          :disabled="isAdvancedTopology"
-                        />
-                      </div>
-                    </div>
-
-                    <div class="flex flex-1 flex-col p-16px">
-                      <NForm
-                        label-placement="top"
-                        size="small"
-                        :disabled="isAdvancedTopology"
-                        class="ts-studio-form flex flex-1 flex-col"
+                <!-- 桌面左侧 196px 专注步骤导轨 -->
+                <aside
+                  class="hidden w-196px shrink-0 flex-col justify-between overflow-hidden rd-12px border border-[#0F172A]/[0.08] bg-white p-10px shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:flex dark:border-white/10 dark:bg-[#161922]"
+                >
+                  <div class="flex flex-col gap-12px">
+                    <!-- 三态切换器（向导 | 画布 | 脚本） -->
+                    <div class="ts-segmented w-full justify-between" role="tablist" aria-label="编排视图切换">
+                      <button
+                        v-for="m in [
+                          { key: 'form', label: '向导' },
+                          { key: 'canvas', label: '画布' },
+                          { key: 'code', label: '脚本' }
+                        ]"
+                        :key="m.key"
+                        type="button"
+                        role="tab"
+                        :aria-selected="editorMode === m.key"
+                        class="ts-seg-btn flex-1 justify-center !px-6px"
+                        :class="{ 'is-selected': editorMode === m.key }"
+                        @click="handleSwitchEditorMode(m.key as any)"
                       >
-                        <NFormItem label="目标数据源" required>
-                          <NSelect
-                            v-model:value="form.targetDsId"
-                            data-testid="target-ds-select"
-                            :options="dsOptions"
-                            filterable
-                            clearable
-                            placeholder="选择目标库（Doris / PG / DM8 / MySQL / Oracle）"
-                          />
-                        </NFormItem>
-                        <NFormItem label="目标物理表名" required>
-                          <NInput
-                            v-model:value="form.targetTableName"
-                            class="font-mono"
-                            placeholder="如 ods_hotel_checkin 或 public.ods_hotel_checkin"
-                          />
-                        </NFormItem>
-                        <NFormItem label="任务业务说明">
-                          <NInput v-model:value="form.jobDesc" placeholder="描述所属警种业务或目标标准库主题" />
-                        </NFormItem>
+                        {{ m.label }}
+                      </button>
+                    </div>
 
-                        <!-- 渐进披露：联动标准中心逻辑模型一键建表（自然紧随表单项，消除展开高级区后的中部空洞） -->
-                        <div
-                          class="mt-4px rd-9px border border-[#0F172A]/[0.07] bg-[#F8FAFC] dark:border-white/10 dark:bg-white/[0.025]"
+                    <!-- 4 步可点击锚点导览 -->
+                    <nav aria-label="向导配置步骤" class="flex flex-col gap-4px">
+                      <button
+                        type="button"
+                        class="ts-step-nav-btn"
+                        :class="{ 'is-active': activeWizardStep === 'endpoints' }"
+                        @click="scrollToWizardStep('endpoints')"
+                      >
+                        <span class="ts-step-num">1</span>
+                        <div class="min-w-0 flex flex-1 flex-col">
+                          <span class="text-12.5px font-600 leading-tight">来源与目标</span>
+                          <span class="mt-2px truncate font-mono text-11px opacity-75">
+                            {{ form.sourceTableName ? sourcePipelineText : '待选源表' }}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="ts-step-nav-btn"
+                        :class="{ 'is-active': activeWizardStep === 'schema' }"
+                        @click="scrollToWizardStep('schema')"
+                      >
+                        <span class="ts-step-num">2</span>
+                        <div class="min-w-0 flex flex-1 flex-col">
+                          <div class="flex items-center justify-between gap-4px">
+                            <span class="text-12.5px font-600 leading-tight">字段与加工</span>
+                            <span
+                              v-if="publicColumnResolution.errors.length"
+                              class="h-7px w-7px shrink-0 rd-full bg-[#C81E2B]"
+                              title="存在阻断性公共列冲突"
+                            />
+                            <span
+                              v-else-if="publicColumnResolution.conflictCount > 0"
+                              class="h-7px w-7px shrink-0 rd-full bg-[#D97706]"
+                              title="已自动化解公共列同名冲突"
+                            />
+                          </div>
+                          <span class="mt-2px truncate text-11px opacity-75 tabular-nums">
+                            落库 {{ finalTargetColCount }} 列 · 公共 {{ activePublicColCount }} 列
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="ts-step-nav-btn"
+                        :class="{ 'is-active': activeWizardStep === 'schedule' }"
+                        @click="scrollToWizardStep('schedule')"
+                      >
+                        <span class="ts-step-num">3</span>
+                        <div class="min-w-0 flex flex-1 flex-col">
+                          <span class="text-12.5px font-600 leading-tight">频率与通道</span>
+                          <span class="mt-2px truncate text-11px opacity-75">{{ scheduleShortBadge }}</span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="ts-step-nav-btn"
+                        :class="{ 'is-active': activeWizardStep === 'governance' }"
+                        @click="scrollToWizardStep('governance')"
+                      >
+                        <span class="ts-step-num">4</span>
+                        <div class="min-w-0 flex flex-1 flex-col">
+                          <span class="text-12.5px font-600 leading-tight">门禁与治理</span>
+                          <span class="mt-2px truncate text-11px opacity-75">
+                            并发 {{ form.parallelism }} · {{ form.reconcileEnabled === '1' ? '自动对账' : '不对账' }}
+                          </span>
+                        </div>
+                      </button>
+                    </nav>
+                  </div>
+
+                  <!-- 导轨底部紧凑链路与编译状态摘要 -->
+                  <div class="flex flex-col gap-8px border-t border-[#0F172A]/[0.06] pt-10px dark:border-white/8">
+                    <div class="flex items-center gap-5px text-11.5px text-[#526074] dark:text-[#98A2B3]">
+                      <DatasourceTypeIcon :type="sourceEngineType" :size="14" :framed="false" />
+                      <icon-carbon-arrow-right class="text-11px opacity-70" />
+                      <DatasourceTypeIcon :type="targetEngineType" :size="14" :framed="false" />
+                      <span class="truncate font-500">{{ pipelineModeLabel }}</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      class="w-full flex cursor-pointer items-center justify-between rd-7px border border-[#0F172A]/[0.08] bg-[#F8FAFC] px-8px py-6px text-11.5px transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/[0.03] dark:text-[#CBD5E1]"
+                      @click="runPreviewCompile(false, !isAdvancedTopology)"
+                    >
+                      <span class="inline-flex items-center gap-5px font-500">
+                        <icon-carbon-checkmark-filled
+                          v-if="compileResult?.validation.valid"
+                          class="text-13px text-[#047857] dark:text-emerald-400"
+                        />
+                        <icon-carbon-warning-alt
+                          v-else-if="compileResult && !compileResult.validation.valid"
+                          class="text-13px text-[#C81E2B] dark:text-rose-400"
+                        />
+                        <icon-carbon-checkmark-outline v-else class="text-13px" />
+                        <span>
+                          {{
+                            compileResult
+                              ? compileResult.validation.valid
+                                ? '编译校验通过'
+                                : `${compileResult.validation.errors.length} 项校验错误`
+                              : '校验与编译'
+                          }}
+                        </span>
+                      </span>
+                      <icon-carbon-chevron-right class="text-12px opacity-60" />
+                    </button>
+
+                    <button
+                      type="button"
+                      class="w-full flex cursor-pointer items-center justify-between rd-7px border-0 bg-transparent px-8px py-4px text-11.5px text-[#526074] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#98A2B3] dark:hover:bg-white/6 dark:hover:text-white"
+                      @click="tplModalShow = true"
+                    >
+                      <span class="inline-flex items-center gap-5px">
+                        <icon-carbon-template class="text-13px" />
+                        套用场景模板
+                      </span>
+                    </button>
+                  </div>
+                </aside>
+
+                <!-- 中央四步垂直专注主区 -->
+                <div
+                  ref="wizardScrollRef"
+                  class="ts-studio-form-container ts-thin-scroll min-w-0 flex-1 overflow-y-auto pr-4px"
+                >
+                  <div class="mx-auto max-w-1160px w-full flex flex-col gap-12px pb-20px">
+                    <NAlert
+                      v-if="isAdvancedTopology"
+                      type="warning"
+                      title="当前任务包含高级拓扑算子（如标准落标、SQL 清洗或异常数据双端口分流）"
+                    >
+                      <div class="flex flex-wrap items-center justify-between gap-8px">
+                        <span class="text-12.5px">
+                          为避免表单简化覆盖您自定义的多分支或标准算子连线，请在「拓扑画布」中编辑节点；下方步骤③与④仍可直接调整频率与门禁。
+                        </span>
+                        <NButton size="small" type="primary" @click="handleSwitchEditorMode('canvas')">
+                          切换至拓扑画布编辑
+                        </NButton>
+                      </div>
+                    </NAlert>
+
+                    <!-- ===== STEP ①：来源与目标 ===== -->
+                    <section
+                      id="ts-step-endpoints"
+                      class="flex flex-col gap-8px"
+                      @click="activeWizardStep = 'endpoints'"
+                    >
+                      <div class="flex items-center justify-between px-2px">
+                        <div class="flex items-center gap-7px">
+                          <span class="ts-step-badge">1</span>
+                          <span class="text-13.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">来源与目标</span>
+                          <span class="text-12px text-[#64748B] dark:text-[#98A2B3]">
+                            指定源端资产、同步方式与目标落库表
+                          </span>
+                        </div>
+                        <span
+                          v-if="form.sourceTableName && form.targetTableName"
+                          class="hidden font-mono text-11.5px text-[#64748B] md:inline dark:text-[#98A2B3]"
                         >
-                          <button
-                            type="button"
-                            class="w-full flex cursor-pointer items-center justify-between gap-8px border-0 bg-transparent px-12px py-9px text-left transition-colors hover:bg-[#0F172A]/[0.02] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:hover:bg-white/[0.03]"
-                            @click="showModelDdl = !showModelDdl"
-                          >
-                            <div class="min-w-0 flex items-center gap-6px">
-                              <icon-carbon-chevron-down
-                                v-if="showModelDdl"
-                                class="shrink-0 text-14px text-[#526074] dark:text-[#98A2B3]"
-                              />
-                              <icon-carbon-chevron-right
-                                v-else
-                                class="shrink-0 text-14px text-[#526074] dark:text-[#98A2B3]"
-                              />
-                              <span class="truncate text-12.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">
-                                联动标准中心：逻辑模型一键建表
-                              </span>
-                            </div>
-                            <span class="shrink-0 text-11.5px text-[#526074] dark:text-[#98A2B3]">
-                              {{ form.logicalModelId ? '已关联模型' : '可选 · 多方言 DDL' }}
-                            </span>
-                          </button>
+                          {{ sourcePipelineText }} → {{ targetPipelineText }}
+                        </span>
+                      </div>
 
-                          <div v-if="showModelDdl" class="border-t border-[#0F172A]/[0.06] p-12px dark:border-white/8">
-                            <NGrid :cols="3" :x-gap="10" :y-gap="2">
-                              <NFormItemGi :span="2" label="逻辑模型">
-                                <NSelect
-                                  v-model:value="form.logicalModelId"
-                                  :options="modelOptions"
-                                  filterable
-                                  clearable
-                                  size="small"
-                                  placeholder="选择标准逻辑模型（可选）"
-                                />
-                              </NFormItemGi>
-                              <NFormItemGi label="目标 Schema">
-                                <NInput
-                                  v-model:value="targetSchemaInput"
-                                  size="small"
-                                  class="font-mono"
-                                  placeholder="public"
-                                />
-                              </NFormItemGi>
-                            </NGrid>
-                            <div class="flex flex-wrap items-center justify-between gap-8px">
-                              <span
-                                class="inline-flex items-center gap-4px text-12px text-[#526074] dark:text-[#98A2B3]"
-                              >
-                                <NCheckbox v-model:checked="includeDualTrack">含双轨数据归一化列</NCheckbox>
-                                <IntTermHelp term="ga201_dual_track" />
-                              </span>
-                              <div class="flex items-center gap-6px">
-                                <NButton
-                                  size="tiny"
-                                  secondary
-                                  :loading="ddlLoading"
-                                  @click="handleModelDdl(false, true)"
-                                >
-                                  预览 DDL 并填列
-                                </NButton>
-                                <NButton
-                                  size="tiny"
-                                  type="primary"
-                                  :loading="ddlLoading"
-                                  @click="handleModelDdl(true, false)"
-                                >
-                                  一键执行建表
-                                </NButton>
+                      <!-- 源端 ↔ 目标端容器自适应双塔卡片（容器 >= 860px 并排，否则自然单列零挤压） -->
+                      <div class="ts-endpoints-grid">
+                        <!-- 左卡：数据来源 -->
+                        <section class="ts-card flex flex-col">
+                          <div class="ts-card-header">
+                            <div class="flex items-center gap-8px">
+                              <DatasourceTypeIcon :type="sourceEngineType" :size="22" />
+                              <div>
+                                <h3 class="m-0 text-14px text-[#0F172A] font-600 leading-tight dark:text-[#F1F5F9]">
+                                  数据来源
+                                </h3>
                               </div>
                             </div>
-                            <pre
-                              v-if="ddlPreview"
-                              class="ts-thin-scroll mt-10px max-h-140px overflow-auto rd-8px bg-[#0F172A] p-10px font-mono text-11.5px text-[#E2E8F0]"
-                              >{{ ddlPreview.ddlSql }}</pre
-                            >
+                            <div class="flex items-center gap-6px">
+                              <div class="ts-segmented" role="radiogroup" aria-label="源端资产类型">
+                                <button
+                                  type="button"
+                                  class="ts-seg-btn"
+                                  :class="{ 'is-selected': sourceMode === 'TABLE' }"
+                                  :disabled="isAdvancedTopology"
+                                  @click="sourceMode = 'TABLE'"
+                                >
+                                  关系库表
+                                </button>
+                                <button
+                                  type="button"
+                                  class="ts-seg-btn"
+                                  :class="{ 'is-selected': sourceMode === 'VTABLE' }"
+                                  :disabled="isAdvancedTopology"
+                                  @click="sourceMode = 'VTABLE'"
+                                >
+                                  虚拟表
+                                </button>
+                              </div>
+                              <IntTermHelp term="virtual_table" />
+                            </div>
                           </div>
-                        </div>
-                      </NForm>
-                    </div>
-                  </section>
-                </div>
 
-                <!-- 全宽字段映射矩阵（无框聚焦态表格编辑器，单行清爽工具头） -->
-                <section class="ts-card flex flex-col">
-                  <div class="ts-card-header">
-                    <div class="flex items-center gap-8px">
-                      <icon-carbon-data-table class="text-16px text-[#2563EB] dark:text-blue-400" />
-                      <h3 class="m-0 text-14px text-[#0F172A] font-600 leading-tight dark:text-[#F1F5F9]">
-                        字段映射与行内变换
-                      </h3>
-                      <span
-                        class="rd-full bg-[#F1F5F9] px-7px py-1.5px font-mono text-11.5px text-[#526074] font-600 tabular-nums dark:bg-white/10 dark:text-[#98A2B3]"
-                      >
-                        {{ fieldMappings.length }} 列
-                      </span>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-6px">
-                      <NButton
-                        v-if="sourceMode === 'TABLE' && form.sourceTableId"
-                        size="tiny"
-                        quaternary
-                        :loading="loadingCols"
-                        :disabled="isAdvancedTopology"
-                        @click="handleSourceTableSelect(form.sourceTableId, false)"
-                      >
-                        <template #icon><icon-carbon-renew class="text-13px" /></template>
-                        重新读取源列
-                      </NButton>
-                      <NButton size="tiny" secondary :disabled="isAdvancedTopology" @click="addFieldRow">
-                        <template #icon><icon-carbon-add class="text-13px" /></template>
-                        添加映射行
-                      </NButton>
-                      <NTooltip placement="top">
-                        <template #trigger>
-                          <NButton size="tiny" quaternary type="primary" @click="handleSwitchEditorMode('canvas')">
-                            <template #icon><icon-carbon-flow-data class="text-13px" /></template>
-                            画布精调算子
-                          </NButton>
-                        </template>
-                        如需追加标准码表落码、双轨归一化或异常数据分流，切换至「拓扑画布」无缝精调
-                      </NTooltip>
-                    </div>
-                  </div>
+                          <div class="flex flex-1 flex-col p-16px">
+                            <NForm
+                              label-placement="top"
+                              size="small"
+                              :disabled="isAdvancedTopology"
+                              class="ts-studio-form"
+                            >
+                              <template v-if="sourceMode === 'TABLE'">
+                                <NGrid :cols="2" :x-gap="14" :y-gap="2">
+                                  <NFormItemGi label="源数据源" required>
+                                    <NSelect
+                                      v-model:value="form.sourceDsId"
+                                      data-testid="source-ds-select"
+                                      :options="dsOptions"
+                                      filterable
+                                      clearable
+                                      placeholder="选择源端数据源"
+                                      @update:value="handleSourceDsChange"
+                                    />
+                                  </NFormItemGi>
+                                  <NFormItemGi label="源物理表">
+                                    <NSelect
+                                      v-model:value="form.sourceTableId"
+                                      data-testid="source-table-select"
+                                      :options="getTableOptionsForDs(form.sourceDsId)"
+                                      filterable
+                                      remote
+                                      clearable
+                                      :loading="sourceTablesLoading"
+                                      :virtual-scroll="false"
+                                      placeholder="搜索并选表（自动带出列映射）"
+                                      @search="handleSourceTableSearch"
+                                      @update:value="val => handleSourceTableSelect(val)"
+                                    />
+                                  </NFormItemGi>
+                                </NGrid>
+                              </template>
+                              <template v-else>
+                                <NFormItem label="选择虚拟表（Kafka / SFTP / FTP / HTTP）">
+                                  <NSelect
+                                    v-model:value="form.sourceVtableId"
+                                    :options="virtualTableOptions"
+                                    filterable
+                                    clearable
+                                    placeholder="选择已登记的虚拟表"
+                                    @update:value="handleVirtualTableSelect"
+                                  />
+                                </NFormItem>
+                                <div
+                                  v-if="selectedVtableObj"
+                                  class="mb-12px rd-8px border border-[#0F172A]/[0.07] bg-[#F8FAFC] px-10px py-7px text-12px text-[#526074] dark:border-white/10 dark:bg-white/[0.03] dark:text-[#98A2B3]"
+                                >
+                                  <div class="font-500 text-[#0F172A] dark:text-[#F1F5F9]">
+                                    {{ selectedVtableObj.connectorType }} · 格式 {{ selectedVtableObj.formatType }} ·
+                                    字段 {{ selectedVtableObj.fieldsJson?.length || 0 }} 列
+                                  </div>
+                                  <div class="mt-2px truncate font-mono text-11.5px">
+                                    {{ JSON.stringify(selectedVtableObj.connectorPropsJson || {}) }}
+                                  </div>
+                                </div>
+                              </template>
 
-                  <div class="p-14px">
-                    <div
-                      v-if="!fieldMappings.length"
-                      class="rd-8px border border-dashed border-[#0F172A]/[0.12] bg-[#F8FAFC] py-22px text-center text-12.5px text-[#526074] dark:border-white/14 dark:bg-white/[0.02] dark:text-[#98A2B3]"
-                    >
-                      未配置显式列映射，同步引擎将按源表全列无损透传（SELECT *），并自动追加标准管理公共列（若开启）
-                    </div>
+                              <NFormItem label="源表全限定名" required>
+                                <NInput
+                                  v-model:value="form.sourceTableName"
+                                  class="font-mono"
+                                  placeholder="如 public.t_hotel_checkin"
+                                />
+                              </NFormItem>
 
-                    <div v-else class="overflow-hidden rd-8px border border-[#0F172A]/[0.07] dark:border-white/10">
-                      <div
-                        class="grid grid-cols-12 items-center gap-10px border-b border-[#0F172A]/[0.07] bg-[#F8FAFC] px-12px py-7px text-12px text-[#526074] font-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-[#98A2B3]"
-                      >
-                        <span class="col-span-3">源字段名</span>
-                        <span class="col-span-2">源类型</span>
-                        <span class="col-span-3">目标字段名</span>
-                        <span class="col-span-3">行内清洗/转换表达式</span>
-                        <span class="col-span-1 text-right">操作</span>
-                      </div>
-                      <div class="divide-y divide-[#0F172A]/[0.05] dark:divide-white/[0.06]">
-                        <div
-                          v-for="(row, idx) in fieldMappings"
-                          :key="idx"
-                          class="ts-mapping-row grid grid-cols-12 items-center gap-10px px-12px py-5px transition-colors hover:bg-[#F8FAFC]/80 dark:hover:bg-white/[0.025]"
-                        >
-                          <NInput
-                            v-model:value="row.sourceField"
-                            size="small"
-                            class="ts-cell-input col-span-3 font-mono"
-                            placeholder="源字段名"
-                            :disabled="isAdvancedTopology"
-                          />
-                          <NInput
-                            v-model:value="row.sourceType"
-                            size="small"
-                            class="ts-cell-input ts-cell-type col-span-2 font-mono"
-                            placeholder="VARCHAR"
-                            :disabled="isAdvancedTopology"
-                          />
-                          <NInput
-                            v-model:value="row.targetField"
-                            size="small"
-                            class="ts-cell-input col-span-3 font-mono"
-                            placeholder="目标字段名"
-                            :disabled="isAdvancedTopology"
-                          />
-                          <NInput
-                            v-model:value="row.transformExpr"
-                            size="small"
-                            placeholder="选填，如 TRIM(col)"
-                            class="ts-cell-input col-span-3 font-mono"
-                            :disabled="isAdvancedTopology"
-                          />
-                          <div class="col-span-1 flex justify-end">
+                              <NGrid :cols="2" :x-gap="14" :y-gap="2">
+                                <NFormItemGi label="同步方式">
+                                  <NSelect v-model:value="form.syncType" :options="SYNC_TYPE_OPTIONS" />
+                                </NFormItemGi>
+
+                                <NFormItemGi v-if="form.syncType === 'INCREMENT'" label="水位类型">
+                                  <NSelect
+                                    v-model:value="form.incrementType"
+                                    :options="[
+                                      { label: '时间戳', value: 'TIMESTAMP' },
+                                      { label: '自增数字', value: 'NUMERIC_ID' }
+                                    ]"
+                                  />
+                                </NFormItemGi>
+
+                                <NFormItemGi v-if="form.syncType === 'INCREMENT'" :span="2">
+                                  <template #label>
+                                    <IntTermHelp term="watermark" label="增量水位列" />
+                                  </template>
+                                  <NInput
+                                    v-model:value="form.incrementColumn"
+                                    class="font-mono"
+                                    placeholder="如 update_time 或自增主键 id"
+                                  />
+                                </NFormItemGi>
+                              </NGrid>
+
+                              <!-- CDC 专属参数面板 -->
+                              <div
+                                v-if="form.syncType === 'CDC'"
+                                class="mb-12px rd-8px border border-[#B45309]/25 bg-[#FFFBEB]/70 p-12px dark:border-amber-500/30 dark:bg-amber-500/8"
+                              >
+                                <div
+                                  class="mb-8px flex items-center gap-6px text-12px text-[#B45309] font-600 dark:text-amber-300"
+                                >
+                                  <IntTermHelp term="cdc" label="变更数据捕获（CDC）参数" />
+                                  <span class="font-400">PG / MySQL / Oracle</span>
+                                </div>
+                                <NGrid :cols="2" :x-gap="12" :y-gap="2">
+                                  <NFormItemGi label="启动模式">
+                                    <NSelect
+                                      v-model:value="form.cdcStartupMode"
+                                      :options="[
+                                        { label: '全量+增量 (initial)', value: 'initial' },
+                                        { label: '仅最新增量 (latest)', value: 'latest' },
+                                        { label: '最早位点 (earliest)', value: 'earliest' }
+                                      ]"
+                                    />
+                                  </NFormItemGi>
+                                  <NFormItemGi label="PG 复制槽">
+                                    <NInput v-model:value="form.cdcSlotName" placeholder="tianshu_cdc_slot" />
+                                  </NFormItemGi>
+                                  <NFormItemGi label="解码插件">
+                                    <NSelect
+                                      v-model:value="form.cdcDecodingPlugin"
+                                      :options="[
+                                        { label: 'pgoutput（推荐）', value: 'pgoutput' },
+                                        { label: 'decoderbufs', value: 'decoderbufs' }
+                                      ]"
+                                    />
+                                  </NFormItemGi>
+                                  <NFormItemGi label="MySQL ServerId">
+                                    <NInputNumber v-model:value="form.cdcServerId" :min="1" class="w-full" />
+                                  </NFormItemGi>
+                                  <NFormItemGi label="库名列表">
+                                    <NInput v-model:value="form.cdcDatabaseNames" placeholder="选填，逗号分隔" />
+                                  </NFormItemGi>
+                                  <NFormItemGi label="Schema 列表">
+                                    <NInput v-model:value="form.cdcSchemaNames" placeholder="选填，PG/Oracle Schema" />
+                                  </NFormItemGi>
+                                </NGrid>
+                              </div>
+
+                              <!-- 渐进披露：高级读取与并发调优（折叠态一行回显关键参数） -->
+                              <div
+                                class="mt-auto rd-9px border border-[#0F172A]/[0.07] bg-[#F8FAFC] dark:border-white/10 dark:bg-white/[0.025]"
+                              >
+                                <button
+                                  type="button"
+                                  class="w-full flex cursor-pointer items-center justify-between gap-8px border-0 bg-transparent px-12px py-9px text-left transition-colors hover:bg-[#0F172A]/[0.02] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:hover:bg-white/[0.03]"
+                                  @click="showAdvancedRead = !showAdvancedRead"
+                                >
+                                  <div class="min-w-0 flex items-center gap-6px">
+                                    <icon-carbon-chevron-down
+                                      v-if="showAdvancedRead"
+                                      class="shrink-0 text-14px text-[#526074] dark:text-[#98A2B3]"
+                                    />
+                                    <icon-carbon-chevron-right
+                                      v-else
+                                      class="shrink-0 text-14px text-[#526074] dark:text-[#98A2B3]"
+                                    />
+                                    <span class="shrink-0 text-12.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">
+                                      高级读取与并发调优
+                                    </span>
+                                    <span
+                                      v-if="hasCustomAdvancedRead"
+                                      class="shrink-0 rd-full bg-[#EFF6FF] px-6px py-1px text-11px text-[#1D4ED8] font-600 dark:bg-blue-500/20 dark:text-blue-300"
+                                    >
+                                      已自定义
+                                    </span>
+                                  </div>
+                                  <span
+                                    v-if="!showAdvancedRead"
+                                    class="truncate text-11.5px text-[#526074] dark:text-[#98A2B3]"
+                                  >
+                                    {{ advancedReadSummary }}
+                                  </span>
+                                </button>
+
+                                <div
+                                  v-if="showAdvancedRead"
+                                  class="border-t border-[#0F172A]/[0.06] px-12px pb-6px pt-12px dark:border-white/8"
+                                >
+                                  <NGrid :cols="2" :x-gap="14" :y-gap="2">
+                                    <NFormItemGi v-if="form.syncType !== 'CDC'">
+                                      <template #label>
+                                        <IntTermHelp term="partition_parallel" label="分片列" />
+                                      </template>
+                                      <NInput
+                                        v-model:value="form.partitionColumn"
+                                        class="font-mono"
+                                        placeholder="选填，数值主键列如 id"
+                                      />
+                                    </NFormItemGi>
+                                    <NFormItemGi v-if="form.syncType !== 'CDC'" label="分片并行数">
+                                      <NInputNumber
+                                        v-model:value="form.partitionNum"
+                                        :min="0"
+                                        :max="64"
+                                        class="w-full"
+                                      />
+                                    </NFormItemGi>
+                                    <NFormItemGi label="分片行数">
+                                      <NInputNumber
+                                        v-model:value="form.splitSize"
+                                        :min="500"
+                                        :step="1000"
+                                        class="w-full"
+                                      />
+                                    </NFormItemGi>
+                                    <NFormItemGi label="拉取批大小">
+                                      <NInputNumber
+                                        v-model:value="form.fetchSize"
+                                        :min="100"
+                                        :step="256"
+                                        class="w-full"
+                                      />
+                                    </NFormItemGi>
+                                    <NFormItemGi :span="2" label="WHERE 过滤条件">
+                                      <NInput
+                                        v-model:value="form.whereCondition"
+                                        class="font-mono"
+                                        placeholder="选填（不含 WHERE），如 del_flag = '0'"
+                                      />
+                                    </NFormItemGi>
+                                  </NGrid>
+                                </div>
+                              </div>
+                            </NForm>
+                          </div>
+                        </section>
+
+                        <!-- 右卡：目标去向 -->
+                        <section class="ts-card flex flex-col">
+                          <div class="ts-card-header">
+                            <div class="flex items-center gap-8px">
+                              <DatasourceTypeIcon :type="targetEngineType" :size="22" />
+                              <h3 class="m-0 text-14px text-[#0F172A] font-600 leading-tight dark:text-[#F1F5F9]">
+                                目标去向
+                              </h3>
+                            </div>
                             <button
                               type="button"
-                              aria-label="删除映射行"
-                              title="删除此映射行"
-                              :disabled="isAdvancedTopology"
-                              class="inline-flex h-26px w-26px cursor-pointer items-center justify-center rd-6px border-0 bg-transparent text-[#526074] transition-colors disabled:cursor-not-allowed hover:bg-[#FEF2F2] hover:text-[#C81E2B] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:text-[#98A2B3] dark:hover:bg-rose-500/18 dark:hover:text-rose-300"
-                              @click="fieldMappings.splice(idx, 1)"
+                              class="inline-flex cursor-pointer items-center gap-5px rd-full border border-[#0F172A]/[0.08] bg-[#F8FAFC] px-8px py-2px text-11.5px text-[#526074] font-500 transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/[0.04] dark:text-[#CBD5E1]"
+                              @click="
+                                schemaSubTab = 'pubcol';
+                                scrollToWizardStep('schema');
+                              "
                             >
-                              <icon-carbon-trash-can class="text-14px" />
+                              <span>公共列：{{ activePublicColCount ? `${activePublicColCount} 列` : '关闭' }}</span>
+                              <span
+                                v-if="publicColumnResolution.conflictCount > 0"
+                                class="rd-full bg-[#D97706]/15 px-5px py-0.5px text-10.5px text-[#B45309] font-600 dark:bg-amber-500/20 dark:text-amber-300"
+                              >
+                                冲突 {{ publicColumnResolution.conflictCount }}
+                              </span>
                             </button>
                           </div>
+
+                          <div class="flex flex-1 flex-col p-16px">
+                            <NForm
+                              label-placement="top"
+                              size="small"
+                              :disabled="isAdvancedTopology"
+                              class="ts-studio-form flex flex-1 flex-col"
+                            >
+                              <NFormItem label="目标数据源" required>
+                                <NSelect
+                                  v-model:value="form.targetDsId"
+                                  data-testid="target-ds-select"
+                                  :options="dsOptions"
+                                  filterable
+                                  clearable
+                                  placeholder="选择目标库（Doris / PG / DM8 / MySQL / Oracle）"
+                                />
+                              </NFormItem>
+                              <NFormItem label="目标物理表名" required>
+                                <NInput
+                                  v-model:value="form.targetTableName"
+                                  class="font-mono"
+                                  placeholder="如 ods_hotel_checkin 或 public.ods_hotel_checkin"
+                                />
+                              </NFormItem>
+                              <NFormItem label="任务业务说明">
+                                <NInput v-model:value="form.jobDesc" placeholder="描述所属警种业务或目标标准库主题" />
+                              </NFormItem>
+
+                              <!-- 渐进披露：联动标准中心逻辑模型一键建表（自然紧随表单项，消除展开高级区后的中部空洞） -->
+                              <div
+                                class="mt-4px rd-9px border border-[#0F172A]/[0.07] bg-[#F8FAFC] dark:border-white/10 dark:bg-white/[0.025]"
+                              >
+                                <button
+                                  type="button"
+                                  class="w-full flex cursor-pointer items-center justify-between gap-8px border-0 bg-transparent px-12px py-9px text-left transition-colors hover:bg-[#0F172A]/[0.02] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:hover:bg-white/[0.03]"
+                                  @click="showModelDdl = !showModelDdl"
+                                >
+                                  <div class="min-w-0 flex items-center gap-6px">
+                                    <icon-carbon-chevron-down
+                                      v-if="showModelDdl"
+                                      class="shrink-0 text-14px text-[#526074] dark:text-[#98A2B3]"
+                                    />
+                                    <icon-carbon-chevron-right
+                                      v-else
+                                      class="shrink-0 text-14px text-[#526074] dark:text-[#98A2B3]"
+                                    />
+                                    <span class="truncate text-12.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">
+                                      联动标准中心：逻辑模型一键建表
+                                    </span>
+                                  </div>
+                                  <span class="shrink-0 text-11.5px text-[#526074] dark:text-[#98A2B3]">
+                                    {{ form.logicalModelId ? '已关联模型' : '可选 · 多方言 DDL' }}
+                                  </span>
+                                </button>
+
+                                <div
+                                  v-if="showModelDdl"
+                                  class="border-t border-[#0F172A]/[0.06] p-12px dark:border-white/8"
+                                >
+                                  <NGrid :cols="3" :x-gap="10" :y-gap="2">
+                                    <NFormItemGi :span="2" label="逻辑模型">
+                                      <NSelect
+                                        v-model:value="form.logicalModelId"
+                                        :options="modelOptions"
+                                        filterable
+                                        clearable
+                                        size="small"
+                                        placeholder="选择标准逻辑模型（可选）"
+                                      />
+                                    </NFormItemGi>
+                                    <NFormItemGi label="目标 Schema">
+                                      <NInput
+                                        v-model:value="targetSchemaInput"
+                                        size="small"
+                                        class="font-mono"
+                                        placeholder="public"
+                                      />
+                                    </NFormItemGi>
+                                  </NGrid>
+                                  <div class="flex flex-wrap items-center justify-between gap-8px">
+                                    <span
+                                      class="inline-flex items-center gap-4px text-12px text-[#526074] dark:text-[#98A2B3]"
+                                    >
+                                      <NCheckbox v-model:checked="includeDualTrack">含双轨数据归一化列</NCheckbox>
+                                      <IntTermHelp term="ga201_dual_track" />
+                                    </span>
+                                    <div class="flex items-center gap-6px">
+                                      <NButton
+                                        size="tiny"
+                                        secondary
+                                        :loading="ddlLoading"
+                                        @click="handleModelDdl(false, true)"
+                                      >
+                                        预览 DDL 并填列
+                                      </NButton>
+                                      <NButton
+                                        size="tiny"
+                                        type="primary"
+                                        :loading="ddlLoading"
+                                        @click="handleModelDdl(true, false)"
+                                      >
+                                        一键执行建表
+                                      </NButton>
+                                    </div>
+                                  </div>
+                                  <pre
+                                    v-if="ddlPreview"
+                                    class="ts-thin-scroll mt-10px max-h-140px overflow-auto rd-8px bg-[#0F172A] p-10px font-mono text-11.5px text-[#E2E8F0]"
+                                    >{{ ddlPreview.ddlSql }}</pre
+                                  >
+                                </div>
+                              </div>
+                            </NForm>
+                          </div>
+                        </section>
+                      </div>
+                    </section>
+
+                    <!-- ===== STEP ②：字段与加工（统一 Schema 视图：映射 + 公共管理列冲突器 + 大字段转存 + 最终落库预览） ===== -->
+                    <section id="ts-step-schema" class="flex flex-col gap-8px" @click="activeWizardStep = 'schema'">
+                      <div class="flex flex-wrap items-center justify-between gap-8px px-2px">
+                        <div class="flex items-center gap-7px">
+                          <span class="ts-step-badge">2</span>
+                          <span class="text-13.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">字段与加工</span>
+                          <span class="text-12px text-[#64748B] dark:text-[#98A2B3]">
+                            统一编排源列映射、可自定义公共管理列与大字段转存，所见即最终落库结构
+                          </span>
+                        </div>
+                        <NButton size="tiny" quaternary type="primary" @click="handleSwitchEditorMode('canvas')">
+                          <template #icon><icon-carbon-flow-data class="text-13px" /></template>
+                          画布精调多分支算子
+                        </NButton>
+                      </div>
+
+                      <div class="ts-card flex flex-col">
+                        <!-- 4 段统一 Schema 子页签 -->
+                        <div class="ts-card-header">
+                          <div class="ts-segmented flex-wrap" role="tablist" aria-label="字段与加工视图">
+                            <button
+                              type="button"
+                              role="tab"
+                              :aria-selected="schemaSubTab === 'mapping'"
+                              class="ts-seg-btn tabular-nums"
+                              :class="{ 'is-selected': schemaSubTab === 'mapping' }"
+                              @click="schemaSubTab = 'mapping'"
+                            >
+                              <span>字段映射</span>
+                              <span class="ml-4px font-mono text-11px opacity-75">{{ fieldMappings.length }}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="tab"
+                              :aria-selected="schemaSubTab === 'pubcol'"
+                              class="ts-seg-btn tabular-nums"
+                              :class="{ 'is-selected': schemaSubTab === 'pubcol' }"
+                              @click="schemaSubTab = 'pubcol'"
+                            >
+                              <span>公共管理列</span>
+                              <span class="ml-4px font-mono text-11px opacity-75">{{ activePublicColCount }}</span>
+                              <span
+                                v-if="publicColumnResolution.errors.length"
+                                class="ml-4px rd-full bg-[#C81E2B]/15 px-5px text-10.5px text-[#C81E2B] font-600 dark:bg-rose-500/25 dark:text-rose-300"
+                              >
+                                阻断 {{ publicColumnResolution.errors.length }}
+                              </span>
+                              <span
+                                v-else-if="publicColumnResolution.conflictCount > 0"
+                                class="ml-4px rd-full bg-[#D97706]/15 px-5px text-10.5px text-[#B45309] font-600 dark:bg-amber-500/25 dark:text-amber-300"
+                              >
+                                冲突 {{ publicColumnResolution.conflictCount }}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="tab"
+                              :aria-selected="schemaSubTab === 'lob'"
+                              class="ts-seg-btn tabular-nums"
+                              :class="{ 'is-selected': schemaSubTab === 'lob' }"
+                              @click="schemaSubTab = 'lob'"
+                            >
+                              <span>大字段转存</span>
+                              <span
+                                v-if="lobOffloadForm.enabled"
+                                class="ml-4px rd-full bg-[#0F8A43]/14 px-5px text-10.5px text-[#0F8A43] font-600 dark:bg-emerald-500/25 dark:text-emerald-300"
+                              >
+                                开
+                              </span>
+                              <span
+                                v-else-if="detectedWizardLobFields.length"
+                                class="ml-4px rd-full bg-[#D97706]/15 px-5px text-10.5px text-[#B45309] font-600 dark:bg-amber-500/25 dark:text-amber-300"
+                              >
+                                检出 {{ detectedWizardLobFields.length }}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="tab"
+                              :aria-selected="schemaSubTab === 'preview'"
+                              class="ts-seg-btn tabular-nums"
+                              :class="{ 'is-selected': schemaSubTab === 'preview' }"
+                              @click="schemaSubTab = 'preview'"
+                            >
+                              <span>最终落库预览</span>
+                              <span class="ml-4px font-mono text-11px opacity-75">{{ finalTargetColCount }}</span>
+                            </button>
+                          </div>
+
+                          <!-- 右侧情景动作按钮 -->
+                          <div v-if="schemaSubTab === 'mapping'" class="flex flex-wrap items-center gap-6px">
+                            <NButton
+                              v-if="sourceMode === 'TABLE' && form.sourceTableId"
+                              size="tiny"
+                              quaternary
+                              :loading="loadingCols"
+                              :disabled="isAdvancedTopology"
+                              @click="handleSourceTableSelect(form.sourceTableId, false)"
+                            >
+                              <template #icon><icon-carbon-renew class="text-13px" /></template>
+                              重新读取源列
+                            </NButton>
+                            <NButton size="tiny" secondary :disabled="isAdvancedTopology" @click="addFieldRow">
+                              <template #icon><icon-carbon-add class="text-13px" /></template>
+                              添加映射行
+                            </NButton>
+                          </div>
+                          <div v-else-if="schemaSubTab === 'lob'" class="flex items-center gap-8px">
+                            <NButton
+                              v-if="detectedWizardLobFields.length && !lobOffloadForm.enabled"
+                              size="tiny"
+                              type="primary"
+                              secondary
+                              :disabled="isAdvancedTopology"
+                              @click="autoDetectWizardLobFields"
+                            >
+                              一键开启并勾选
+                            </NButton>
+                            <NSwitch
+                              :value="lobOffloadForm.enabled"
+                              size="small"
+                              :disabled="isAdvancedTopology"
+                              @update:value="handleWizardLobToggle"
+                            />
+                          </div>
+                        </div>
+
+                        <!-- 子页签 1：字段映射与行内变换 -->
+                        <div v-if="schemaSubTab === 'mapping'" class="p-14px">
+                          <div
+                            v-if="!fieldMappings.length"
+                            class="rd-8px border border-dashed border-[#0F172A]/[0.12] bg-[#F8FAFC] py-22px text-center text-12.5px text-[#526074] dark:border-white/14 dark:bg-white/[0.02] dark:text-[#98A2B3]"
+                          >
+                            未配置显式列映射，同步引擎将按源表全列无损透传（SELECT *），并按「公共管理列」规则追加管理列
+                          </div>
+
+                          <div
+                            v-else
+                            class="overflow-hidden rd-8px border border-[#0F172A]/[0.07] dark:border-white/10"
+                          >
+                            <div
+                              class="grid grid-cols-12 items-center gap-10px border-b border-[#0F172A]/[0.07] bg-[#F8FAFC] px-12px py-7px text-12px text-[#526074] font-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-[#98A2B3]"
+                            >
+                              <span class="col-span-3">源字段名</span>
+                              <span class="col-span-2">源类型</span>
+                              <span class="col-span-3">目标字段名</span>
+                              <span class="col-span-3">行内清洗/转换表达式</span>
+                              <span class="col-span-1 text-right">操作</span>
+                            </div>
+                            <div class="divide-y divide-[#0F172A]/[0.05] dark:divide-white/[0.06]">
+                              <div
+                                v-for="(row, idx) in fieldMappings"
+                                :key="idx"
+                                class="ts-mapping-row grid grid-cols-12 items-center gap-10px px-12px py-5px transition-colors hover:bg-[#F8FAFC]/80 dark:hover:bg-white/[0.025]"
+                              >
+                                <NInput
+                                  v-model:value="row.sourceField"
+                                  size="small"
+                                  class="ts-cell-input col-span-3 font-mono"
+                                  placeholder="源字段名"
+                                  :disabled="isAdvancedTopology"
+                                />
+                                <NInput
+                                  v-model:value="row.sourceType"
+                                  size="small"
+                                  class="ts-cell-input ts-cell-type col-span-2 font-mono"
+                                  placeholder="VARCHAR"
+                                  :disabled="isAdvancedTopology"
+                                />
+                                <NInput
+                                  v-model:value="row.targetField"
+                                  size="small"
+                                  class="ts-cell-input col-span-3 font-mono"
+                                  placeholder="目标字段名"
+                                  :disabled="isAdvancedTopology"
+                                />
+                                <NInput
+                                  v-model:value="row.transformExpr"
+                                  size="small"
+                                  placeholder="选填，如 TRIM(col)"
+                                  class="ts-cell-input col-span-3 font-mono"
+                                  :disabled="isAdvancedTopology"
+                                />
+                                <div class="col-span-1 flex justify-end">
+                                  <button
+                                    type="button"
+                                    aria-label="删除映射行"
+                                    title="删除此映射行"
+                                    :disabled="isAdvancedTopology"
+                                    class="inline-flex h-26px w-26px cursor-pointer items-center justify-center rd-6px border-0 bg-transparent text-[#526074] transition-colors disabled:cursor-not-allowed hover:bg-[#FEF2F2] hover:text-[#C81E2B] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:text-[#98A2B3] dark:hover:bg-rose-500/18 dark:hover:text-rose-300"
+                                    @click="fieldMappings.splice(idx, 1)"
+                                  >
+                                    <icon-carbon-trash-can class="text-14px" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- 子页签 2：可自定义公共管理列与实时冲突处置器 -->
+                        <div v-else-if="schemaSubTab === 'pubcol'" class="p-14px">
+                          <PublicColumnsEditor
+                            v-model="publicColumnsConfig"
+                            :upstream-columns="publicColumnUpstreamNames"
+                            :templates="publicColumnTemplates"
+                            :disabled="isAdvancedTopology"
+                            @templates-changed="reloadPublicColumnTemplates"
+                          />
+                        </div>
+
+                        <!-- 子页签 3：大字段转存对象存储 -->
+                        <div v-else-if="schemaSubTab === 'lob'" class="p-14px">
+                          <div
+                            v-if="!lobOffloadForm.enabled"
+                            class="rd-8px border border-dashed border-[#0F172A]/[0.12] bg-[#F8FAFC] py-22px text-center text-12.5px text-[#526074] dark:border-white/14 dark:bg-white/[0.02] dark:text-[#98A2B3]"
+                          >
+                            未开启大字段转存对象存储。若源表包含
+                            BLOB/CLOB/二进制附件，打开右上角开关即可自动上传至对象存储并按 SHA-256 去重回写链接。
+                          </div>
+                          <NForm v-else label-placement="top" size="small" :show-feedback="false">
+                            <NGrid :cols="2" :x-gap="14" :y-gap="10">
+                              <NFormItemGi label="目标对象存储配置">
+                                <NSelect
+                                  :value="lobOffloadForm.ossConfigId"
+                                  :options="ossConfigOptions"
+                                  clearable
+                                  filterable
+                                  :disabled="isAdvancedTopology"
+                                  placeholder="选择平台已登记的对象存储（MinIO / S3 / OSS）"
+                                  @update:value="handleWizardOssConfigSelect"
+                                />
+                              </NFormItemGi>
+                              <NFormItemGi label="待转存大字段（留空自动识别二进制列）">
+                                <div class="w-full flex items-center gap-6px">
+                                  <NSelect
+                                    v-model:value="lobOffloadForm.fields"
+                                    multiple
+                                    filterable
+                                    tag
+                                    clearable
+                                    :disabled="isAdvancedTopology"
+                                    :options="wizardFieldSelectOptions"
+                                    placeholder="勾选或输入 BLOB/CLOB 列名"
+                                    class="flex-1"
+                                  />
+                                  <NButton
+                                    size="small"
+                                    secondary
+                                    :disabled="isAdvancedTopology"
+                                    @click="autoDetectWizardLobFields"
+                                  >
+                                    自动识别
+                                  </NButton>
+                                </div>
+                              </NFormItemGi>
+                              <NFormItemGi label="回写数据库链接格式">
+                                <NSelect
+                                  v-model:value="lobOffloadForm.linkFormat"
+                                  :disabled="isAdvancedTopology"
+                                  :options="LOB_LINK_FORMAT_OPTIONS"
+                                />
+                              </NFormItemGi>
+                              <NFormItemGi label="对象路径命名与去重策略">
+                                <NSelect
+                                  v-model:value="lobOffloadForm.keyStrategy"
+                                  :disabled="isAdvancedTopology"
+                                  :options="LOB_KEY_STRATEGY_OPTIONS"
+                                />
+                              </NFormItemGi>
+                            </NGrid>
+
+                            <div class="mt-10px flex flex-wrap items-center justify-between gap-10px">
+                              <div
+                                class="flex flex-wrap items-center gap-14px text-12.5px text-[#334155] dark:text-[#CBD5E1]"
+                              >
+                                <span class="text-12px text-[#64748B] font-600 dark:text-[#94A3B8]">
+                                  伴生元数据列：
+                                </span>
+                                <NCheckbox v-model:checked="lobOffloadForm.emitSizeCol" :disabled="isAdvancedTopology">
+                                  文件大小（_size）
+                                </NCheckbox>
+                                <NCheckbox v-model:checked="lobOffloadForm.emitHashCol" :disabled="isAdvancedTopology">
+                                  SHA-256 指纹（_hash）
+                                </NCheckbox>
+                                <NCheckbox v-model:checked="lobOffloadForm.emitMimeCol" :disabled="isAdvancedTopology">
+                                  媒体类型（_mime）
+                                </NCheckbox>
+                              </div>
+                              <NButton size="tiny" quaternary @click="showLobAdvanced = !showLobAdvanced">
+                                {{ showLobAdvanced ? '收起高级阈值与流式选项' : '展开高级阈值与流式选项' }}
+                              </NButton>
+                            </div>
+
+                            <div
+                              v-if="showLobAdvanced"
+                              class="mt-10px rd-8px border border-[#0F172A]/[0.07] bg-[#F8FAFC] p-12px dark:border-white/10 dark:bg-white/[0.02]"
+                            >
+                              <NGrid :cols="3" :x-gap="12" :y-gap="10">
+                                <NFormItemGi label="目标存储桶（可选覆盖）">
+                                  <NInput
+                                    v-model:value="lobOffloadForm.bucket"
+                                    :disabled="isAdvancedTopology"
+                                    placeholder="默认沿用对象存储配置"
+                                  />
+                                </NFormItemGi>
+                                <NFormItemGi label="路径根前缀">
+                                  <NInput
+                                    v-model:value="lobOffloadForm.prefix"
+                                    :disabled="isAdvancedTopology"
+                                    placeholder="tianshu-lob"
+                                  />
+                                </NFormItemGi>
+                                <NFormItemGi label="超限处理策略">
+                                  <NSelect
+                                    v-model:value="lobOffloadForm.oversizePolicy"
+                                    :disabled="isAdvancedTopology"
+                                    :options="LOB_OVERSIZE_POLICY_OPTIONS"
+                                  />
+                                </NFormItemGi>
+                                <NFormItemGi label="最小转存阈值（字节）">
+                                  <NInputNumber
+                                    v-model:value="lobOffloadForm.minBytes"
+                                    :min="0"
+                                    :step="1024"
+                                    :disabled="isAdvancedTopology"
+                                    class="w-full"
+                                  />
+                                </NFormItemGi>
+                                <NFormItemGi label="单对象上限（字节）">
+                                  <NInputNumber
+                                    v-model:value="lobOffloadForm.maxBytes"
+                                    :min="1024"
+                                    :step="1048576"
+                                    :disabled="isAdvancedTopology"
+                                    class="w-full"
+                                  />
+                                </NFormItemGi>
+                                <NFormItemGi label="实时流未变更大字段保护">
+                                  <NSelect
+                                    v-model:value="lobOffloadForm.toastUnchangedPolicy"
+                                    :disabled="isAdvancedTopology"
+                                    :options="LOB_TOAST_POLICY_OPTIONS"
+                                  />
+                                </NFormItemGi>
+                              </NGrid>
+                              <div class="mt-8px flex flex-wrap items-center gap-16px">
+                                <NCheckbox v-model:checked="lobOffloadForm.compressClob" :disabled="isAdvancedTopology">
+                                  CLOB 大文本先 GZIP 压缩
+                                </NCheckbox>
+                                <NCheckbox v-model:checked="lobOffloadForm.decodeBase64" :disabled="isAdvancedTopology">
+                                  Base64 字符串解码后上传
+                                </NCheckbox>
+                                <NCheckbox
+                                  v-model:checked="lobOffloadForm.checkRemoteHead"
+                                  :disabled="isAdvancedTopology"
+                                >
+                                  跨批次远端 HEAD 去重
+                                </NCheckbox>
+                              </div>
+                            </div>
+                          </NForm>
+                        </div>
+
+                        <!-- 子页签 4：最终落库表统一实时预览 -->
+                        <div v-else class="p-14px">
+                          <StudioFinalSchemaPreview
+                            :field-mappings="fieldMappings"
+                            :public-columns="publicColumnsConfig"
+                            :lob-offload="lobOffloadForm"
+                            :target-table-name="form.targetTableName"
+                          />
                         </div>
                       </div>
-                    </div>
+                    </section>
+
+                    <!-- ===== STEP ③：执行频率与通道 ===== -->
+                    <section id="ts-step-schedule" class="flex flex-col gap-8px" @click="activeWizardStep = 'schedule'">
+                      <div class="flex items-center justify-between px-2px">
+                        <div class="flex items-center gap-7px">
+                          <span class="ts-step-badge">3</span>
+                          <span class="text-13.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">执行频率与通道</span>
+                          <span class="text-12px text-[#64748B] dark:text-[#98A2B3]">
+                            选择运行节奏，平台自动对齐批/流通道避免冲突
+                          </span>
+                        </div>
+                        <span class="text-12px text-primary font-500">{{ scheduleShortBadge }}</span>
+                      </div>
+                      <div class="ts-card p-14px">
+                        <StudioScheduleCard
+                          :form="form"
+                          :zeta-options="zetaOptions"
+                          :ds-cluster-options="dsClusterOptions"
+                          :cron-preview-times="cronPreviewTimes"
+                          :cron-preview-loading="cronPreviewLoading"
+                          :has-stream-cron-conflict="hasStreamCronConflict"
+                          @preview-cron="handlePreviewCron"
+                          @patch="partial => Object.assign(form, partial)"
+                        />
+                      </div>
+                    </section>
+
+                    <!-- ===== STEP ④：质量门禁与治理（默认折叠单行摘要卡，按需展开调优） ===== -->
+                    <section
+                      id="ts-step-governance"
+                      class="flex flex-col gap-8px"
+                      @click="activeWizardStep = 'governance'"
+                    >
+                      <div class="ts-card overflow-hidden">
+                        <button
+                          type="button"
+                          class="w-full flex cursor-pointer flex-wrap items-center justify-between gap-10px border-0 bg-transparent px-16px py-11px text-left transition-colors hover:bg-[#F8FAFC] dark:hover:bg-white/[0.025]"
+                          @click="showGovernancePanel = !showGovernancePanel"
+                        >
+                          <div class="flex flex-wrap items-center gap-8px">
+                            <span class="ts-step-badge">4</span>
+                            <span class="text-13.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">
+                              质量门禁、并发限流与治理
+                            </span>
+                            <span class="text-12px text-[#64748B] dark:text-[#98A2B3]">
+                              {{ governanceCompactSummary }}
+                            </span>
+                          </div>
+                          <span class="inline-flex items-center gap-4px text-12px text-primary font-500">
+                            <span>{{ showGovernancePanel ? '收起高级参数' : '展开调优' }}</span>
+                            <icon-carbon-chevron-down v-if="showGovernancePanel" class="text-14px" />
+                            <icon-carbon-chevron-right v-else class="text-14px" />
+                          </span>
+                        </button>
+
+                        <div
+                          v-if="showGovernancePanel"
+                          class="border-t border-[#0F172A]/[0.06] p-16px dark:border-white/8"
+                        >
+                          <NForm label-placement="top" size="small" class="ts-studio-form">
+                            <NGrid :cols="4" :x-gap="12" :y-gap="4">
+                              <NFormItemGi>
+                                <template #label>
+                                  <IntTermHelp term="parallelism" label="并发并行度" />
+                                </template>
+                                <NInputNumber v-model:value="form.parallelism" :min="1" :max="64" class="w-full" />
+                              </NFormItemGi>
+                              <NFormItemGi label="检查点间隔（ms）">
+                                <NInputNumber
+                                  v-model:value="form.checkpointIntervalMs"
+                                  :min="5000"
+                                  :step="5000"
+                                  class="w-full"
+                                />
+                              </NFormItemGi>
+                              <NFormItemGi label="读取限流（行/秒）">
+                                <NInputNumber v-model:value="form.readLimitRps" :min="0" :step="1000" class="w-full" />
+                              </NFormItemGi>
+                              <NFormItemGi label="最大脏行阈值">
+                                <NInputNumber v-model:value="form.dirtyMaxRows" :min="0" :step="100" class="w-full" />
+                              </NFormItemGi>
+                              <NFormItemGi :span="2">
+                                <template #label>
+                                  <IntTermHelp term="schema_gate" label="表结构变更门禁" />
+                                </template>
+                                <NSelect v-model:value="form.schemaGatePolicy" :options="SCHEMA_GATE_OPTIONS" />
+                              </NFormItemGi>
+                              <NFormItemGi :span="2">
+                                <template #label>
+                                  <IntTermHelp term="dirty_policy" label="异常脏数据处置" />
+                                </template>
+                                <NSelect v-model:value="form.dirtyPolicy" :options="DIRTY_POLICY_OPTIONS" />
+                              </NFormItemGi>
+                              <NFormItemGi :span="2" label="数据资源编码">
+                                <NInput
+                                  v-model:value="form.resourceCode"
+                                  class="font-mono"
+                                  placeholder="选填，如 RES_430000_001"
+                                />
+                              </NFormItemGi>
+                              <NFormItemGi :span="2" label="本次版本变更备注">
+                                <NInput v-model:value="form.changeRemark" placeholder="记录本次修改意图以便审计追溯" />
+                              </NFormItemGi>
+                            </NGrid>
+
+                            <div
+                              class="mt-6px flex flex-wrap items-center gap-x-20px gap-y-8px rd-9px border border-[#0F172A]/[0.07] bg-[#F8FAFC] px-14px py-10px text-12.5px text-[#0F172A] dark:border-white/10 dark:bg-white/[0.03] dark:text-[#F1F5F9]"
+                            >
+                              <div class="flex items-center gap-8px">
+                                <IntTermHelp term="reconcile_213" label="接入完毕自动对账" />
+                                <NSwitch
+                                  v-model:value="form.reconcileEnabled"
+                                  checked-value="1"
+                                  unchecked-value="0"
+                                  size="small"
+                                />
+                              </div>
+                              <div class="flex items-center gap-8px">
+                                <span>自动回写血缘与安全传播</span>
+                                <NSwitch
+                                  v-model:value="form.lineageEnabled"
+                                  checked-value="1"
+                                  unchecked-value="0"
+                                  size="small"
+                                />
+                              </div>
+                              <div class="flex items-center gap-8px">
+                                <span>文件源自动忽略 .tmp 临时文件</span>
+                                <NSwitch v-model:value="form.ignoreTmpFile" size="small" />
+                              </div>
+                            </div>
+                          </NForm>
+                        </div>
+                      </div>
+                    </section>
                   </div>
-                </section>
+                </div>
               </div>
 
               <!-- ===== 视图 ②：全幅沉浸式拓扑画布（可折叠停靠算子库 + 缩放控件固定左下角，永不压盖节点） ===== -->
               <div v-else-if="editorMode === 'canvas'" class="h-full flex gap-8px overflow-hidden">
-                <!-- 左侧可折叠算子库（停靠式，绝不遮盖画布首节点；收起即释放 100% 宽度） -->
+                <!-- 左侧可折叠算子库（顶部内嵌三态切换器，收起即释放 100% 画布宽度） -->
                 <div
                   v-if="paletteOpen"
-                  class="w-224px flex shrink-0 flex-col overflow-hidden rd-12px border border-[#0F172A]/[0.08] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/10 dark:bg-[#161922]"
+                  class="w-228px flex shrink-0 flex-col overflow-hidden rd-12px border border-[#0F172A]/[0.08] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/10 dark:bg-[#161922]"
                 >
-                  <div class="border-b border-[#0F172A]/[0.06] p-10px dark:border-white/8">
-                    <div class="mb-7px flex items-center justify-between">
+                  <div class="flex flex-col gap-8px border-b border-[#0F172A]/[0.06] p-10px dark:border-white/8">
+                    <div class="ts-segmented w-full justify-between" role="tablist" aria-label="编排视图切换">
+                      <button
+                        v-for="m in [
+                          { key: 'form', label: '向导' },
+                          { key: 'canvas', label: '画布' },
+                          { key: 'code', label: '脚本' }
+                        ]"
+                        :key="m.key"
+                        type="button"
+                        role="tab"
+                        :aria-selected="editorMode === m.key"
+                        class="ts-seg-btn flex-1 justify-center !px-6px"
+                        :class="{ 'is-selected': editorMode === m.key }"
+                        @click="handleSwitchEditorMode(m.key as any)"
+                      >
+                        {{ m.label }}
+                      </button>
+                    </div>
+                    <div class="flex items-center justify-between">
                       <span class="text-12.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">同步与治理算子</span>
                       <button
                         type="button"
@@ -2517,7 +3449,7 @@ onActivated(() => {
                         class="inline-flex h-22px w-22px cursor-pointer items-center justify-center rd-5px border-0 bg-transparent text-[#526074] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#98A2B3] dark:hover:bg-white/10 dark:hover:text-white"
                         @click="paletteOpen = false"
                       >
-                        <icon-carbon-close class="text-13px" />
+                        <icon-carbon-side-panel-close class="text-14px" />
                       </button>
                     </div>
                     <NInput
@@ -2588,17 +3520,62 @@ onActivated(() => {
                     <MiniMap position="bottom-right" pannable zoomable />
                   </VueFlow>
 
-                  <!-- 画布操作提示收敛为右上角轻图标气泡，不遮挡拓扑区 -->
+                  <!-- 画布收起算子库时左上角浮窗（模式切换 + 展开算子库） -->
+                  <div v-if="!paletteOpen" class="absolute left-10px top-10px z-10 flex items-center gap-6px">
+                    <div class="ts-segmented shadow-xs backdrop-blur-sm" role="tablist" aria-label="编排视图切换">
+                      <button
+                        v-for="m in [
+                          { key: 'form', label: '向导' },
+                          { key: 'canvas', label: '画布' },
+                          { key: 'code', label: '脚本' }
+                        ]"
+                        :key="m.key"
+                        type="button"
+                        role="tab"
+                        :aria-selected="editorMode === m.key"
+                        class="ts-seg-btn"
+                        :class="{ 'is-selected': editorMode === m.key }"
+                        @click="handleSwitchEditorMode(m.key as any)"
+                      >
+                        {{ m.label }}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      class="inline-flex h-28px cursor-pointer items-center gap-5px rd-8px border border-[#0F172A]/[0.09] bg-white/92 px-9px text-12px text-[#0F172A] font-500 shadow-xs backdrop-blur-sm transition-colors hover:border-primary/40 hover:text-primary dark:border-white/12 dark:bg-[#161922]/92 dark:text-[#F1F5F9]"
+                      @click="paletteOpen = true"
+                    >
+                      <icon-carbon-side-panel-open class="text-14px" />
+                      <span>算子库</span>
+                    </button>
+                  </div>
+
+                  <!-- 画布右上角悬浮工具（自动排版 + 属性/推演抽屉 + 操作说明） -->
                   <div class="absolute right-10px top-10px z-10 flex items-center gap-6px">
+                    <button
+                      type="button"
+                      class="inline-flex h-28px cursor-pointer items-center gap-5px rd-8px border border-[#0F172A]/[0.09] bg-white/92 px-9px text-12px text-[#526074] font-500 shadow-xs backdrop-blur-sm transition-colors hover:text-[#0F172A] dark:border-white/12 dark:bg-[#161922]/92 dark:text-[#98A2B3] dark:hover:text-white"
+                      @click="autoLayout"
+                    >
+                      <icon-carbon-magic-wand class="text-13px" />
+                      <span>自动排版</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-28px cursor-pointer items-center gap-5px rd-8px border border-[#0F172A]/[0.09] bg-white/92 px-9px text-12px text-[#526074] font-500 shadow-xs backdrop-blur-sm transition-colors hover:text-primary dark:border-white/12 dark:bg-[#161922]/92 dark:text-[#98A2B3] dark:hover:text-sky-300"
+                      @click="toggleRightDrawer(selectedNode ? 'node' : 'schema')"
+                    >
+                      <icon-carbon-settings class="text-13px" />
+                      <span>{{ rightDrawer ? '收起检视器' : '节点与诊断' }}</span>
+                    </button>
                     <NPopover v-model:show="showCanvasHints" trigger="click" placement="bottom-end">
                       <template #trigger>
                         <button
                           type="button"
                           aria-label="查看画布操作说明"
-                          class="inline-flex h-28px cursor-pointer items-center gap-5px rd-8px border border-[#0F172A]/[0.09] bg-white/92 px-9px text-12px text-[#526074] font-500 shadow-xs backdrop-blur-sm transition-colors hover:text-[#0F172A] dark:border-white/12 dark:bg-[#161922]/92 dark:text-[#98A2B3] dark:hover:text-white"
+                          class="inline-flex h-28px w-28px cursor-pointer items-center justify-center rd-8px border border-[#0F172A]/[0.09] bg-white/92 text-[#526074] shadow-xs backdrop-blur-sm transition-colors hover:text-[#0F172A] dark:border-white/12 dark:bg-[#161922]/92 dark:text-[#98A2B3] dark:hover:text-white"
                         >
                           <icon-carbon-information class="text-14px" />
-                          <span>操作说明</span>
                         </button>
                       </template>
                       <div
@@ -2606,7 +3583,7 @@ onActivated(() => {
                       >
                         <div class="text-12.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">拓扑画布快捷操作</div>
                         <div>· 点击或拖拽左侧算子卡即可加入画布</div>
-                        <div>· 点击节点在右侧检视器精调算子属性</div>
+                        <div>· 点击节点弹出右侧检视器精调算子属性</div>
                         <div>· 拖拽节点左右圆点连线，点击连线可确认移除</div>
                         <div>· 红色虚线代表异常脏数据隔离旁路</div>
                       </div>
@@ -2618,33 +3595,57 @@ onActivated(() => {
               <!-- ===== 视图 ③：一体化暗色 IDE 作业脚本视图 ===== -->
               <div v-else class="h-full flex flex-col gap-8px overflow-hidden">
                 <div class="flex shrink-0 flex-wrap items-center justify-between gap-8px px-2px">
-                  <div class="ts-segmented" role="radiogroup" aria-label="脚本分栏视图">
-                    <button
-                      type="button"
-                      class="ts-seg-btn"
-                      :class="{ 'is-selected': codeSplitMode === 'split' }"
-                      @click="codeSplitMode = 'split'"
-                    >
-                      双栏对照
-                    </button>
-                    <button
-                      type="button"
-                      class="ts-seg-btn"
-                      :class="{ 'is-selected': codeSplitMode === 'hocon' }"
-                      @click="codeSplitMode = 'hocon'"
-                    >
-                      仅看作业脚本
-                    </button>
-                    <button
-                      type="button"
-                      class="ts-seg-btn"
-                      :class="{ 'is-selected': codeSplitMode === 'ds' }"
-                      @click="codeSplitMode = 'ds'"
-                    >
-                      仅看调度配置
-                    </button>
+                  <div class="flex flex-wrap items-center gap-8px">
+                    <div class="ts-segmented" role="tablist" aria-label="编排视图切换">
+                      <button
+                        v-for="m in [
+                          { key: 'form', label: '向导' },
+                          { key: 'canvas', label: '画布' },
+                          { key: 'code', label: '脚本' }
+                        ]"
+                        :key="m.key"
+                        type="button"
+                        role="tab"
+                        :aria-selected="editorMode === m.key"
+                        class="ts-seg-btn"
+                        :class="{ 'is-selected': editorMode === m.key }"
+                        @click="handleSwitchEditorMode(m.key as any)"
+                      >
+                        {{ m.label }}
+                      </button>
+                    </div>
+                    <div class="ts-segmented" role="radiogroup" aria-label="脚本分栏视图">
+                      <button
+                        type="button"
+                        class="ts-seg-btn"
+                        :class="{ 'is-selected': codeSplitMode === 'split' }"
+                        @click="codeSplitMode = 'split'"
+                      >
+                        双栏对照
+                      </button>
+                      <button
+                        type="button"
+                        class="ts-seg-btn"
+                        :class="{ 'is-selected': codeSplitMode === 'hocon' }"
+                        @click="codeSplitMode = 'hocon'"
+                      >
+                        仅看作业脚本
+                      </button>
+                      <button
+                        type="button"
+                        class="ts-seg-btn"
+                        :class="{ 'is-selected': codeSplitMode === 'ds' }"
+                        @click="codeSplitMode = 'ds'"
+                      >
+                        仅看调度配置
+                      </button>
+                    </div>
                   </div>
                   <div class="flex items-center gap-8px">
+                    <NButton size="tiny" quaternary :loading="compiling" @click="runPreviewCompile(false, false)">
+                      <template #icon><icon-carbon-renew class="text-13px" /></template>
+                      重新编译
+                    </NButton>
                     <NButton size="tiny" quaternary @click="codeWrap = !codeWrap">
                       <template #icon><icon-carbon-text-wrap class="text-13px" /></template>
                       {{ codeWrap ? '关闭自动换行' : '开启自动换行' }}
@@ -2738,30 +3739,38 @@ onActivated(() => {
             @click="rightDrawer = null"
           />
 
-          <!-- 右侧滑出式检视器面板（宽屏停靠 340px，中窄屏浮层滑出） -->
+          <!-- 右侧按需滑出式检视器面板（仅点击节点或诊断时出现，绝无常驻 52px 空条占宽） -->
           <aside
             v-if="rightDrawer"
-            class="ts-inspector-pane w-340px flex shrink-0 flex-col overflow-hidden rd-12px border border-[#0F172A]/[0.09] bg-white dark:border-white/12 dark:bg-[#161922]"
+            class="ts-inspector-pane w-368px flex shrink-0 flex-col overflow-hidden rd-12px border border-[#0F172A]/[0.09] bg-white dark:border-white/12 dark:bg-[#161922]"
             :class="
               isOverlayInspector
-                ? 'absolute bottom-0 right-60px top-0 z-30 shadow-[0_12px_32px_rgba(15,23,42,0.18)]'
+                ? 'absolute bottom-0 right-0 top-0 z-30 shadow-[0_12px_32px_rgba(15,23,42,0.18)]'
                 : 'shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
             "
           >
             <div
-              class="flex shrink-0 items-center justify-between border-b border-[#0F172A]/[0.06] px-14px py-10px dark:border-white/8"
+              class="flex shrink-0 items-center justify-between gap-6px border-b border-[#0F172A]/[0.06] px-10px py-8px dark:border-white/8"
             >
-              <span class="inline-flex items-center gap-6px text-13.5px text-[#0F172A] font-600 dark:text-[#F1F5F9]">
-                <template v-if="rightDrawer === 'node'">算子节点属性</template>
-                <template v-else-if="rightDrawer === 'schedule'">调度周期与执行通道</template>
-                <template v-else-if="rightDrawer === 'governance'">并发限流与治理门禁</template>
-                <IntTermHelp v-else term="schema_deduce" label="字段推演与诊断" />
-              </span>
+              <div class="ts-segmented" role="tablist" aria-label="检视器切换">
+                <button
+                  v-for="rail in rightRailItems"
+                  :key="rail.key"
+                  type="button"
+                  role="tab"
+                  :aria-selected="rightDrawer === rail.key"
+                  class="ts-seg-btn !px-8px !text-12px"
+                  :class="{ 'is-selected': rightDrawer === rail.key }"
+                  @click="rightDrawer = rail.key"
+                >
+                  {{ rail.label }}
+                </button>
+              </div>
               <button
                 type="button"
-                aria-label="收起配置面板"
-                title="收起配置面板"
-                class="inline-flex h-24px w-24px cursor-pointer items-center justify-center rd-6px border-0 bg-transparent text-[#526074] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:text-[#98A2B3] dark:hover:bg-white/10 dark:hover:text-white"
+                aria-label="收起检视器"
+                title="收起检视器"
+                class="inline-flex h-24px w-24px shrink-0 cursor-pointer items-center justify-center rd-6px border-0 bg-transparent text-[#526074] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:text-[#98A2B3] dark:hover:bg-white/10 dark:hover:text-white"
                 @click="rightDrawer = null"
               >
                 <icon-carbon-close class="text-15px" />
@@ -3286,21 +4295,119 @@ onActivated(() => {
                       </NFormItem>
                     </template>
 
-                    <template v-if="selectedNode.type === 'GaPublic240'">
+                    <template v-if="selectedNode.type === 'PublicColumns' || selectedNode.type === 'GaPublic240'">
                       <div class="mb-8px text-12px text-[#526074] font-600 dark:text-[#98A2B3]">
-                        <IntTermHelp term="ga240_cols" label="标准管理公共列（6 列）配置" />
+                        <IntTermHelp term="ga240_cols" label="公共管理列（自定义模板与同名冲突处置）" />
                       </div>
-                      <NFormItem label="主记录标识生成列">
-                        <NInput v-model:value="selectedNode.config.pkColumns" placeholder="如 id 或联合主键" />
+                      <PublicColumnsEditor
+                        v-model="selectedNodePublicColumnsConfig"
+                        :upstream-columns="selectedNodeUpstreamNames"
+                        :templates="publicColumnTemplates"
+                        :compact="true"
+                        @templates-changed="reloadPublicColumnTemplates"
+                      />
+                    </template>
+
+                    <template v-if="selectedNode.type === 'LobToOss'">
+                      <NFormItem>
+                        <template #label>
+                          <IntTermHelp term="lob_to_oss" label="目标对象存储配置" />
+                        </template>
+                        <NSelect
+                          :value="selectedNode.config.ossConfigId"
+                          :options="ossConfigOptions"
+                          clearable
+                          filterable
+                          placeholder="选择已登记对象存储（MinIO / S3 / OSS）"
+                          @update:value="handleNodeOssConfigSelect"
+                        />
                       </NFormItem>
-                      <NFormItem label="来源系统分类码">
-                        <NInput v-model:value="selectedNode.config.sjlyxtfldm" />
+                      <NFormItem label="待转存大字段（留空自动识别二进制列）">
+                        <div class="w-full flex items-center gap-6px">
+                          <NSelect
+                            v-model:value="selectedNode.config.fields"
+                            multiple
+                            filterable
+                            tag
+                            clearable
+                            :options="selectedLobUpstreamFieldOptions"
+                            placeholder="勾选或输入 BLOB/CLOB 列名"
+                            class="flex-1"
+                          />
+                          <NButton size="small" secondary @click="autoDetectNodeLobFields">自动识别</NButton>
+                        </div>
                       </NFormItem>
-                      <NFormItem label="采集地行政区划码"><NInput v-model:value="selectedNode.config.cjd" /></NFormItem>
-                      <NFormItem label="数据敏感级别">
-                        <NInput v-model:value="selectedNode.config.sjmgjb" />
+                      <NGrid :cols="2" :x-gap="10">
+                        <NFormItemGi label="存储桶（可选覆盖）">
+                          <NInput v-model:value="selectedNode.config.bucket" placeholder="沿用对象存储默认桶" />
+                        </NFormItemGi>
+                        <NFormItemGi label="对象路径前缀">
+                          <NInput v-model:value="selectedNode.config.prefix" placeholder="tianshu-lob" />
+                        </NFormItemGi>
+                      </NGrid>
+                      <NFormItem label="回写数据库链接格式">
+                        <NSelect v-model:value="selectedNode.config.linkFormat" :options="LOB_LINK_FORMAT_OPTIONS" />
                       </NFormItem>
-                      <NFormItem label="备注标识"><NInput v-model:value="selectedNode.config.bz" /></NFormItem>
+                      <NFormItem label="对象 Key 命名与去重策略">
+                        <NSelect v-model:value="selectedNode.config.keyStrategy" :options="LOB_KEY_STRATEGY_OPTIONS" />
+                      </NFormItem>
+                      <NFormItem v-if="selectedNode.config.keyStrategy === 'PK_BASED'" label="主键列名（留空自动提取）">
+                        <NInput v-model:value="selectedNode.config.pkField" placeholder="如 id" />
+                      </NFormItem>
+                      <NGrid :cols="2" :x-gap="10">
+                        <NFormItemGi label="最小转存阈值（字节）">
+                          <NInputNumber
+                            v-model:value="selectedNode.config.minBytes"
+                            :min="0"
+                            :step="1024"
+                            class="w-full"
+                          />
+                        </NFormItemGi>
+                        <NFormItemGi label="单对象上限（字节）">
+                          <NInputNumber
+                            v-model:value="selectedNode.config.maxBytes"
+                            :min="1024"
+                            :step="1048576"
+                            class="w-full"
+                          />
+                        </NFormItemGi>
+                      </NGrid>
+                      <NGrid :cols="2" :x-gap="10">
+                        <NFormItemGi label="超限处理策略">
+                          <NSelect
+                            v-model:value="selectedNode.config.oversizePolicy"
+                            :options="LOB_OVERSIZE_POLICY_OPTIONS"
+                          />
+                        </NFormItemGi>
+                        <NFormItemGi label="行内并发上传线程">
+                          <NInputNumber
+                            v-model:value="selectedNode.config.uploadThreads"
+                            :min="1"
+                            :max="16"
+                            class="w-full"
+                          />
+                        </NFormItemGi>
+                      </NGrid>
+                      <NFormItem label="实时流未变更大字段保护">
+                        <NSelect
+                          v-model:value="selectedNode.config.toastUnchangedPolicy"
+                          :options="LOB_TOAST_POLICY_OPTIONS"
+                        />
+                      </NFormItem>
+                      <NFormItem label="伴生元数据与处理选项">
+                        <div class="flex flex-col gap-6px">
+                          <div class="flex flex-wrap gap-10px">
+                            <NCheckbox v-model:checked="selectedNode.config.emitSizeCol">文件大小 (_size)</NCheckbox>
+                            <NCheckbox v-model:checked="selectedNode.config.emitHashCol">内容指纹 (_hash)</NCheckbox>
+                            <NCheckbox v-model:checked="selectedNode.config.emitMimeCol">媒体类型 (_mime)</NCheckbox>
+                          </div>
+                          <div class="flex flex-wrap gap-10px">
+                            <NCheckbox v-model:checked="selectedNode.config.compressClob">CLOB GZIP 压缩</NCheckbox>
+                            <NCheckbox v-model:checked="selectedNode.config.decodeBase64">Base64 解码上传</NCheckbox>
+                            <NCheckbox v-model:checked="selectedNode.config.checkRemoteHead">远端 HEAD 去重</NCheckbox>
+                          </div>
+                        </div>
+                      </NFormItem>
                     </template>
 
                     <template v-if="selectedNode.type === 'FieldEncrypt'">
@@ -3806,30 +4913,6 @@ onActivated(() => {
               </template>
             </div>
           </aside>
-
-          <!-- 最右侧 52px 图标+标签垂直检视器工具条（表单态自动隐藏无效的「算子」入口） -->
-          <div
-            class="z-30 w-52px flex shrink-0 flex-col items-center gap-6px rd-12px border border-[#0F172A]/[0.08] bg-white py-10px shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/10 dark:bg-[#161922]"
-          >
-            <button
-              v-for="rail in rightRailItems"
-              :key="rail.key"
-              type="button"
-              class="w-42px flex flex-col cursor-pointer items-center justify-center gap-3px rd-8px border-0 py-7px text-center text-11.5px font-500 leading-none transition-colors focus-visible:outline-2 focus-visible:outline-[#2563EB]"
-              :class="
-                rightDrawer === rail.key
-                  ? 'bg-[#EFF6FF] text-[#2563EB] font-600 dark:bg-blue-500/20 dark:text-blue-300'
-                  : 'bg-transparent text-[#526074] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#98A2B3] dark:hover:bg-white/8 dark:hover:text-white'
-              "
-              @click="toggleRightDrawer(rail.key)"
-            >
-              <icon-carbon-cube v-if="rail.key === 'node'" class="text-16px" />
-              <icon-carbon-time v-else-if="rail.key === 'schedule'" class="text-16px" />
-              <icon-carbon-security v-else-if="rail.key === 'governance'" class="text-16px" />
-              <icon-carbon-flow-data v-else class="text-16px" />
-              <span>{{ rail.label }}</span>
-            </button>
-          </div>
         </div>
       </template>
 
@@ -4057,6 +5140,24 @@ onActivated(() => {
           <div class="mb-10px text-12.5px text-[#526074] dark:text-[#98A2B3]">
             {{ dryRunResult.summary }}
           </div>
+
+          <NAlert
+            v-if="dryRunResult.publicColumnErrors?.length"
+            type="error"
+            class="mb-10px"
+            title="公共管理列同名阻断冲突"
+          >
+            <div v-for="err in dryRunResult.publicColumnErrors" :key="err" class="text-12px">{{ err }}</div>
+          </NAlert>
+
+          <NAlert
+            v-if="dryRunResult.publicColumnWarnings?.length"
+            type="warning"
+            class="mb-10px"
+            title="公共管理列同名冲突已按策略自动化解"
+          >
+            <div v-for="w in dryRunResult.publicColumnWarnings" :key="w" class="text-12px">{{ w }}</div>
+          </NAlert>
 
           <NAlert
             v-if="dryRunResult.fallbackReason"
@@ -4340,6 +5441,120 @@ onActivated(() => {
 
 .ts-inspector-pane {
   animation: ts-fade-in 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 8. 左侧专注导轨步骤按钮与序号徽章 */
+.ts-step-nav-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #475569;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.ts-step-nav-btn:hover {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+.ts-step-nav-btn.is-active {
+  border-color: rgba(37, 99, 235, 0.25);
+  background-color: rgba(37, 99, 235, 0.07);
+  color: #1d4ed8;
+}
+
+.ts-studio-shell.is-dark .ts-step-nav-btn {
+  color: #98a2b3;
+}
+
+.ts-studio-shell.is-dark .ts-step-nav-btn:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: #f8fafc;
+}
+
+.ts-studio-shell.is-dark .ts-step-nav-btn.is-active {
+  border-color: rgba(96, 165, 250, 0.35);
+  background-color: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+}
+
+.ts-step-num,
+.ts-step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background-color: #eef2f6;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.ts-step-nav-btn.is-active .ts-step-num,
+.ts-step-badge {
+  background-color: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+}
+
+.ts-studio-shell.is-dark .ts-step-num {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: #cbd5e1;
+}
+
+.ts-studio-shell.is-dark .ts-step-nav-btn.is-active .ts-step-num,
+.ts-studio-shell.is-dark .ts-step-badge {
+  background-color: rgba(59, 130, 246, 0.24);
+  color: #93c5fd;
+}
+
+/* 9. 修复 VueFlow 深色模式下 Controls 与 MiniMap 亮白底色泛白问题 */
+.ts-studio-shell.is-dark :deep(.vue-flow__controls) {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.ts-studio-shell.is-dark :deep(.vue-flow__controls-button) {
+  background-color: #161922;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  fill: #cbd5e1;
+}
+
+.ts-studio-shell.is-dark :deep(.vue-flow__controls-button:hover) {
+  background-color: #222736;
+  color: #ffffff;
+  fill: #ffffff;
+}
+
+.ts-studio-shell.is-dark :deep(.vue-flow__minimap) {
+  background-color: #161922;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+.ts-studio-shell.is-dark :deep(.vue-flow__minimap-mask) {
+  fill: rgba(15, 18, 24, 0.68);
+}
+
+.ts-studio-shell.is-dark :deep(.vue-flow__minimap-node) {
+  fill: #334155;
+  stroke: #64748b;
 }
 
 @keyframes ts-fade-in {
