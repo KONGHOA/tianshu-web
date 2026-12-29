@@ -188,6 +188,9 @@ declare namespace Api {
       groupName?: string;
       groupBreadcrumb?: string;
       tags?: JobTag[];
+      downstreamStdCount?: number;
+      downstreamStdTaskId?: CommonType.IdType | null;
+      downstreamStdMode?: string;
       createBy?: CommonType.IdType | null;
       createByName?: string;
       createDept?: CommonType.IdType | null;

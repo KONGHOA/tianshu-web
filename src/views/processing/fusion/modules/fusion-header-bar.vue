@@ -13,6 +13,10 @@ interface Props {
   task: Api.Processing.ProcTask;
   fusionTaskOptions: Array<{ label: string; value: string }>;
   compliance: Api.Processing.FusionCompliance | null;
+  viewMode: 'DAG' | 'MATRIX' | 'LIST';
+  branchCount: number;
+  ddlReady?: boolean;
+  newCandidateCount?: number;
   canAdd: boolean;
   canEdit: boolean;
   canSave: boolean;
@@ -31,8 +35,11 @@ const emit = defineEmits<{
   (e: 'switchTask', taskId: string): void;
   (e: 'newTask'): void;
   (e: 'updateTaskName', name: string): void;
+  (e: 'update:viewMode', mode: 'DAG' | 'MATRIX' | 'LIST'): void;
+  (e: 'openDiscover'): void;
   (e: 'openTargetMeta'): void;
   (e: 'openCompliance'): void;
+  (e: 'openSchedule'): void;
   (e: 'dryRun'): void;
   (e: 'compileSql'): void;
   (e: 'openDdl'): void;
@@ -41,6 +48,34 @@ const emit = defineEmits<{
   (e: 'runNow'): void;
   (e: 'openOps'): void;
 }>();
+
+const schedulePillMeta = computed(() => {
+  const online = props.task.scheduleStatus === 'ONLINE';
+  const cron = (props.task.cronExpr || '').trim();
+  const bp = String(props.task.dagLayoutJson?.barrierPolicy || '').toUpperCase();
+  if (online && cron) {
+    return {
+      dot: 'bg-emerald-500',
+      label: `定时中 · ${cron}`
+    };
+  }
+  if (bp === 'EVENT_INCREMENTAL') {
+    return {
+      dot: 'bg-sky-500',
+      label: '上游事件驱动'
+    };
+  }
+  if (props.task.triggerMode === 'CRON' && cron) {
+    return {
+      dot: 'bg-amber-500',
+      label: '定时未上线'
+    };
+  }
+  return {
+    dot: 'bg-slate-400',
+    label: '配置调度'
+  };
+});
 
 const statusLabelMap: Record<string, string> = {
   PUBLISHED: '已发布',
@@ -119,11 +154,16 @@ function handleOverflowSelect(key: string) {
     <div class="min-w-0 flex items-center gap-1.5">
       <NTooltip trigger="hover">
         <template #trigger>
-          <button type="button" class="proc-tool-btn is-icon" aria-label="返回数据处理任务清单" @click="emit('back')">
+          <button
+            type="button"
+            class="proc-ghost-btn is-icon !h-[30px] !w-[30px]"
+            aria-label="返回多表融合任务清单"
+            @click="emit('back')"
+          >
             <icon-carbon-arrow-left class="text-15px" />
           </button>
         </template>
-        返回数据处理任务清单
+        返回多表融合任务清单
       </NTooltip>
 
       <NPopover v-if="fusionTaskOptions.length" trigger="click" placement="bottom-start">
@@ -174,7 +214,7 @@ function handleOverflowSelect(key: string) {
         <template #trigger>
           <button
             type="button"
-            class="proc-tool-btn !h-7 max-w-[196px] !px-2 font-mono !text-xs"
+            class="proc-tool-btn !h-7 max-w-[186px] !px-2 font-mono !text-xs"
             @click="emit('openTargetMeta')"
           >
             <icon-carbon-data-base class="shrink-0 text-13px proc-ink-3" />
@@ -186,19 +226,95 @@ function handleOverflowSelect(key: string) {
         点击配置目标标准表位置、组织分类、安全密级与写入策略
       </NTooltip>
 
+      <NTooltip v-if="canPublish || canEdit" trigger="hover">
+        <template #trigger>
+          <button
+            type="button"
+            class="proc-tool-btn !h-7 shrink-0 !px-2 !text-xs"
+            :class="
+              ddlReady
+                ? 'border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                : 'border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+            "
+            @click="emit('openDdl')"
+          >
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="ddlReady ? 'bg-emerald-500' : 'bg-amber-500'" />
+            <span>{{ ddlReady ? '表已就绪' : '目标建表' }}</span>
+          </button>
+        </template>
+        {{ ddlReady ? '目标主题物理表已创建，点击可演进字段结构或检查列漂移' : '目标主题物理表尚未创建，点击一键建表' }}
+      </NTooltip>
+
       <span
         v-if="task.currentVersion && task.currentVersion > 0"
-        class="proc-pill proc-pill-ok hidden shrink-0 !py-0 !text-[11px] font-mono proc-tabular xl:inline-flex"
+        class="proc-pill proc-pill-ok hidden shrink-0 !py-0 !text-[11px] font-mono proc-tabular 2xl:inline-flex"
       >
         v{{ task.currentVersion }}{{ statusLabel ? ` · ${statusLabel}` : '' }}
       </span>
+
+      <span class="mx-0.5 hidden h-4 w-px shrink-0 bg-[var(--proc-border-strong)] lg:inline-block" />
+
+      <!-- 三态视图切换：大规模 DAG 编排 | 字段矩阵 | 源表批量清单 -->
+      <div class="proc-seg-track hidden shrink-0 lg:inline-flex" role="tablist" aria-label="融合工作室视图">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="viewMode === 'DAG'"
+          class="proc-seg-item"
+          :class="{ 'is-selected': viewMode === 'DAG' }"
+          @click="emit('update:viewMode', 'DAG')"
+        >
+          DAG 编排
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="viewMode === 'MATRIX'"
+          class="proc-seg-item"
+          :class="{ 'is-selected': viewMode === 'MATRIX' }"
+          @click="emit('update:viewMode', 'MATRIX')"
+        >
+          字段矩阵
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="viewMode === 'LIST'"
+          class="proc-seg-item"
+          :class="{ 'is-selected': viewMode === 'LIST' }"
+          @click="emit('update:viewMode', 'LIST')"
+        >
+          源表清单 ({{ branchCount }})
+        </button>
+      </div>
     </div>
 
-    <!-- 右侧：实时合规印章 + 试跑 + 保存 + 唯一主按钮发布 + 更多溢出菜单 -->
+    <!-- 右侧：发现源表 + 实时合规印章 + 试跑 + 保存 + 唯一主按钮发布 + 更多溢出菜单 -->
     <div class="flex shrink-0 items-center gap-1.5">
+      <button v-if="canEdit" type="button" class="proc-tool-btn" @click="emit('openDiscover')">
+        <icon-carbon-radar class="text-14px" />
+        <span>发现源表</span>
+        <span
+          v-if="(newCandidateCount ?? 0) > 0"
+          class="rounded-full bg-amber-500/18 px-1.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+        >
+          +{{ newCandidateCount }}
+        </span>
+      </button>
+
+      <NTooltip v-if="canEdit || canPublish" trigger="hover">
+        <template #trigger>
+          <button type="button" class="proc-tool-btn hidden xl:inline-flex" @click="emit('openSchedule')">
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="schedulePillMeta.dot" />
+            <span class="max-w-[136px] truncate">{{ schedulePillMeta.label }}</span>
+          </button>
+        </template>
+        配置周期定时调度、上游事件驱动联动、并发槽位与分区写入策略
+      </NTooltip>
+
       <button
         type="button"
-        class="proc-seal hidden md:inline-flex"
+        class="proc-seal hidden 2xl:inline-flex"
         :class="complianceSeal.cls"
         @click="emit('openCompliance')"
       >

@@ -22,7 +22,7 @@ const canViewOpsInstances = computed(() => hasAuth('ops:task:list'));
 const STAGE_ROUTE_MAP: Record<number, { path: string; perm: string }> = {
   1: { path: '/integration/jobs', perm: 'integration:job:list' },
   2: { path: '/standard/data-element', perm: 'standard:element:list' },
-  3: { path: '/processing/jobs', perm: 'processing:job:list' },
+  3: { path: '/processing/tasks', perm: 'processing:task:list' },
   4: { path: '/metadata/explorer', perm: 'metadata:catalog:list' },
   5: { path: '/governance/classification', perm: 'governance:classification:list' },
   6: { path: '/governance/quality', perm: 'governance:quality:list' },

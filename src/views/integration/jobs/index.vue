@@ -1566,7 +1566,7 @@ onBeforeUnmount(() => {
           </NButton>
         </NDropdown>
 
-        <NButton v-if="canAddJob" size="small" type="primary" @click="createSceneShow = true">
+        <NButton v-if="canAddJob" size="small" type="primary" round @click="createSceneShow = true">
           <template #icon>
             <icon-carbon-add />
           </template>
@@ -2290,6 +2290,66 @@ onBeforeUnmount(() => {
               <span class="font-mono text-[#0F172A] dark:text-slate-100">
                 {{ formatFullTime(inspectedJob.updateTime) }}
               </span>
+            </div>
+          </div>
+
+          <!-- 下游单表标准化衔接 -->
+          <div class="int-inspector-card flex flex-col gap-10px p-14px">
+            <div class="flex items-center justify-between">
+              <span class="text-12px text-[#526074] font-600 dark:text-[#98A2B3]">下游单表标准化</span>
+              <span
+                class="rounded-full px-8px py-2px text-11px font-500"
+                :class="
+                  (inspectedJob.downstreamStdCount ?? 0) > 0
+                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                "
+              >
+                {{
+                  (inspectedJob.downstreamStdCount ?? 0) > 0
+                    ? `已衔接 ${inspectedJob.downstreamStdCount} 个任务`
+                    : '尚未标准化'
+                }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-8px text-12px text-[#526074] dark:text-[#98A2B3]">
+              <span>
+                {{
+                  (inspectedJob.downstreamStdCount ?? 0) > 0
+                    ? inspectedJob.downstreamStdMode === 'WATERMARK_MICRO_BATCH'
+                      ? '已配置实时水位微批联动'
+                      : '已配置同步完成自动触发标准化'
+                    : '同步落地贴源表后，可前往单表标准化一键纳管并自动绑定依赖'
+                }}
+              </span>
+              <NButton
+                v-if="inspectedJob.downstreamStdTaskId"
+                size="tiny"
+                secondary
+                type="primary"
+                @click="
+                  router.push({
+                    path: '/processing/tasks',
+                    query: { taskId: String(inspectedJob.downstreamStdTaskId) }
+                  })
+                "
+              >
+                查看标准化
+              </NButton>
+              <NButton
+                v-else
+                size="tiny"
+                secondary
+                type="warning"
+                @click="
+                  router.push({
+                    path: '/processing/tasks',
+                    query: { tab: 'unstandardized', keyword: inspectedJob.jobCode }
+                  })
+                "
+              >
+                去建标准化
+              </NButton>
             </div>
           </div>
         </div>

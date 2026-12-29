@@ -7,6 +7,12 @@ export function fetchGetProcTasks(params?: {
   status?: string | null;
   processMode?: string | null;
   taskMode?: string | null;
+  viewScope?: string | null;
+  groupId?: CommonType.IdType | null;
+  orgCategoryId?: CommonType.IdType | null;
+  orgLayerCode?: string | null;
+  dependencyMode?: string | null;
+  onlyAbnormal?: boolean;
   pageNum?: number;
   pageSize?: number;
 }) {
@@ -14,6 +20,140 @@ export function fetchGetProcTasks(params?: {
     url: '/processing/task/page',
     method: 'get',
     params
+  });
+}
+
+export function fetchGetProcMirrorTree(params?: { viewScope?: string | null }) {
+  return request<Api.Processing.MirrorTreeResult>({
+    url: '/processing/task/mirror-tree',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchGetProcFusionOrgTree(params?: { viewScope?: string | null }) {
+  return request<Api.Processing.FusionOrgTreeResult>({
+    url: '/processing/task/fusion-org-tree',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchGetProcShapeCounts(params?: {
+  taskMode?: string;
+  viewScope?: string | null;
+  groupId?: CommonType.IdType | null;
+  orgCategoryId?: CommonType.IdType | null;
+  keyword?: string;
+  status?: string | null;
+  onlyAbnormal?: boolean;
+}) {
+  return request<Api.Processing.ProcShapeCounts>({
+    url: '/processing/task/shape-counts',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchGetUnstandardizedTables(params?: {
+  viewScope?: string | null;
+  groupId?: CommonType.IdType | null;
+  keyword?: string;
+  runShape?: string | null;
+  pageNum?: number;
+  pageSize?: number;
+}) {
+  return request<Api.Processing.UnstandardizedTableList>({
+    url: '/processing/task/unstandardized-tables',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchBatchCreateStdTasks(data: Api.Processing.ProcBatchCreateStdBo) {
+  return request<{
+    createdCount: number;
+    skippedCount: number;
+    failedCount: number;
+    createdTasks: Array<Record<string, any>>;
+    skippedJobIds: CommonType.IdType[];
+    failedItems: Array<Record<string, any>>;
+  }>({
+    url: '/processing/task/batch-create-std',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchQuickSearchProcTasks(params: { taskMode?: string; keyword?: string; viewScope?: string | null }) {
+  return request<{ elapsedMs: number; items: Api.Processing.ProcTask[] }>({
+    url: '/processing/task/quick-search',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchGetProcTaskPipeline(taskId: CommonType.IdType) {
+  return request<Api.Processing.ProcPipelineStrip>({
+    url: `/processing/task/${taskId}/pipeline`,
+    method: 'get'
+  });
+}
+
+export function fetchUpdateProcTaskDependency(
+  taskId: CommonType.IdType,
+  data: Api.Processing.ProcTaskDependencyUpdateBo
+) {
+  return request<Api.Processing.ProcPipelineStrip>({
+    url: `/processing/task/${taskId}/dependency`,
+    method: 'put',
+    data
+  });
+}
+
+export function fetchChainRunProcTask(taskId: CommonType.IdType, data?: { bizDate?: string }) {
+  return request<Api.Processing.ProcChainRunResult>({
+    url: `/processing/task/${taskId}/chain-run`,
+    method: 'post',
+    data: data || {}
+  });
+}
+
+export function fetchHandoverProcTaskOwners(data: {
+  taskIds: CommonType.IdType[];
+  toOwnerUserId: CommonType.IdType;
+  reason: string;
+  taskMode?: string;
+  handoverMode?: string;
+}) {
+  return request<{ affectedCount: number; toOwnerName: string; logId: CommonType.IdType }>({
+    url: '/processing/task/handover-owners',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchListProcHandoverLogs(params?: { taskMode?: string }) {
+  return request<Api.Processing.ProcHandoverLogItem[]>({
+    url: '/processing/task/handover-logs',
+    method: 'get',
+    params
+  });
+}
+
+export function fetchBatchScheduleProcTasks(data: { taskIds: CommonType.IdType[]; enabled: boolean }) {
+  return request<{ successCount: number; failedCount: number; failedItems: Array<Record<string, any>> }>({
+    url: '/processing/task/batch-schedule',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchBatchDeleteProcTasks(data: { taskIds: CommonType.IdType[] }) {
+  return request<{ successCount: number; failedCount: number; failedItems: Array<Record<string, any>> }>({
+    url: '/processing/task/batch-delete',
+    method: 'post',
+    data
   });
 }
 
@@ -498,5 +638,205 @@ export function fetchRunFusionTaskNow(
     url: `/processing/fusion/${taskId}/run`,
     method: 'post',
     params
+  });
+}
+
+// ==================== 8. 主题按标准要素倒排发现与大规模 DAG 编排 ====================
+
+export function fetchListThemeTemplates() {
+  return request<Api.Processing.ThemeTemplate[]>({
+    url: '/processing/fusion/theme/templates',
+    method: 'get'
+  });
+}
+
+export function fetchDiscoverThemeSources(data: {
+  taskId?: CommonType.IdType | null;
+  targetDsId?: CommonType.IdType | null;
+  anchorRule?: Api.Processing.ThemeAnchorRule;
+  requiredAnchorDeGroups?: CommonType.IdType[][];
+  requiredAnchorDeCodes?: string[];
+  optionalDeIds?: CommonType.IdType[];
+  targetColumns?: Array<{
+    targetColName: string;
+    targetColComment?: string;
+    deId?: CommonType.IdType | null;
+    deInternalId?: string;
+    targetDataType?: string;
+    roleHint?: string;
+    anchorGroupId?: string;
+    matchDeIds?: CommonType.IdType[];
+    matchDeCodes?: string[];
+    multiHitStrategy?: Api.Processing.ThemeMultiHitStrategy;
+  }>;
+  allowedOrgLayers?: string[];
+  excludeInternalOfficerRoles?: boolean;
+  expandEquivalenceFamily?: boolean;
+  onlyNewSources?: boolean;
+  keyword?: string;
+}) {
+  return request<Api.Processing.ThemeElementDiscoveryResult>({
+    url: '/processing/fusion/theme/discover',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchAutoGenerateThemeFusion(data: {
+  taskId?: CommonType.IdType | null;
+  task?: Api.Processing.ProcTask;
+  targetColumns?: Api.Processing.ProcTaskColumn[];
+  discoveryRuleJson?: Record<string, any> | null;
+  dagLayoutJson?: Record<string, any> | null;
+  enableDagMode?: boolean;
+  selectedSources: Array<{
+    tableId: CommonType.IdType;
+    branchName?: string;
+    enabledRoleSlotKeys?: string[];
+    authorityWeight?: number;
+    sourceDomainLabel?: string;
+    incrementalCol?: string;
+    eventTimeCol?: string;
+  }>;
+}) {
+  return request<Api.Processing.ProcFusionDetail>({
+    url: '/processing/fusion/theme/auto-generate',
+    method: 'post',
+    data
+  });
+}
+
+export function fetchGetThemeDagStatus(taskId: CommonType.IdType, instanceId?: CommonType.IdType | null) {
+  return request<Api.Processing.ThemeDagStatus>({
+    url: `/processing/fusion/theme/${taskId}/dag-status`,
+    method: 'get',
+    params: instanceId != null ? { instanceId } : undefined
+  });
+}
+
+export function fetchRunThemeDag(
+  taskId: CommonType.IdType,
+  data?: {
+    runMode?: 'RUN_ALL' | 'RETRY_FAILED' | 'RUN_SINGLE_BRANCH' | 'RUN_SELECTED_BRANCHES';
+    baseInstanceId?: CommonType.IdType | null;
+    branchId?: CommonType.IdType | null;
+    branchIds?: CommonType.IdType[];
+    runDownstreamMerge?: boolean;
+    maxParallelBranches?: number;
+    maxPerDatasource?: number;
+    watermarkStart?: string;
+    watermarkEnd?: string;
+    partitionSpec?: string;
+  }
+) {
+  return request<Api.Processing.ThemeDagStatus>({
+    url: `/processing/fusion/theme/${taskId}/dag-run`,
+    method: 'post',
+    data: data || { runMode: 'RUN_ALL' }
+  });
+}
+
+export function fetchUpdateThemeDagConfig(
+  taskId: CommonType.IdType,
+  data: {
+    executionMode?: 'SINGLE_QUERY' | 'DAG_PARTITIONED';
+    dagLayoutJson?: Record<string, any>;
+  }
+) {
+  return request<Record<string, any>>({
+    url: `/processing/fusion/theme/${taskId}/dag-config`,
+    method: 'put',
+    data
+  });
+}
+
+export function fetchGetThemeBranchLog(taskId: CommonType.IdType, branchId: CommonType.IdType) {
+  return request<Api.Processing.ProcThemeBranchInstance | null>({
+    url: `/processing/fusion/theme/${taskId}/branch/${branchId}/log`,
+    method: 'get'
+  });
+}
+
+export function fetchToggleThemeBranch(taskId: CommonType.IdType, branchId: CommonType.IdType, enabled: boolean) {
+  return request<Api.Processing.ProcFusionBranch>({
+    url: `/processing/fusion/theme/${taskId}/branch/${branchId}/toggle`,
+    method: 'post',
+    data: { enabled }
+  });
+}
+
+export function fetchUpdateThemeBranchRoles(
+  taskId: CommonType.IdType,
+  branchId: CommonType.IdType,
+  data: {
+    roleSlotsJson?: Array<Record<string, any>>;
+    authorityWeight?: number;
+    sourceDomainLabel?: string;
+  }
+) {
+  return request<Api.Processing.ProcFusionBranch>({
+    url: `/processing/fusion/theme/${taskId}/branch/${branchId}/roles`,
+    method: 'post',
+    data
+  });
+}
+
+export function fetchPreviewThemeBranchSql(taskId: CommonType.IdType, branchId: CommonType.IdType) {
+  return request<Api.Processing.ThemeBranchSqlPreview>({
+    url: `/processing/fusion/theme/${taskId}/branch/${branchId}/preview-sql`,
+    method: 'get'
+  });
+}
+
+export function fetchUpdateThemeBranchSql(
+  taskId: CommonType.IdType,
+  branchId: CommonType.IdType,
+  data: {
+    nodeType: 'SOURCE_EXTRACT' | 'CUSTOM_SQL';
+    customSql?: string;
+  }
+) {
+  return request<Api.Processing.ThemeBranchSqlPreview>({
+    url: `/processing/fusion/theme/${taskId}/branch/${branchId}/sql`,
+    method: 'put',
+    data
+  });
+}
+
+export function fetchDryRunThemeBranchSql(taskId: CommonType.IdType, branchId: CommonType.IdType, selectSql?: string) {
+  return request<Api.Processing.DryRunResult>({
+    url: `/processing/fusion/theme/${taskId}/branch/${branchId}/dry-run-sql`,
+    method: 'post',
+    data: selectSql ? { selectSql } : {}
+  });
+}
+
+export function fetchPreviewThemeMergeSql(taskId: CommonType.IdType) {
+  return request<Api.Processing.ThemeMergeSqlPreview>({
+    url: `/processing/fusion/theme/${taskId}/merge/preview-sql`,
+    method: 'get'
+  });
+}
+
+export function fetchUpdateFusionSchedule(
+  taskId: CommonType.IdType,
+  data: {
+    triggerMode?: 'MANUAL' | 'CRON';
+    cronExpr?: string;
+    retryTimes?: number;
+    missedFirePolicy?: 'SKIP' | 'FIRE_ONCE';
+    scheduleOnline?: boolean;
+    barrierPolicy?: 'ALL_SUCCESS' | 'PARTIAL_ALLOW' | 'EVENT_INCREMENTAL';
+    maxParallelBranches?: number;
+    maxPerDatasource?: number;
+    writeMode?: 'PARTITION_OVERWRITE' | 'FULL_OVERWRITE' | 'INCREMENTAL_APPEND';
+    targetPartitionMode?: 'AUTO_ROUTE' | 'AUTO_DYNAMIC' | 'EXPLICIT';
+    targetPartitionExpr?: string;
+  }
+) {
+  return request<Api.Processing.ThemeFusionScheduleResult>({
+    url: `/processing/fusion/theme/${taskId}/schedule`,
+    method: 'put',
+    data
   });
 }

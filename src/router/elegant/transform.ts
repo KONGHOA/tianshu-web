@@ -210,6 +210,7 @@ const routeMap: RouteMap = {
   "ops_schedules": "/ops/schedules",
   "processing": "/processing",
   "processing_fusion": "/processing/fusion",
+  "processing_fusion-tasks": "/processing/fusion-tasks",
   "processing_ops": "/processing/ops",
   "processing_reconcile": "/processing/reconcile",
   "processing_tasks": "/processing/tasks",

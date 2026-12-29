@@ -1,139 +1,377 @@
 <script setup lang="tsx">
-import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { NButton, NDropdown, NSwitch, NTooltip } from 'naive-ui';
+import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import {
+  NButton,
+  NDataTable,
+  NDrawer,
+  NDrawerContent,
+  NDropdown,
+  NInput,
+  NPagination,
+  NPopover,
+  NSelect,
+  NTooltip
+} from 'naive-ui';
 import type { DataTableColumns, DropdownOption } from 'naive-ui';
-import IconCarbonActivity from '~icons/carbon/activity';
-import IconCarbonChartBar from '~icons/carbon/chart-bar';
-import IconCarbonEdit from '~icons/carbon/edit';
-import IconCarbonFlowData from '~icons/carbon/flow-data';
-import IconCarbonOverflowMenuHorizontal from '~icons/carbon/overflow-menu-horizontal';
-import IconCarbonPlay from '~icons/carbon/play';
-import IconCarbonTime from '~icons/carbon/time';
-import IconCarbonTrashCan from '~icons/carbon/trash-can';
 import { useAuth } from '@/hooks/business/auth';
 import { useThemeStore } from '@/store/modules/theme';
+import DatasourceTypeIcon from '@/views/metadata/components/datasource-type-icon.vue';
 import {
-  fetchApproveProcSynonym,
+  fetchBatchDeleteProcTasks,
+  fetchBatchScheduleProcTasks,
+  fetchChainRunProcTask,
   fetchDeleteProcTask,
   fetchGetProcAlignMetrics,
-  fetchGetProcOpsOverview,
+  fetchGetProcMirrorTree,
+  fetchGetProcShapeCounts,
   fetchGetProcTaskDetail,
   fetchGetProcTasks,
-  fetchListProcConsensus,
-  fetchListProcSynonyms,
-  fetchRebuildProcConsensus,
   fetchRunProcTaskNow,
   fetchSyncProcTaskLineage,
   fetchToggleProcSchedule
 } from '@/service/api/processing';
-import ProcSqlViewer from '../components/proc-sql-viewer.vue';
 import ProcTaskTranscodeReportDrawer from '../components/task-transcode-report-drawer.vue';
-import {
-  createProcTableThemeOverrides,
-  formatEngineType,
-  formatRunStatus,
-  formatScheduleSummary
-} from '../utils/proc-copy';
+import { createProcTableThemeOverrides, formatRunStatus } from '../utils/proc-copy';
 import '../styles/processing-studio.css';
+import StdMirrorTreePanel from './modules/std-mirror-tree-panel.vue';
+import StdUnstandardizedTab from './modules/std-unstandardized-tab.vue';
+import ProcTaskInspectorDrawer from './modules/proc-task-inspector-drawer.vue';
+import ProcQuickSearchModal from './modules/proc-quick-search-modal.vue';
+import ProcOwnerHandoverModal from './modules/proc-owner-handover-modal.vue';
+import ProcKnowledgeVersionDrawers from './modules/proc-knowledge-version-drawers.vue';
 
 defineOptions({ name: 'ProcessingTasksPage' });
 
+const TREE_STORAGE_KEY = 'tianshu.proc.std.tree.collapsed';
 const router = useRouter();
+const route = useRoute();
 const themeStore = useThemeStore();
 const { hasAuth } = useAuth();
+
 const canAdd = computed(() => hasAuth('processing:task:add'));
 const canRemove = computed(() => hasAuth('processing:task:remove'));
 const canPublish = computed(() => hasAuth('processing:task:publish'));
 const canRun = computed(() => hasAuth('processing:task:run'));
 const canOpsControl = computed(() => hasAuth('processing:ops:control'));
+const canBatchCreate = computed(() => hasAuth('processing:task:batch:create'));
+const canHandover = computed(() => hasAuth('processing:task:owner:handover'));
+const canManageDep = computed(() => hasAuth('processing:task:dependency:manage'));
 
 const tableThemeOverrides = computed(() => createProcTableThemeOverrides(themeStore.darkMode));
 
-const loading = ref(false);
-const runningTaskId = ref<CommonType.IdType | null>(null);
-const syncingLineageTaskId = ref<CommonType.IdType | null>(null);
-
-const keyword = ref('');
+// 顶层视图状态（双向同步 URL Query）
+const activeMainTab = ref<'tasks' | 'unstandardized'>('tasks');
+const viewScope = ref<'MINE' | 'ALL'>('ALL');
+const selectedGroupId = ref<CommonType.IdType | null>(null);
+const dependencyModeFilter = ref<string>('ALL');
 const statusFilter = ref<string | null>(null);
-const taskModeFilter = ref<string>('');
+const onlyAbnormal = ref(false);
+const keyword = ref('');
 const pageNum = ref(1);
-const pageSize = ref(15);
-const total = ref(0);
-const taskList = ref<Api.Processing.ProcTask[]>([]);
+const pageSize = ref(20);
 
-const opsOverview = ref<Record<string, any>>({});
+// 左侧目录树折叠与移动端抽屉
+const treeCollapsed = ref(false);
+const mobileTreeShow = ref(false);
+
+// 核心列表与聚合状态
+const loading = ref(false);
+const treeLoading = ref(false);
+const taskList = ref<Api.Processing.ProcTask[]>([]);
+const total = ref(0);
+const checkedRowKeys = ref<CommonType.IdType[]>([]);
+const mirrorTree = ref<Api.Processing.MirrorTreeNode[]>([]);
+const totalStdCount = ref(0);
+const totalUnstandardizedCount = ref(0);
+const shapeCounts = ref<Api.Processing.ProcShapeCounts>({
+  all: 0,
+  eventAfterSuccess: 0,
+  watermarkMicroBatch: 0,
+  cron: 0,
+  manual: 0,
+  onlineTasks: 0,
+  abnormalTasks: 0,
+  unstandardizedCount: 0,
+  todayTargetRows: 0,
+  maxAllowedScope: 'ALL'
+});
 const alignMetrics = ref<Record<string, any>>({});
 
-// 语义词林与生效群体共识库管理抽屉
-const synonymDrawerShow = ref(false);
-const knowledgeDrawerTab = ref<'consensus' | 'synonyms'>('consensus');
-const synonymLoading = ref(false);
-const synonymKeyword = ref('');
-const synonymStatus = ref<string | null>(null);
-const synonymList = ref<Array<Record<string, any>>>([]);
+// 操作态
+const runningTaskId = ref<CommonType.IdType | null>(null);
+const chainRunningTaskId = ref<CommonType.IdType | null>(null);
+const syncingLineageTaskId = ref<CommonType.IdType | null>(null);
+const batchOperating = ref(false);
 
-const consensusLoading = ref(false);
-const consensusRebuilding = ref(false);
-const consensusKeyword = ref('');
-const consensusTypeFilter = ref<string | null>(null);
-const consensusList = ref<Api.Processing.AlignConsensusItem[]>([]);
-
-// 版本历史抽屉
+// 抽屉与弹窗状态
+const inspectorShow = ref(false);
+const inspectedTask = ref<Api.Processing.ProcTask | null>(null);
+const quickSearchShow = ref(false);
+const handoverShow = ref(false);
+const handoverInitialTab = ref<'handover' | 'logs'>('handover');
+const kbDrawerShow = ref(false);
 const versionDrawerShow = ref(false);
-const versionLoading = ref(false);
+const versionTaskId = ref<CommonType.IdType | null>(null);
 const versionTaskName = ref('');
-const versionList = ref<Api.Processing.ProcTaskVersion[]>([]);
-const activeVersionId = ref<CommonType.IdType | null>(null);
-const activeSqlTab = ref<'main' | 'reconcile' | 'quarantine'>('main');
-
-// 已发布任务代码字段翻译率抽屉
 const transcodeDrawerShow = ref(false);
 const transcodeTaskId = ref<CommonType.IdType | null>(null);
 const transcodeTaskName = ref('');
+const unstdTabRef = ref<InstanceType<typeof StdUnstandardizedTab> | null>(null);
 
 let searchTimer: number | null = null;
+let syncingUrl = false;
 
 const statusOptions = [
   { label: '草稿编辑中', value: 'DRAFT' },
-  { label: '待标准审批', value: 'DRAFT_WAITING_STD' },
+  { label: '待审标准', value: 'DRAFT_WAITING_STD' },
   { label: '已发布', value: 'PUBLISHED' },
   { label: '调度上线', value: 'ONLINE' },
-  { label: '调度下线', value: 'OFFLINE' }
+  { label: '已下线', value: 'OFFLINE' }
 ];
 
-const modeSegments = [
-  { label: '全部模式', value: '' },
-  { label: '单表标准化', value: 'SINGLE_STD' },
-  { label: '多表融合', value: 'FUSION_MATRIX' }
-] as const;
+const depShapeSegments = computed(() => [
+  { label: '全部', value: 'ALL', count: shapeCounts.value.all },
+  { label: '随同步联动', value: 'EVENT_AFTER_SUCCESS', count: shapeCounts.value.eventAfterSuccess },
+  { label: '水位微批', value: 'WATERMARK_MICRO_BATCH', count: shapeCounts.value.watermarkMicroBatch },
+  { label: '定时调度', value: 'CRON', count: shapeCounts.value.cron },
+  { label: '仅手动', value: 'MANUAL', count: shapeCounts.value.manual }
+]);
 
-const hasActiveFilter = computed(() => Boolean(keyword.value.trim() || statusFilter.value || taskModeFilter.value));
-
-const waitingApprovalCount = computed(() => Number(opsOverview.value.waitingApprovalTasks ?? 0));
-const circuitBrokenCount = computed(() => Number(opsOverview.value.circuitBrokenInstances ?? 0));
+const canSwitchAllScope = computed(() => shapeCounts.value.maxAllowedScope !== 'MINE');
 const candidateSynonymCount = computed(() => Number(alignMetrics.value.autoLearnedCandidateCount ?? 0));
 
-const activeVersion = computed<Api.Processing.ProcTaskVersion | null>(() => {
-  if (!versionList.value.length) return null;
-  if (activeVersionId.value != null) {
-    const matched = versionList.value.find(v => String(v.versionId) === String(activeVersionId.value));
-    if (matched) return matched;
+const hasActiveFilter = computed(() =>
+  Boolean(
+    keyword.value.trim() ||
+      statusFilter.value ||
+      dependencyModeFilter.value !== 'ALL' ||
+      onlyAbnormal.value ||
+      selectedGroupId.value !== null
+  )
+);
+
+const governanceToolOptions = computed<DropdownOption[]>(() => {
+  const opts: DropdownOption[] = [];
+  if (canBatchCreate.value) {
+    opts.push({
+      label: `批量纳管待标贴源表 (${shapeCounts.value.unstandardizedCount || 0})`,
+      key: 'unstandardized'
+    });
   }
-  return versionList.value[0];
+  if (canPublish.value) {
+    opts.push({
+      label: `对标知识库与同义词 (${alignMetrics.value.globalKbCount ?? 0})`,
+      key: 'kb'
+    });
+  }
+  if (canHandover.value) {
+    opts.push({ label: '责任人交接审计台账', key: 'handoverLogs' });
+  }
+  opts.push({ label: '前往多表融合中心', key: 'gotoFusionTasks' });
+  return opts;
 });
 
-const activeVersionSqlContent = computed(() => {
-  const v = activeVersion.value;
-  if (!v) return '';
-  if (activeSqlTab.value === 'reconcile') return v.reconcileSql || '-- 当前版本未生成数据对账脚本';
-  if (activeSqlTab.value === 'quarantine') return v.quarantineSql || '-- 当前版本未生成问题库分流脚本';
-  return v.mainSql || '-- 当前版本暂无主处理脚本';
-});
+function initTreePreference() {
+  try {
+    const saved = window.localStorage.getItem(TREE_STORAGE_KEY);
+    if (saved === '1' || saved === '0') {
+      treeCollapsed.value = saved === '1';
+      return;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  treeCollapsed.value = window.innerWidth < 1440;
+}
 
-function isPublishedTask(row: Api.Processing.ProcTask) {
-  if ((row.currentVersion ?? 0) > 0) return true;
-  return row.status === 'PUBLISHED' || row.status === 'ONLINE' || row.status === 'OFFLINE';
+function handleTreeToggleClick() {
+  if (window.innerWidth < 1024) {
+    mobileTreeShow.value = true;
+  } else {
+    toggleTreeCollapsed();
+  }
+}
+
+function toggleTreeCollapsed() {
+  treeCollapsed.value = !treeCollapsed.value;
+  try {
+    window.localStorage.setItem(TREE_STORAGE_KEY, treeCollapsed.value ? '1' : '0');
+  } catch {
+    // ignore
+  }
+}
+
+function hydrateFromRouteQuery() {
+  const q = route.query;
+  if (q.tab === 'unstandardized') activeMainTab.value = 'unstandardized';
+  else activeMainTab.value = 'tasks';
+  if (q.scope === 'MINE' || q.scope === 'ALL') viewScope.value = q.scope;
+  if (q.groupId) selectedGroupId.value = String(q.groupId);
+  if (typeof q.depMode === 'string' && q.depMode) dependencyModeFilter.value = q.depMode;
+  if (typeof q.status === 'string' && q.status) statusFilter.value = q.status;
+  if (q.onlyAbnormal === '1') onlyAbnormal.value = true;
+  if (typeof q.keyword === 'string') keyword.value = q.keyword;
+  if (q.page) {
+    const p = Number(q.page);
+    if (!Number.isNaN(p) && p > 0) pageNum.value = p;
+  }
+  if (q.size) {
+    const s = Number(q.size);
+    if (!Number.isNaN(s) && s > 0) pageSize.value = s;
+  }
+}
+
+function syncRouteQuery() {
+  if (syncingUrl) return;
+  syncingUrl = true;
+  const query: Record<string, string> = {};
+  if (activeMainTab.value !== 'tasks') query.tab = activeMainTab.value;
+  if (viewScope.value !== 'ALL') query.scope = viewScope.value;
+  if (selectedGroupId.value !== null) query.groupId = String(selectedGroupId.value);
+  if (dependencyModeFilter.value !== 'ALL') query.depMode = dependencyModeFilter.value;
+  if (statusFilter.value) query.status = statusFilter.value;
+  if (onlyAbnormal.value) query.onlyAbnormal = '1';
+  if (keyword.value.trim()) query.keyword = keyword.value.trim();
+  if (pageNum.value > 1) query.page = String(pageNum.value);
+  if (pageSize.value !== 20) query.size = String(pageSize.value);
+  router.replace({ query }).finally(() => {
+    syncingUrl = false;
+  });
+}
+
+async function handleDeepLinkTaskId() {
+  const rawId = route.query.taskId;
+  if (!rawId || Array.isArray(rawId)) return;
+  const hit = taskList.value.find(t => String(t.taskId) === String(rawId));
+  if (hit) {
+    openInspector(hit);
+    return;
+  }
+  const detailRes = await fetchGetProcTaskDetail(rawId);
+  if (!detailRes.error && detailRes.data?.task) {
+    openInspector(detailRes.data.task);
+  }
+}
+
+async function loadTree() {
+  treeLoading.value = true;
+  try {
+    const res = await fetchGetProcMirrorTree({ viewScope: viewScope.value });
+    if (!res.error && res.data) {
+      mirrorTree.value = res.data.tree || [];
+      totalStdCount.value = res.data.totalStdCount || 0;
+      totalUnstandardizedCount.value = res.data.totalUnstandardizedCount || 0;
+    }
+  } finally {
+    treeLoading.value = false;
+  }
+}
+
+async function loadData(refreshTree = false) {
+  loading.value = true;
+  try {
+    const calls: Promise<any>[] = [
+      fetchGetProcTasks({
+        taskMode: 'SINGLE_STD',
+        viewScope: viewScope.value,
+        groupId: selectedGroupId.value ?? undefined,
+        dependencyMode: dependencyModeFilter.value === 'ALL' ? undefined : dependencyModeFilter.value,
+        status: statusFilter.value || undefined,
+        onlyAbnormal: onlyAbnormal.value || undefined,
+        keyword: keyword.value.trim() || undefined,
+        pageNum: pageNum.value,
+        pageSize: pageSize.value
+      }),
+      fetchGetProcShapeCounts({
+        taskMode: 'SINGLE_STD',
+        viewScope: viewScope.value,
+        groupId: selectedGroupId.value ?? undefined,
+        keyword: keyword.value.trim() || undefined,
+        status: statusFilter.value || undefined,
+        onlyAbnormal: onlyAbnormal.value || undefined
+      }),
+      fetchGetProcAlignMetrics()
+    ];
+    if (refreshTree) calls.push(loadTree());
+
+    const [taskRes, countRes, metricRes] = await Promise.all(calls);
+    if (!taskRes.error && taskRes.data) {
+      taskList.value = taskRes.data.rows || [];
+      total.value = Number(taskRes.data.total || 0);
+    }
+    if (!countRes.error && countRes.data) {
+      shapeCounts.value = countRes.data;
+    }
+    if (!metricRes.error && metricRes.data) {
+      alignMetrics.value = metricRes.data;
+    }
+  } finally {
+    loading.value = false;
+  }
+}
+
+function triggerReload(refreshTree = false) {
+  pageNum.value = 1;
+  checkedRowKeys.value = [];
+  syncRouteQuery();
+  loadData(refreshTree);
+}
+
+function handleTreeSelect(groupId: CommonType.IdType | null) {
+  selectedGroupId.value = groupId;
+  mobileTreeShow.value = false;
+  triggerReload(false);
+}
+
+function handleOpenUnstandardized(groupId: CommonType.IdType | null) {
+  selectedGroupId.value = groupId;
+  activeMainTab.value = 'unstandardized';
+  mobileTreeShow.value = false;
+  syncRouteQuery();
+}
+
+function handleScopeChange(scope: 'MINE' | 'ALL') {
+  if (scope === 'ALL' && !canSwitchAllScope.value) return;
+  viewScope.value = scope;
+  triggerReload(true);
+}
+
+function handleKeywordInput() {
+  if (searchTimer !== null) window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => triggerReload(false), 260);
+}
+
+function handleResetFilters() {
+  keyword.value = '';
+  statusFilter.value = null;
+  dependencyModeFilter.value = 'ALL';
+  onlyAbnormal.value = false;
+  selectedGroupId.value = null;
+  triggerReload(false);
+}
+
+function openWizard(taskId?: CommonType.IdType | null, sourceTableId?: CommonType.IdType | null) {
+  const query: Record<string, string> = {};
+  if (taskId) query.taskId = String(taskId);
+  if (sourceTableId) query.sourceTableId = String(sourceTableId);
+  router.push({ name: 'processing_wizard', query });
+}
+
+function openSyncJob(jobId: CommonType.IdType) {
+  router.push({ path: '/integration/jobs', query: { keyword: String(jobId) } });
+}
+
+function openInspector(row: Api.Processing.ProcTask) {
+  inspectedTask.value = row;
+  inspectorShow.value = true;
+}
+
+function openVersions(row: Api.Processing.ProcTask) {
+  if (!row.taskId) return;
+  versionTaskId.value = row.taskId;
+  versionTaskName.value = row.taskName;
+  versionDrawerShow.value = true;
 }
 
 function openTranscodeReport(row: Api.Processing.ProcTask) {
@@ -143,630 +381,37 @@ function openTranscodeReport(row: Api.Processing.ProcTask) {
   transcodeDrawerShow.value = true;
 }
 
-function formatCompactTime(ts?: string) {
-  if (!ts) return '';
-  return ts.length >= 16 ? ts.slice(5, 16) : ts;
+function openLogs(row: Api.Processing.ProcTask) {
+  router.push({
+    path: '/ops/instances',
+    query: { domain: 'PROCESSING', keyword: row.taskCode || row.taskName }
+  });
 }
 
-function renderTaskStatusBadge(status?: string) {
-  const map: Record<string, { cls: string; dot: string; label: string }> = {
-    ONLINE: { cls: 'proc-pill-ok', dot: 'bg-emerald-600 dark:bg-emerald-400', label: '调度上线' },
-    PUBLISHED: { cls: 'proc-pill-accent', dot: 'bg-blue-600 dark:bg-blue-400', label: '已发布' },
-    DRAFT_WAITING_STD: { cls: 'proc-pill-warn', dot: 'bg-amber-600 dark:bg-amber-400', label: '待审标准' },
-    OFFLINE: { cls: 'proc-pill-neutral', dot: 'bg-slate-500 dark:bg-slate-400', label: '已下线' },
-    DRAFT: { cls: 'proc-pill-neutral', dot: 'bg-slate-400 dark:bg-slate-500', label: '草稿' }
-  };
-  const cfg = map[status || 'DRAFT'] || map.DRAFT;
-  return (
-    <span class={`proc-pill !text-[11.5px] ${cfg.cls}`}>
-      <span class={`h-1.5 w-1.5 shrink-0 rounded-full ${cfg.dot}`} />
-      {cfg.label}
-    </span>
+function handleGovernanceToolSelect(key: string) {
+  if (key === 'unstandardized') {
+    activeMainTab.value = 'unstandardized';
+    syncRouteQuery();
+  } else if (key === 'kb') {
+    kbDrawerShow.value = true;
+  } else if (key === 'handoverLogs') {
+    handoverInitialTab.value = 'logs';
+    handoverShow.value = true;
+  } else if (key === 'gotoFusionTasks') {
+    router.push('/processing/fusion-tasks');
+  }
+}
+
+function isPublishedTask(row: Api.Processing.ProcTask) {
+  return (row.currentVersion ?? 0) > 0 || ['PUBLISHED', 'ONLINE', 'OFFLINE'].includes(String(row.status || ''));
+}
+
+function isBatchBackedTask(row: Api.Processing.ProcTask) {
+  return Boolean(
+    row.upstreamIntJobId &&
+      row.upstreamRunShape !== 'REALTIME' &&
+      row.upstreamSyncType !== 'CDC'
   );
-}
-
-function renderRunStatusInline(status?: string) {
-  const map: Record<string, { dot: string; text: string; label: string }> = {
-    SUCCESS: { dot: 'bg-emerald-600 dark:bg-emerald-400', text: 'text-emerald-700 dark:text-emerald-400', label: '成功' },
-    FAILED: { dot: 'bg-rose-600 dark:bg-rose-400', text: 'text-rose-700 dark:text-rose-400', label: '失败' },
-    RUNNING: { dot: 'bg-blue-600 dark:bg-blue-400', text: 'text-blue-700 dark:text-blue-400', label: '运行中' },
-    CIRCUIT_BROKEN: { dot: 'bg-amber-600 dark:bg-amber-400', text: 'text-amber-700 dark:text-amber-400', label: '熔断' },
-    PENDING: { dot: 'bg-slate-500 dark:bg-slate-400', text: 'proc-ink-2', label: '待执行' }
-  };
-  const cfg = map[status || ''] || { dot: 'bg-slate-500', text: 'proc-ink-2', label: formatRunStatus(status) };
-  return (
-    <span class={`inline-flex items-center gap-1.5 text-xs font-medium ${cfg.text}`}>
-      <span class={`h-1.5 w-1.5 shrink-0 rounded-full ${cfg.dot}`} />
-      {cfg.label}
-    </span>
-  );
-}
-
-function renderReconcileInline(status?: string) {
-  if (!status) return null;
-  const map: Record<string, { text: string; label: string }> = {
-    PASSED: { text: 'text-emerald-700 dark:text-emerald-400', label: '对账一致' },
-    FAILED: { text: 'text-rose-700 dark:text-rose-400', label: '对账异常' },
-    WRITTEN_OFF: { text: 'text-amber-700 dark:text-amber-400', label: '已销账' }
-  };
-  const cfg = map[status] || { text: 'proc-ink-2', label: status };
-  return (
-    <>
-      <span class="proc-ink-3">·</span>
-      <span class={`text-[11.5px] font-medium ${cfg.text}`}>{cfg.label}</span>
-    </>
-  );
-}
-
-function getRowOverflowOptions(row: Api.Processing.ProcTask): DropdownOption[] {
-  const options: DropdownOption[] = [
-    {
-      label: `版本快照${row.currentVersion ? ` (v${row.currentVersion})` : ''}`,
-      key: 'versions',
-      icon: () => <IconCarbonTime class="text-14px" />
-    }
-  ];
-  if (row.taskId) {
-    options.push({
-      label: '运行记录',
-      key: 'opsInstances',
-      icon: () => <IconCarbonActivity class="text-14px" />
-    });
-  }
-  if (isPublishedTask(row) && (row.codeColCount ?? 0) > 0) {
-    options.push({
-      label: '标准代码转换率',
-      key: 'transcodeReport',
-      icon: () => <IconCarbonChartBar class="text-14px" />
-    });
-  }
-  if (canOpsControl.value && row.targetTableName) {
-    options.push({
-      label: syncingLineageTaskId.value === row.taskId ? '正在同步血缘...' : '同步血缘与目录',
-      key: 'syncLineage',
-      disabled: syncingLineageTaskId.value === row.taskId,
-      icon: () => <IconCarbonFlowData class="text-14px" />
-    });
-  }
-  if (canRemove.value) {
-    options.push({ type: 'divider', key: 'divider-delete' });
-    options.push({
-      label: () => <span class="text-rose-700 dark:text-rose-400">删除任务</span>,
-      key: 'delete',
-      icon: () => <IconCarbonTrashCan class="text-14px text-rose-700 dark:text-rose-400" />
-    });
-  }
-  return options;
-}
-
-function handleOverflowSelect(key: string, row: Api.Processing.ProcTask) {
-  if (key === 'versions') {
-    openVersions(row);
-    return;
-  }
-  if (key === 'opsInstances' && row.taskId) {
-    router.push({
-      path: '/ops/instances',
-      query: { domain: 'PROCESSING', taskId: String(row.taskId), taskName: row.taskName || '', timePreset: 'LAST_7D' }
-    });
-    return;
-  }
-  if (key === 'transcodeReport') {
-    openTranscodeReport(row);
-    return;
-  }
-  if (key === 'syncLineage') {
-    handleSyncLineage(row);
-    return;
-  }
-  if (key === 'delete') {
-    confirmDelete(row);
-  }
-}
-
-function confirmDelete(row: Api.Processing.ProcTask) {
-  if (!row.taskId) return;
-  if (window.$dialog) {
-    window.$dialog.warning({
-      title: '确认删除数据处理任务',
-      content: `删除任务「${row.taskName}」后不可恢复，该任务已沉淀的对标共识将同步回收。`,
-      positiveText: '确认删除',
-      negativeText: '取消',
-      onPositiveClick: () => handleDelete(row)
-    });
-    return;
-  }
-  handleDelete(row);
-}
-
-const columns = computed<DataTableColumns<Api.Processing.ProcTask>>(() => [
-  {
-    title: '任务名称 / 编码',
-    key: 'taskName',
-    minWidth: 180,
-    render: row => {
-      const isFusion = row.taskMode === 'FUSION_MATRIX';
-      return (
-        <div class="min-w-0 flex flex-col gap-0.5 py-0.5">
-          <button
-            type="button"
-            title={row.taskName}
-            class="min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[13px] font-semibold proc-ink-1 transition-colors hover:text-[var(--proc-accent)]"
-            onClick={() => openTaskEditor(row)}
-          >
-            {row.taskName}
-          </button>
-          <div class="flex items-center gap-1.5 text-[11.5px] proc-ink-3">
-            <span
-              class={`shrink-0 rounded px-1.5 py-0 text-[11px] font-medium ${
-                isFusion ? 'proc-pill-accent' : 'proc-pill-neutral'
-              }`}
-            >
-              {isFusion ? '多表融合' : '单表标准化'}
-            </span>
-            <span class="truncate font-mono proc-tabular">{row.taskCode || '-'}</span>
-          </div>
-        </div>
-      );
-    }
-  },
-  {
-    title: '源表 → 目标标准表',
-    key: 'tables',
-    minWidth: 210,
-    render: row => {
-      const srcPath = `${row.sourceDbName ? `${row.sourceDbName}.` : ''}${row.sourceTableName || '-'}`;
-      const tgtPath = `${row.targetDbName ? `${row.targetDbName}.` : ''}${row.targetTableName || '待建模'}`;
-      return (
-        <div class="min-w-0 flex flex-col gap-1 py-0.5 text-xs">
-          <div class="flex items-center gap-1.5">
-            <span class="shrink-0 rounded bg-slate-100 px-1 text-[10.5px] font-medium proc-ink-2 dark:bg-white/10">
-              源
-            </span>
-            <span class="truncate font-mono proc-ink-2" title={srcPath}>
-              {srcPath}
-            </span>
-            {row.sourceDsDeleted && <span class="proc-pill proc-pill-err !px-1.5 !py-0 !text-[10.5px]">源已删</span>}
-          </div>
-          <div class="flex items-center gap-1.5">
-            <span class="shrink-0 rounded bg-emerald-50 px-1 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              标
-            </span>
-            <span
-              class={`truncate font-mono ${row.targetTableName ? 'proc-ink-1' : 'proc-ink-3 italic'}`}
-              title={tgtPath}
-            >
-              {tgtPath}
-            </span>
-            {row.targetDsDeleted && <span class="proc-pill proc-pill-err !px-1.5 !py-0 !text-[10.5px]">目标已删</span>}
-            {row.targetTableName && (
-              <NTooltip trigger="hover">
-                {{
-                  trigger: () => (
-                    <span
-                      class={`inline-flex shrink-0 cursor-help items-center gap-1 text-[11px] font-medium ${
-                        row.targetTableId
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-amber-700 dark:text-amber-400'
-                      }`}
-                    >
-                      <span
-                        class={`h-1.5 w-1.5 rounded-full ${row.targetTableId ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-600 dark:bg-amber-400'}`}
-                      />
-                      {row.targetTableId ? '血缘就绪' : '待注册'}
-                    </span>
-                  ),
-                  default: () =>
-                    row.targetTableId
-                      ? `目标标准表已注册元数据目录 (ID: ${row.targetTableId})`
-                      : '目标表尚未关联元数据目录，发布建表或在更多菜单点击「同步血缘与目录」可自动补全'
-                }}
-              </NTooltip>
-            )}
-          </div>
-        </div>
-      );
-    }
-  },
-  {
-    title: '状态 / 版本',
-    key: 'status',
-    width: 138,
-    render: row => (
-      <div class="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-        {renderTaskStatusBadge(row.status)}
-        <button
-          type="button"
-          title="查看历史版本快照"
-          class="shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-[var(--proc-border)] bg-[var(--proc-bg-recessed)] px-1.5 py-0.5 text-[11px] font-mono leading-tight proc-ink-2 proc-tabular transition-colors hover:border-[var(--proc-accent-border)] hover:text-[var(--proc-accent)]"
-          onClick={() => openVersions(row)}
-        >
-          v{row.currentVersion || 0}
-        </button>
-      </div>
-    )
-  },
-  {
-    title: '定时调度',
-    key: 'scheduleStatus',
-    width: 130,
-    render: row => (
-      <div class="flex items-center gap-2">
-        <NSwitch
-          size="small"
-          value={row.scheduleStatus === 'ONLINE'}
-          disabled={
-            (!canPublish.value && !hasAuth('processing:ops:control')) ||
-            !row.currentVersion ||
-            row.status === 'DRAFT' ||
-            row.status === 'DRAFT_WAITING_STD'
-          }
-          onUpdateValue={val => handleToggleSchedule(row, val)}
-        />
-        <span
-          class="truncate text-xs proc-ink-2"
-          title={row.triggerMode === 'CRON' ? row.cronExpr || '-' : '仅手动触发'}
-        >
-          {formatScheduleSummary(row)}
-        </span>
-      </div>
-    )
-  },
-  {
-    title: '最近运行 / 对账',
-    key: 'lastRun',
-    width: 138,
-    render: row => {
-      if (!row.lastRunStatus && !row.lastRunTime) {
-        return <span class="text-xs proc-ink-3">未执行</span>;
-      }
-      return (
-        <div class="flex flex-col gap-0.5 py-0.5">
-          <div class="flex items-center gap-1">
-            {renderRunStatusInline(row.lastRunStatus)}
-            <button
-              type="button"
-              title="查看统一数据对账单"
-              class="cursor-pointer border-0 bg-transparent p-0 hover:underline"
-              onClick={() =>
-                router.push({
-                  path: '/governance/reconcile',
-                  query: { domain: 'PROCESSING', ownerId: String(row.taskId) }
-                })
-              }
-            >
-              {renderReconcileInline(row.lastReconcileStatus)}
-            </button>
-          </div>
-          <span class="text-[11.5px] font-mono proc-ink-3 proc-tabular">{formatCompactTime(row.lastRunTime) || '—'}</span>
-        </div>
-      );
-    }
-  },
-  {
-    title: '代码转换率',
-    key: 'codeTranslationRate',
-    width: 108,
-    render: row => {
-      if (!isPublishedTask(row)) {
-        return <span class="text-xs proc-ink-3">未发布</span>;
-      }
-      const codeCols = Number(row.codeColCount ?? 0);
-      if (codeCols <= 0) {
-        return <span class="text-xs proc-ink-3">无代码列</span>;
-      }
-      const rate = row.codeTranslationRate;
-      const untrCols = Number(row.untranslatedCodeColCount ?? 0);
-      if (rate === null || rate === undefined) {
-        return (
-          <button
-            type="button"
-            class="flex cursor-pointer flex-col items-start gap-0.5 border-0 bg-transparent p-0 text-left hover:underline"
-            onClick={() => openTranscodeReport(row)}
-          >
-            <span class="text-xs font-medium text-[var(--proc-accent)]">待运行统计</span>
-            <span class="text-[11px] proc-ink-3 proc-tabular">{codeCols} 个代码列</span>
-          </button>
-        );
-      }
-      const rateCls =
-        rate < 85
-          ? 'text-rose-700 dark:text-rose-400'
-          : rate < 98
-            ? 'text-amber-700 dark:text-amber-400'
-            : 'text-emerald-700 dark:text-emerald-400';
-      const barCls = rate < 85 ? 'bg-rose-600' : rate < 98 ? 'bg-amber-600' : 'bg-emerald-600';
-      return (
-        <button
-          type="button"
-          title="查看本任务各代码字段转换率与未匹配原值"
-          class="group flex w-full cursor-pointer flex-col gap-1 border-0 bg-transparent p-0 text-left"
-          onClick={() => openTranscodeReport(row)}
-        >
-          <div class="flex items-baseline justify-between gap-1 proc-tabular">
-            <span class={`font-mono text-xs font-semibold ${rateCls}`}>{Number(rate).toFixed(1)}%</span>
-            <span class="text-[11px] proc-ink-3 group-hover:text-[var(--proc-accent)]">
-              {untrCols > 0 ? `${untrCols}待补` : `${codeCols}列`}
-            </span>
-          </div>
-          <div class="h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
-            <div class={`h-full rounded-full ${barCls}`} style={{ width: `${Math.min(100, Math.max(0, rate))}%` }} />
-          </div>
-        </button>
-      );
-    }
-  },
-  {
-    title: '操作',
-    key: 'actions',
-    width: 114,
-    align: 'right',
-    render: row => {
-      const overflowOptions = getRowOverflowOptions(row);
-      const runDisabled = !row.currentVersion || row.status === 'DRAFT_WAITING_STD';
-      return (
-        <div class="inline-flex items-center justify-end gap-0.5">
-          <NTooltip trigger="hover">
-            {{
-              trigger: () => (
-                <button
-                  type="button"
-                  class="proc-row-icon-btn is-accent"
-                  aria-label={`进入 ${row.taskName} ${row.taskMode === 'FUSION_MATRIX' ? '融合设计器' : '标准化向导'}`}
-                  onClick={() => openTaskEditor(row)}
-                >
-                  <IconCarbonEdit class="text-15px" />
-                </button>
-              ),
-              default: () => (row.taskMode === 'FUSION_MATRIX' ? '打开融合建模工作台' : '打开标准化配置向导')
-            }}
-          </NTooltip>
-          {canRun.value && (
-            <NTooltip trigger="hover">
-              {{
-                trigger: () => (
-                  <button
-                    type="button"
-                    class="proc-row-icon-btn"
-                    aria-label={`立即运行 ${row.taskName}`}
-                    disabled={runDisabled || runningTaskId.value === row.taskId}
-                    onClick={() => handleRunNow(row)}
-                  >
-                    <IconCarbonPlay class="text-15px" />
-                  </button>
-                ),
-                default: () =>
-                  !row.currentVersion
-                    ? '请先发布正式版本后再执行'
-                    : row.status === 'DRAFT_WAITING_STD'
-                      ? '存在待审批的新数据元或限定词，审批通过后自动解锁'
-                      : '立即运行并自动完成数据对账'
-              }}
-            </NTooltip>
-          )}
-          <NDropdown
-            trigger="click"
-            placement="bottom-end"
-            options={overflowOptions}
-            onSelect={key => handleOverflowSelect(String(key), row)}
-          >
-            <button type="button" class="proc-row-icon-btn" aria-label={`更多操作：${row.taskName}`}>
-              <IconCarbonOverflowMenuHorizontal class="text-15px" />
-            </button>
-          </NDropdown>
-        </div>
-      );
-    }
-  }
-]);
-
-const consensusColumns = computed<DataTableColumns<Api.Processing.AlignConsensusItem>>(() => [
-  {
-    title: '来源字段名',
-    key: 'sourceColNorm',
-    width: 158,
-    render: row => (
-      <div class="min-w-0 leading-snug">
-        <div class="truncate text-xs font-medium font-mono proc-ink-1">{row.sourceColNorm}</div>
-        {row.sourceCommentNorm && (
-          <div class="truncate text-[11.5px] proc-ink-3" title={row.sourceCommentNorm}>
-            {row.sourceCommentNorm}
-          </div>
-        )}
-      </div>
-    )
-  },
-  {
-    title: '目标标准数据项',
-    key: 'targetDeName',
-    minWidth: 210,
-    render: row => (
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-xs font-medium proc-ink-1">{row.targetDeName}</span>
-        {row.targetDeCode && <span class="text-[11.5px] font-mono proc-ink-3">{row.targetDeCode}</span>}
-        {(row.targetDqNamesJson || []).map(dq => (
-          <span key={dq} class="proc-pill proc-pill-accent !px-1.5 !py-0 !text-[11px]">
-            {dq}
-          </span>
-        ))}
-      </div>
-    )
-  },
-  {
-    title: '适用范围',
-    key: 'isContextException',
-    width: 96,
-    render: row => {
-      const isExc = row.isContextException === '1';
-      return (
-        <span class={`proc-pill !text-[11px] ${isExc ? 'proc-pill-warn' : 'proc-pill-ok'}`}>
-          <span class={`h-1.5 w-1.5 rounded-full ${isExc ? 'bg-amber-600 dark:bg-amber-400' : 'bg-emerald-600 dark:bg-emerald-400'}`} />
-          {isExc ? '单表特例' : '通用经验'}
-        </span>
-      );
-    }
-  },
-  {
-    title: '历史确认',
-    key: 'confirmCount',
-    width: 112,
-    render: row => (
-      <span class="text-xs proc-ink-2 proc-tabular">
-        {row.confirmCount} 任务 · {row.distinctUserCount} 人
-      </span>
-    )
-  },
-  {
-    title: '涉及来源表',
-    key: 'confirmedTableNamesJson',
-    minWidth: 150,
-    ellipsis: { tooltip: true },
-    render: row => {
-      const tables = row.confirmedTableNamesJson?.length
-        ? row.confirmedTableNamesJson.join('、')
-        : row.lastConfirmTableName || '—';
-      return <span class="text-xs font-mono proc-ink-2">{tables}</span>;
-    }
-  },
-  {
-    title: '可信度',
-    key: 'trustScore',
-    width: 76,
-    align: 'right',
-    render: row => {
-      const pct = Math.round(Number(row.trustScore || 0) * 100);
-      const tone =
-        pct >= 85
-          ? 'text-emerald-700 dark:text-emerald-400'
-          : pct >= 60
-            ? 'proc-ink-1'
-            : 'text-amber-700 dark:text-amber-400';
-      return <span class={`text-xs font-mono font-semibold proc-tabular ${tone}`}>{pct}%</span>;
-    }
-  }
-]);
-
-const synonymColumns = computed<DataTableColumns<Record<string, any>>>(() => [
-  {
-    title: '标准概念分组',
-    key: 'clusterName',
-    minWidth: 180,
-    render: row => (
-      <div class="min-w-0 leading-snug">
-        <div class="truncate text-xs font-medium proc-ink-1">{row.clusterName || '-'}</div>
-        <div class="truncate text-[11.5px] font-mono proc-ink-3">{row.clusterCode || '-'}</div>
-      </div>
-    )
-  },
-  {
-    title: '同义名称 / 缩写',
-    key: 'termRaw',
-    minWidth: 160,
-    render: row => <span class="text-xs font-medium font-mono proc-ink-1">{row.termRaw}</span>
-  },
-  {
-    title: '词类',
-    key: 'termRole',
-    width: 96,
-    render: row => (
-      <span class="proc-pill proc-pill-neutral !text-[11px]">
-        {row.termRole === 'MODIFIER' ? '限定词' : row.termRole === 'ABBR' ? '拼音缩写' : '核心词'}
-      </span>
-    )
-  },
-  {
-    title: '匹配权重',
-    key: 'weight',
-    width: 72,
-    align: 'right',
-    render: row => <span class="text-xs font-mono proc-ink-2 proc-tabular">{row.weight}</span>
-  },
-  {
-    title: '状态',
-    key: 'status',
-    width: 96,
-    render: row => {
-      const isActive = row.status === 'ACTIVE';
-      return (
-        <span class={`proc-pill !text-[11px] ${isActive ? 'proc-pill-ok' : 'proc-pill-warn'}`}>
-          <span class={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-600 dark:bg-amber-400'}`} />
-          {isActive ? '已生效' : '候选待审'}
-        </span>
-      );
-    }
-  },
-  {
-    title: '操作',
-    key: 'action',
-    width: 96,
-    align: 'right',
-    render: row =>
-      row.status === 'CANDIDATE' ? (
-        <NButton size="tiny" type="primary" secondary onClick={() => handleApproveSynonym(row.synonymId)}>
-          审核生效
-        </NButton>
-      ) : (
-        <span class="text-xs proc-ink-3">已启用</span>
-      )
-  }
-]);
-
-async function loadData() {
-  loading.value = true;
-  try {
-    const [taskRes, opsRes, metricRes] = await Promise.all([
-      fetchGetProcTasks({
-        keyword: keyword.value.trim() || undefined,
-        status: statusFilter.value || undefined,
-        taskMode: taskModeFilter.value || undefined,
-        pageNum: pageNum.value,
-        pageSize: pageSize.value
-      }),
-      fetchGetProcOpsOverview(),
-      fetchGetProcAlignMetrics()
-    ]);
-    if (!taskRes.error && taskRes.data) {
-      taskList.value = taskRes.data.rows || [];
-      total.value = Number(taskRes.data.total || 0);
-    }
-    if (!opsRes.error && opsRes.data) opsOverview.value = opsRes.data;
-    if (!metricRes.error && metricRes.data) alignMetrics.value = metricRes.data;
-  } finally {
-    loading.value = false;
-  }
-}
-
-function openWizard(taskId?: CommonType.IdType | null) {
-  if (taskId) {
-    router.push({ name: 'processing_wizard', query: { taskId: String(taskId) } });
-  } else {
-    router.push({ name: 'processing_wizard' });
-  }
-}
-
-function openFusionDesigner(taskId?: CommonType.IdType | null) {
-  if (taskId) {
-    router.push({ name: 'processing_fusion', query: { taskId: String(taskId) } });
-  } else {
-    router.push({ name: 'processing_fusion', query: { mode: 'new' } });
-  }
-}
-
-function openTaskEditor(row: Api.Processing.ProcTask) {
-  if (row.taskMode === 'FUSION_MATRIX') {
-    openFusionDesigner(row.taskId);
-  } else {
-    openWizard(row.taskId);
-  }
-}
-
-async function handleToggleSchedule(row: Api.Processing.ProcTask, online: boolean) {
-  if (!row.taskId) return;
-  const res = await fetchToggleProcSchedule(row.taskId, online);
-  if (!res.error) {
-    window.$message?.success(online ? '定时调度已上线生效' : '定时调度已下线暂停');
-    await loadData();
-  }
 }
 
 async function handleRunNow(row: Api.Processing.ProcTask) {
@@ -776,115 +421,51 @@ async function handleRunNow(row: Api.Processing.ProcTask) {
     const res = await fetchRunProcTaskNow(row.taskId);
     if (!res.error && res.data) {
       window.$message?.success(`批次 ${res.data.batchNo} ${formatRunStatus(res.data.status)}`);
-      await loadData();
+      await loadData(true);
     }
   } finally {
     runningTaskId.value = null;
   }
 }
 
+async function handleChainRun(row: Api.Processing.ProcTask) {
+  if (!row.taskId) return;
+  chainRunningTaskId.value = row.taskId;
+  try {
+    const res = await fetchChainRunProcTask(row.taskId);
+    if (!res.error && res.data) {
+      window.$message?.success(res.data.message || '已发起同步→标准化一键联跑');
+      await loadData(false);
+    }
+  } finally {
+    chainRunningTaskId.value = null;
+  }
+}
+
+async function handleToggleSchedule(row: Api.Processing.ProcTask, online: boolean) {
+  if (!row.taskId) return;
+  const res = await fetchToggleProcSchedule(row.taskId, online);
+  if (!res.error) {
+    window.$message?.success(online ? '任务调度已上线生效' : '任务调度已下线暂停');
+    await loadData(false);
+  }
+}
+
 async function handleDelete(row: Api.Processing.ProcTask) {
   if (!row.taskId) return;
-  const res = await fetchDeleteProcTask(row.taskId);
-  if (!res.error) {
-    window.$message?.success('任务已删除');
-    await loadData();
-  }
-}
-
-async function openVersions(row: Api.Processing.ProcTask) {
-  if (!row.taskId) return;
-  versionTaskName.value = row.taskName;
-  versionDrawerShow.value = true;
-  versionLoading.value = true;
-  versionList.value = [];
-  activeVersionId.value = null;
-  activeSqlTab.value = 'main';
-  try {
-    const res = await fetchGetProcTaskDetail(row.taskId);
-    if (!res.error && res.data) {
-      versionList.value = res.data.versions || [];
-      activeVersionId.value = versionList.value[0]?.versionId ?? null;
+  window.$dialog?.warning({
+    title: '确认删除单表标准化任务',
+    content: `删除「${row.taskName}」将同时清理其上下游依赖边与历史运行台账（不影响物理表数据），确定继续？`,
+    positiveText: '确认删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      const res = await fetchDeleteProcTask(row.taskId!);
+      if (!res.error) {
+        window.$message?.success('任务已删除');
+        await loadData(true);
+      }
     }
-  } finally {
-    versionLoading.value = false;
-  }
-}
-
-function selectVersion(v: Api.Processing.ProcTaskVersion) {
-  activeVersionId.value = v.versionId;
-  activeSqlTab.value = 'main';
-}
-
-async function openSynonymDrawer(initialTab: 'consensus' | 'synonyms' = 'consensus', onlyCandidates = false) {
-  knowledgeDrawerTab.value = initialTab;
-  if (onlyCandidates) {
-    synonymStatus.value = 'CANDIDATE';
-  }
-  synonymDrawerShow.value = true;
-  await Promise.all([loadConsensus(), loadSynonyms()]);
-}
-
-function filterPendingApproval() {
-  if (waitingApprovalCount.value <= 0) return;
-  statusFilter.value = statusFilter.value === 'DRAFT_WAITING_STD' ? null : 'DRAFT_WAITING_STD';
-  handleSearch();
-}
-
-function openCircuitBrokenOps() {
-  router.push({
-    path: '/ops/instances',
-    query: { domain: 'PROCESSING', status: 'CIRCUIT_BROKEN', timePreset: 'LAST_7D' }
   });
-}
-
-async function loadConsensus() {
-  consensusLoading.value = true;
-  try {
-    const res = await fetchListProcConsensus({
-      keyword: consensusKeyword.value.trim() || undefined,
-      isContextException: consensusTypeFilter.value || undefined
-    });
-    if (!res.error && res.data) consensusList.value = res.data;
-  } finally {
-    consensusLoading.value = false;
-  }
-}
-
-async function handleRebuildConsensus() {
-  consensusRebuilding.value = true;
-  try {
-    const res = await fetchRebuildProcConsensus();
-    if (!res.error && res.data) {
-      window.$message?.success(
-        `共识库校准完成：已基于 ${res.data.activePublishedTaskCount} 个生效任务更新 ${res.data.upsertedCount} 条共识，清理失效记录 ${res.data.removedCount} 条`
-      );
-      await Promise.all([loadConsensus(), loadData()]);
-    }
-  } finally {
-    consensusRebuilding.value = false;
-  }
-}
-
-async function loadSynonyms() {
-  synonymLoading.value = true;
-  try {
-    const res = await fetchListProcSynonyms({
-      status: synonymStatus.value || undefined,
-      keyword: synonymKeyword.value.trim() || undefined
-    });
-    if (!res.error && res.data) synonymList.value = res.data;
-  } finally {
-    synonymLoading.value = false;
-  }
-}
-
-async function handleApproveSynonym(synonymId: CommonType.IdType) {
-  const res = await fetchApproveProcSynonym(synonymId);
-  if (!res.error) {
-    window.$message?.success('候选同义词已审核加入业务同义词库');
-    await Promise.all([loadSynonyms(), loadData()]);
-  }
 }
 
 async function handleSyncLineage(row: Api.Processing.ProcTask) {
@@ -893,507 +474,902 @@ async function handleSyncLineage(row: Api.Processing.ProcTask) {
   try {
     const res = await fetchSyncProcTaskLineage(row.taskId);
     if (!res.error && res.data) {
-      if (res.data.synced) {
-        const extra = res.data.backfilledInstances > 0 ? `，同步回补 ${res.data.backfilledInstances} 个历史批次` : '';
-        window.$message?.success(`${res.data.message}${extra}`);
-      } else {
-        window.$message?.warning(res.data.message || '目标标准表尚未就绪，暂未生成血缘');
-      }
-      await loadData();
+      if (res.data.synced) window.$message?.success(res.data.message || '血缘同步成功');
+      else window.$message?.warning(res.data.message || '目标表尚未就绪，暂未生成血缘');
+      await loadData(false);
     }
   } finally {
     syncingLineageTaskId.value = null;
   }
 }
 
-function handleSearch() {
-  pageNum.value = 1;
-  loadData();
+async function handleBatchSchedule(online: boolean) {
+  if (!checkedRowKeys.value.length) return;
+  batchOperating.value = true;
+  try {
+    const res = await fetchBatchScheduleProcTasks({ taskIds: checkedRowKeys.value, enabled: online });
+    if (!res.error && res.data) {
+      window.$message?.success(
+        `批量${online ? '上线' : '下线'}完成：成功 ${res.data.successCount} 个${res.data.failedCount ? `，失败 ${res.data.failedCount} 个` : ''}`
+      );
+      checkedRowKeys.value = [];
+      await loadData(false);
+    }
+  } finally {
+    batchOperating.value = false;
+  }
 }
 
-function handleModeChange(mode: string) {
-  taskModeFilter.value = mode;
-  handleSearch();
+async function handleBatchDelete() {
+  if (!checkedRowKeys.value.length) return;
+  window.$dialog?.warning({
+    title: '批量删除单表标准化任务',
+    content: `即将删除已勾选的 ${checkedRowKeys.value.length} 个任务（运行中或调度上线中的任务将自动跳过保护），确定继续？`,
+    positiveText: '确认删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      batchOperating.value = true;
+      try {
+        const res = await fetchBatchDeleteProcTasks({ taskIds: checkedRowKeys.value });
+        if (!res.error && res.data) {
+          window.$message?.success(
+            `已删除 ${res.data.successCount} 个任务${res.data.failedCount ? `，跳过受保护任务 ${res.data.failedCount} 个` : ''}`
+          );
+          checkedRowKeys.value = [];
+          await loadData(true);
+        }
+      } finally {
+        batchOperating.value = false;
+      }
+    }
+  });
 }
 
-function handleKeywordInput() {
-  if (searchTimer !== null) window.clearTimeout(searchTimer);
-  searchTimer = window.setTimeout(() => {
-    handleSearch();
-  }, 300);
+function renderDepBadge(row: Api.Processing.ProcTask) {
+  const modeLabel: Record<string, string> = {
+    EVENT_AFTER_SUCCESS: '随同步联动',
+    WATERMARK_MICRO_BATCH: `微批 ${row.microBatchIntervalMin || 15}m`,
+    CRON: '定时调度',
+    MANUAL: '仅手动'
+  };
+  const statusMap: Record<string, { dot: string; cls: string; label: string }> = {
+    READY: { dot: 'bg-emerald-500', cls: 'text-emerald-700 dark:text-emerald-400', label: '上游就绪' },
+    CDC_HEALTHY: { dot: 'bg-emerald-500', cls: 'text-emerald-700 dark:text-emerald-400', label: '实时流正常' },
+    WAITING: { dot: 'bg-amber-500', cls: 'text-amber-700 dark:text-amber-400', label: '等待上游' },
+    BLOCKED: { dot: 'bg-rose-500', cls: 'text-rose-700 dark:text-rose-400', label: '上游失败阻断' },
+    CDC_ALERT: { dot: 'bg-rose-500', cls: 'text-rose-700 dark:text-rose-400', label: '实时流异常' },
+    RECONCILE_DIFF: { dot: 'bg-amber-600', cls: 'text-amber-700 dark:text-amber-400', label: '对账差异阻断' },
+    UNBOUND: { dot: 'bg-slate-400', cls: 'proc-ink-3', label: '未关联上游' }
+  };
+  const st = statusMap[row.lastDependencyStatus || 'UNBOUND'] || statusMap.UNBOUND;
+  const isCdc = row.upstreamRunShape === 'REALTIME' || row.upstreamSyncType === 'CDC';
+
+  return (
+    <div class="flex flex-col gap-0.5 py-0.5">
+      <div class="flex items-center gap-1.5">
+        {row.upstreamJobName ? (
+          <>
+            <span
+              class={`proc-pill !px-1.5 !py-0 !text-[10px] ${isCdc ? 'proc-pill-ok' : 'proc-pill-accent'}`}
+            >
+              {isCdc ? '实时' : '批'}
+            </span>
+            <button
+              type="button"
+              class="cursor-pointer truncate border-0 bg-transparent p-0 text-left text-xs font-medium proc-ink-1 hover:text-[var(--proc-accent)]"
+              title={row.upstreamJobName}
+              onClick={e => {
+                e.stopPropagation();
+                if (row.upstreamIntJobId) openSyncJob(row.upstreamIntJobId);
+              }}
+            >
+              {row.upstreamJobName}
+            </button>
+          </>
+        ) : (
+          <span class="text-xs proc-ink-3">独立表（无上游同步）</span>
+        )}
+      </div>
+      <div class="flex items-center gap-1.5 text-[11px]">
+        <span class={`inline-flex items-center gap-1 font-medium ${st.cls}`}>
+          <span class={`h-1.5 w-1.5 shrink-0 rounded-full ${st.dot}`} />
+          {st.label}
+        </span>
+        <span class="proc-ink-3">·</span>
+        <span class="proc-ink-3">{modeLabel[row.dependencyMode || 'MANUAL'] || '仅手动'}</span>
+      </div>
+    </div>
+  );
 }
 
-function handleResetFilters() {
-  keyword.value = '';
-  statusFilter.value = null;
-  taskModeFilter.value = '';
-  handleSearch();
+function buildRowMoreOptions(row: Api.Processing.ProcTask): DropdownOption[] {
+  const pub = isPublishedTask(row);
+  const opts: DropdownOption[] = [
+    { label: '编辑标准化向导', key: 'edit' },
+    { label: `版本快照 (v${row.currentVersion ?? 0})`, key: 'versions', disabled: !pub }
+  ];
+  if (canRun.value && pub && isBatchBackedTask(row)) {
+    opts.push({ label: '一键联跑（先同步再标化）', key: 'chainRun' });
+  }
+  if (canOpsControl.value || canPublish.value) {
+    const isOnline = row.scheduleStatus === 'ONLINE';
+    opts.push({
+      label: isOnline ? '下线定时/微批调度' : '上线定时/微批调度',
+      key: isOnline ? 'offlineSchedule' : 'onlineSchedule',
+      disabled: !pub
+    });
+  }
+  if ((row.codeColCount ?? 0) > 0) {
+    opts.push({ label: '查看代码转换率详情', key: 'transcode' });
+  }
+  opts.push({ label: '同步字段级血缘', key: 'lineage' });
+  opts.push({ label: '运行实例与日志', key: 'logs' });
+  if (canRemove.value) {
+    opts.push({ type: 'divider', key: 'd1' });
+    opts.push({ label: '删除任务', key: 'delete' });
+  }
+  return opts;
 }
 
-onMounted(() => {
-  loadData();
+function handleMoreAction(key: string, row: Api.Processing.ProcTask) {
+  if (key === 'edit') openWizard(row.taskId);
+  else if (key === 'versions') openVersions(row);
+  else if (key === 'chainRun') handleChainRun(row);
+  else if (key === 'onlineSchedule') handleToggleSchedule(row, true);
+  else if (key === 'offlineSchedule') handleToggleSchedule(row, false);
+  else if (key === 'transcode') openTranscodeReport(row);
+  else if (key === 'lineage') handleSyncLineage(row);
+  else if (key === 'logs') openLogs(row);
+  else if (key === 'delete') handleDelete(row);
+}
+
+const columns = computed<DataTableColumns<Api.Processing.ProcTask>>(() => [
+  { type: 'selection', width: 40 },
+  {
+    title: '标准化任务',
+    key: 'taskName',
+    minWidth: 196,
+    render: row => (
+      <div class="flex flex-col gap-0.5 py-0.5">
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            class="cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[13px] font-semibold proc-ink-1 hover:text-[var(--proc-accent)]"
+            title={row.taskName}
+            onClick={e => {
+              e.stopPropagation();
+              openWizard(row.taskId);
+            }}
+          >
+            {row.taskName}
+          </button>
+          <span class="shrink-0 whitespace-nowrap rounded border border-[var(--proc-border)] px-1 font-mono text-[10.5px] proc-ink-3">
+            v{row.currentVersion ?? 0}
+          </span>
+        </div>
+        <span class="truncate font-mono text-[11px] proc-ink-3">{row.taskCode}</span>
+      </div>
+    )
+  },
+  {
+    title: '上游同步与依赖',
+    key: 'dependency',
+    minWidth: 195,
+    render: row => renderDepBadge(row)
+  },
+  {
+    title: '贴源 → 标准表',
+    key: 'lineage',
+    minWidth: 210,
+    render: row => {
+      const src = row.sourceDbName ? `${row.sourceDbName}.${row.sourceTableName}` : row.sourceTableName || '—';
+      const tgt = row.targetDbName ? `${row.targetDbName}.${row.targetTableName}` : row.targetTableName || '待建表';
+      return (
+        <div class="flex flex-col gap-0.5 font-mono text-[11.5px]">
+          <div class="flex items-center gap-1.5">
+            <DatasourceTypeIcon type={row.sourceDsType || 'DORIS'} size={13} />
+            <span class="truncate proc-ink-2" title={src}>
+              {src}
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <DatasourceTypeIcon type={row.targetDsType || 'DORIS'} size={13} />
+            <span class="truncate font-medium proc-ink-1" title={tgt}>
+              {tgt}
+            </span>
+          </div>
+        </div>
+      );
+    }
+  },
+  {
+    title: '最近运行与码转',
+    key: 'runAndTranscode',
+    width: 158,
+    render: row => {
+      const st = row.lastRunStatus;
+      const isBad = st === 'FAILED' || st === 'CIRCUIT_BROKEN' || st === 'BLOCKED_BY_UPSTREAM' || st === 'BLOCKED_BY_RECONCILE';
+      const hasCode = (row.codeColCount ?? 0) > 0;
+      return (
+        <div class="flex flex-col gap-0.5 text-xs proc-tabular">
+          <div class="flex items-center gap-1.5">
+            {isBad ? (
+              <button
+                type="button"
+                class="cursor-pointer rounded-full border-0 bg-rose-500/12 px-2 py-0 text-[11px] font-medium text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
+                onClick={e => {
+                  e.stopPropagation();
+                  openLogs(row);
+                }}
+              >
+                {formatRunStatus(st)}
+              </button>
+            ) : (
+              <span class={st === 'SUCCESS' ? 'font-medium text-emerald-700 dark:text-emerald-400' : 'proc-ink-3'}>
+                {st ? formatRunStatus(st) : '未执行'}
+              </span>
+            )}
+            <span class="font-mono text-[11px] proc-ink-3">
+              {row.todayTargetRows ? `${row.todayTargetRows.toLocaleString()}行` : ''}
+            </span>
+          </div>
+          {hasCode ? (
+            <button
+              type="button"
+              class="flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[11px] text-[var(--proc-accent)] hover:underline"
+              onClick={e => {
+                e.stopPropagation();
+                openTranscodeReport(row);
+              }}
+            >
+              <span>
+                码转{' '}
+                {row.codeTranslationRate !== null && row.codeTranslationRate !== undefined
+                  ? `${Number(row.codeTranslationRate).toFixed(1)}%`
+                  : '待统计'}
+              </span>
+              <span class="proc-ink-3">{row.codeColCount}列</span>
+            </button>
+          ) : (
+            <span class="text-[11px] proc-ink-3">无代码列</span>
+          )}
+        </div>
+      );
+    }
+  },
+  {
+    title: '发布与责任',
+    key: 'statusOwner',
+    width: 112,
+    render: row => {
+      const labelMap: Record<string, { cls: string; label: string }> = {
+        ONLINE: { cls: 'proc-pill-ok', label: '已上线' },
+        PUBLISHED: { cls: 'proc-pill-accent', label: '已发布' },
+        DRAFT_WAITING_STD: { cls: 'proc-pill-warn', label: '待审标准' },
+        OFFLINE: { cls: 'proc-pill-neutral', label: '已下线' },
+        DRAFT: { cls: 'proc-pill-neutral', label: '草稿' }
+      };
+      const cfg = labelMap[row.status || 'DRAFT'] || labelMap.DRAFT;
+      return (
+        <div class="flex flex-col gap-0.5">
+          <span class={`proc-pill w-fit whitespace-nowrap !text-[11px] ${cfg.cls}`}>{cfg.label}</span>
+          <span class="truncate text-[11px] proc-ink-3">{row.ownerName || '未指定'}</span>
+        </div>
+      );
+    }
+  },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 142,
+    align: 'right',
+    render: row => {
+      const pub = isPublishedTask(row);
+      const batchBacked = isBatchBackedTask(row);
+      return (
+        <div class="flex items-center justify-end gap-1 whitespace-nowrap">
+          {canRun.value && (
+            <NTooltip
+              trigger="hover"
+              v-slots={{
+                trigger: () => (
+                  <span>
+                    <NButton
+                      size="tiny"
+                      secondary
+                      type={batchBacked && pub ? 'info' : 'primary'}
+                      disabled={!pub}
+                      loading={
+                        String(runningTaskId.value) === String(row.taskId) ||
+                        String(chainRunningTaskId.value) === String(row.taskId)
+                      }
+                      onClick={(e: MouseEvent) => {
+                        e.stopPropagation();
+                        if (batchBacked) handleChainRun(row);
+                        else handleRunNow(row);
+                      }}
+                    >
+                      {batchBacked ? '联跑' : '运行'}
+                    </NButton>
+                  </span>
+                ),
+                default: () =>
+                  !pub
+                    ? '草稿态任务请先在向导中发布版本后再运行'
+                    : batchBacked
+                      ? '先执行上游批同步，成功后自动拉起本标准化任务'
+                      : '按当前最新贴源数据立即运行一次单表标准化'
+              }}
+            />
+          )}
+          <NButton
+            size="tiny"
+            quaternary
+            onClick={e => {
+              e.stopPropagation();
+              openInspector(row);
+            }}
+          >
+            详情
+          </NButton>
+          <NDropdown
+            trigger="click"
+            placement="bottom-end"
+            options={buildRowMoreOptions(row)}
+            onSelect={k => handleMoreAction(String(k), row)}
+          >
+            <button
+              type="button"
+              class="proc-ghost-btn is-icon !h-[26px] !w-[26px]"
+              aria-label="更多操作"
+              onClick={e => e.stopPropagation()}
+            >
+              <icon-carbon-overflow-menu-horizontal class="text-14px" />
+            </button>
+          </NDropdown>
+        </div>
+      );
+    }
+  }
+]);
+
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    quickSearchShow.value = true;
+  }
+}
+
+watch(activeMainTab, () => {
+  syncRouteQuery();
+});
+
+onMounted(async () => {
+  initTreePreference();
+  hydrateFromRouteQuery();
+  window.addEventListener('keydown', handleGlobalKeydown);
+  await loadData(true);
+  await handleDeepLinkTaskId();
 });
 
 onActivated(() => {
-  loadData();
+  loadData(true);
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown);
   if (searchTimer !== null) window.clearTimeout(searchTimer);
 });
 </script>
 
 <template>
   <div
-    class="proc-studio-scope flex h-full min-h-0 flex-col overflow-hidden bg-[var(--proc-bg-canvas)]"
+    class="proc-studio-scope min-h-520px w-full flex-col-stretch gap-8px overflow-hidden lt-sm:overflow-auto"
     :class="{ 'is-dark': themeStore.darkMode }"
   >
-    <!-- 52px 一体化现代工作台顶栏（与标准化向导保持一致的 Apple Studio 视觉语言） -->
+    <!-- 1. 浮空圆角单层命令栏（与同步任务 100% 同源：12px 圆角浮空卡 + 凹槽视角分段器 + 胶囊主 CTA） -->
     <header
-      class="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--proc-border)] bg-[var(--proc-bg-surface)] px-4 xl:px-6"
+      class="proc-floating-shell flex shrink-0 flex-wrap items-center justify-between gap-x-10px gap-y-6px px-14px py-7px"
     >
-      <div class="min-w-0 flex items-center gap-3">
+      <div class="flex min-w-0 flex-wrap items-center gap-2.5">
         <div class="flex shrink-0 items-center gap-2">
-          <h1 class="m-0 whitespace-nowrap text-[15px] font-semibold tracking-tight proc-ink-1">数据处理任务</h1>
-          <span class="proc-pill proc-pill-neutral !rounded-full !px-2 !py-0 font-mono text-[11px] proc-tabular">
-            {{ opsOverview.totalTasks ?? total ?? 0 }}
-          </span>
+          <h1 class="m-0 whitespace-nowrap text-[15px] font-semibold tracking-tight proc-ink-1">单表标准化</h1>
+          <div class="proc-seg-track">
+            <button
+              type="button"
+              class="proc-seg-item"
+              :class="{ 'is-selected': viewScope === 'MINE' }"
+              @click="handleScopeChange('MINE')"
+            >
+              我负责的
+            </button>
+            <button
+              v-if="canSwitchAllScope"
+              type="button"
+              class="proc-seg-item"
+              :class="{ 'is-selected': viewScope === 'ALL' }"
+              @click="handleScopeChange('ALL')"
+            >
+              全部任务
+            </button>
+          </div>
         </div>
 
-        <span class="hidden h-4 w-px bg-[var(--proc-border-strong)] md:inline-block" />
+        <span class="hidden h-4 w-px bg-[var(--proc-border-strong)] lg:inline-block" />
 
-        <div class="hidden items-center gap-3 text-xs proc-ink-2 proc-tabular md:flex">
-          <span>
-            调度上线
-            <strong class="ml-0.5 font-semibold proc-ink-1">{{ opsOverview.onlineScheduleTasks ?? 0 }}</strong>
-          </span>
-          <span class="proc-ink-3">·</span>
-          <span>
-            今日成功
-            <strong class="ml-0.5 font-semibold proc-ink-1">{{ opsOverview.todaySuccessInstances ?? 0 }}</strong>
-            <span class="proc-ink-3">/ {{ opsOverview.todayInstances ?? 0 }}</span>
+        <!-- 可穿透内联运行态势指标 -->
+        <div class="hidden items-center gap-1.5 text-xs proc-tabular lg:flex">
+          <button
+            type="button"
+            class="proc-metric-btn"
+            @click="
+              activeMainTab = 'tasks';
+              onlyAbnormal = false;
+              statusFilter = null;
+              triggerReload(false);
+            "
+          >
+            <span class="proc-ink-3">全部</span>
+            <span class="font-mono font-semibold proc-ink-1">{{ shapeCounts.all }}</span>
+          </button>
+
+          <span class="proc-ink-3 opacity-45">·</span>
+
+          <button
+            type="button"
+            class="proc-metric-btn"
+            :class="{ 'is-active': statusFilter === 'ONLINE' }"
+            @click="
+              activeMainTab = 'tasks';
+              statusFilter = statusFilter === 'ONLINE' ? null : 'ONLINE';
+              triggerReload(false);
+            "
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+            <span class="proc-ink-3">已上线</span>
+            <span class="font-mono font-semibold proc-ink-1">{{ shapeCounts.onlineTasks }}</span>
+          </button>
+
+          <template v-if="shapeCounts.unstandardizedCount > 0">
+            <span class="proc-ink-3 opacity-45">·</span>
+            <button type="button" class="proc-metric-btn is-warn" @click="activeMainTab = 'unstandardized'">
+              <span class="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              <span>待建标贴源表</span>
+              <span class="font-mono font-semibold">{{ shapeCounts.unstandardizedCount }}</span>
+            </button>
+          </template>
+
+          <template v-if="shapeCounts.abnormalTasks > 0">
+            <span class="proc-ink-3 opacity-45">·</span>
+            <button
+              type="button"
+              class="proc-metric-btn"
+              :class="onlyAbnormal ? 'is-danger-active' : 'is-danger'"
+              @click="
+                activeMainTab = 'tasks';
+                onlyAbnormal = !onlyAbnormal;
+                triggerReload(false);
+              "
+            >
+              <span class="h-1.5 w-1.5 rounded-full bg-rose-500" />
+              <span>阻断/失败</span>
+              <span class="font-mono font-semibold">{{ shapeCounts.abnormalTasks }}</span>
+            </button>
+          </template>
+
+          <span class="hidden proc-ink-3 opacity-45 2xl:inline">·</span>
+          <span class="hidden text-xs proc-ink-3 2xl:inline">
+            今日
+            <strong class="ml-0.5 font-mono font-semibold proc-ink-1">
+              {{ (shapeCounts.todayTargetRows ?? 0).toLocaleString() }}
+            </strong>
+            行
           </span>
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1.5">
-        <button v-if="canPublish" type="button" class="proc-ghost-btn" @click="openSynonymDrawer('consensus')">
-          <icon-carbon-data-vis4 class="text-14px" />
-          <span>对标知识库</span>
-          <span class="font-mono text-[11px] proc-ink-3 proc-tabular">{{ alignMetrics.globalKbCount ?? 0 }}</span>
-          <span v-if="candidateSynonymCount > 0" class="h-1.5 w-1.5 rounded-full bg-amber-500" />
-        </button>
+      <!-- 右区：统一 NInput 搜索框 + 治理工具 + 胶囊主 CTA -->
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <NInput
+          v-model:value="keyword"
+          size="small"
+          clearable
+          placeholder="搜索任务、贴源表或标准表"
+          class="!w-[216px] xl:!w-[244px]"
+          @input="handleKeywordInput"
+          @keyup.enter="triggerReload(false)"
+          @clear="triggerReload(false)"
+        >
+          <template #prefix>
+            <icon-carbon-search class="text-14px proc-ink-3" />
+          </template>
+          <template #suffix>
+            <button
+              type="button"
+              class="proc-kbd cursor-pointer transition-colors hover:text-[var(--proc-accent)]"
+              title="打开毫秒快搜 (Ctrl+K)"
+              @click.stop="quickSearchShow = true"
+            >
+              Ctrl K
+            </button>
+          </template>
+        </NInput>
 
-        <span v-if="canPublish && canAdd" class="mx-0.5 h-4 w-px bg-[var(--proc-border-strong)]" />
+        <NDropdown
+          trigger="click"
+          placement="bottom-end"
+          :options="governanceToolOptions"
+          @select="k => handleGovernanceToolSelect(String(k))"
+        >
+          <NButton size="small" secondary>
+            <template #icon>
+              <icon-carbon-settings class="text-14px" />
+            </template>
+            <span>治理工具</span>
+            <span v-if="candidateSynonymCount > 0" class="ml-1 h-1.5 w-1.5 rounded-full bg-amber-500" />
+            <icon-carbon-chevron-down class="ml-1 text-12px opacity-75" />
+          </NButton>
+        </NDropdown>
 
-        <button v-if="canAdd" type="button" class="proc-ghost-btn" @click="openFusionDesigner()">
-          <icon-carbon-table-split class="text-14px" />
-          <span>新建多表融合</span>
-        </button>
-
-        <button v-if="canAdd" type="button" class="proc-primary-btn !h-8 !rounded-full !px-4" @click="openWizard()">
-          <icon-carbon-add class="text-15px" />
-          <span>新建单表标准化</span>
-        </button>
+        <NButton v-if="canAdd" size="small" type="primary" round @click="openWizard()">
+          <template #icon>
+            <icon-carbon-add />
+          </template>
+          新建标准化
+        </NButton>
       </div>
     </header>
 
-    <!-- 中性画布容器：顶部轻盈下划线筛选条 + 浮空圆角任务表纸面 -->
-    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 py-3.5 xl:px-6 xl:py-4">
-      <!-- 浮于画布之上的单行轻盈筛选与状态关注条（去除厚重灰框与横条叠罗汉） -->
-      <div class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 px-0.5">
-        <div class="flex items-center gap-5" role="tablist" aria-label="任务模式筛选">
-          <button
-            v-for="seg in modeSegments"
-            :key="seg.value"
-            type="button"
-            role="tab"
-            :aria-selected="taskModeFilter === seg.value"
-            class="proc-queue-tab"
-            :class="{ 'is-active': taskModeFilter === seg.value }"
-            @click="handleModeChange(seg.value)"
-          >
-            <span>{{ seg.label }}</span>
-            <span v-if="seg.value === ''" class="font-mono text-[11px] proc-ink-3 proc-tabular">
-              {{ opsOverview.totalTasks ?? total ?? 0 }}
-            </span>
-          </button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <NSelect
-            v-model:value="statusFilter"
-            size="small"
-            clearable
-            placeholder="全部状态"
-            :options="statusOptions"
-            :style="{ width: '128px' }"
-            @update:value="handleSearch"
-          />
-
-          <div class="proc-canvas-search w-[220px]">
-            <icon-carbon-search class="shrink-0 text-13px proc-ink-3" />
-            <input
-              v-model="keyword"
-              type="text"
-              class="min-w-0 flex-1 border-0 bg-transparent text-xs outline-none proc-ink-1 placeholder:text-[var(--proc-ink-3)]"
-              placeholder="搜索任务名、编码或表名..."
-              @input="handleKeywordInput"
-              @keyup.enter="handleSearch"
-            />
-            <button
-              v-if="keyword"
-              type="button"
-              class="inline-flex h-4 w-4 cursor-pointer items-center justify-center border-0 bg-transparent proc-ink-3 hover:proc-ink-1"
-              aria-label="清空搜索"
-              @click="
-                keyword = '';
-                handleSearch();
-              "
-            >
-              <icon-carbon-close class="text-11px" />
-            </button>
-          </div>
-
-          <button
-            v-if="hasActiveFilter"
-            type="button"
-            class="proc-ghost-btn !h-[30px] !px-2.5 !text-xs"
-            @click="handleResetFilters"
-          >
-            <icon-carbon-reset class="text-13px" />
-            <span>重置</span>
-          </button>
-
-          <button
-            v-if="waitingApprovalCount > 0"
-            type="button"
-            class="proc-seal is-warn"
-            @click="filterPendingApproval"
-          >
-            <span class="h-1.5 w-1.5 rounded-full bg-amber-600 dark:bg-amber-400" />
-            <span>待标准审批 {{ waitingApprovalCount }}</span>
-          </button>
-
-          <button v-if="circuitBrokenCount > 0" type="button" class="proc-seal is-err" @click="openCircuitBrokenOps">
-            <span class="h-1.5 w-1.5 rounded-full bg-rose-600 dark:bg-rose-400" />
-            <span>异常熔断 {{ circuitBrokenCount }} 次</span>
-          </button>
-
-          <NTooltip trigger="hover">
-            <template #trigger>
-              <button
-                type="button"
-                class="proc-ghost-btn is-icon !h-[30px] !w-[30px]"
-                aria-label="刷新任务列表"
-                :disabled="loading"
-                @click="loadData"
-              >
-                <icon-carbon-renew class="text-14px" :class="{ 'animate-spin': loading }" />
-              </button>
-            </template>
-            刷新任务列表
-          </NTooltip>
-        </div>
+    <!-- 2. 一体化浮空圆角左树右表分栏容器（单一 12px 容器 + 内部 1px 竖线分隔，告别割裂灰沟） -->
+    <section class="proc-floating-panel flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <!-- 左侧 224px 同步镜像目录树 -->
+      <div
+        v-show="!treeCollapsed"
+        class="hidden min-h-0 w-[224px] shrink-0 overflow-hidden rd-l-12px lg:flex lg:flex-col"
+      >
+        <StdMirrorTreePanel
+          :tree="mirrorTree"
+          :selected-group-id="selectedGroupId"
+          :total-std-count="totalStdCount"
+          :total-unstandardized-count="totalUnstandardizedCount"
+          :loading="treeLoading"
+          @select="handleTreeSelect"
+          @open-unstandardized="handleOpenUnstandardized"
+        />
       </div>
 
-      <!-- 浮空圆角主任务纸面（含表头吸顶与受控分页底栏） -->
-      <section class="proc-elevated-sheet flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div class="min-h-0 flex flex-1 flex-col overflow-hidden">
-          <NDataTable
-            :loading="loading"
-            :columns="columns"
-            :data="taskList"
-            :row-key="row => row.taskId"
-            :bordered="false"
-            :flex-height="true"
-            :scroll-x="1018"
-            :theme-overrides="tableThemeOverrides"
-            size="small"
-            class="min-h-0 flex-1"
-          />
-        </div>
-
-        <footer
-          class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--proc-border)] bg-[var(--proc-bg-surface)] px-5 py-2.5"
-        >
-          <span class="text-xs proc-ink-3 proc-tabular">共 {{ total }} 个任务</span>
-          <NPagination
-            v-model:page="pageNum"
-            v-model:page-size="pageSize"
-            size="small"
-            :item-count="total"
-            show-size-picker
-            :page-sizes="[10, 15, 30, 50]"
-            @update:page="loadData"
-            @update:page-size="handleSearch"
-          />
-        </footer>
-      </section>
-    </div>
-
-    <!-- 侧边抽屉 1：对标知识库与同义词管理 -->
-    <NDrawer v-model:show="synonymDrawerShow" width="min(900px, 94vw)" placement="right">
-      <NDrawerContent title="对标知识库与业务同义词" closable :native-scrollbar="false">
-        <div class="proc-studio-scope flex flex-col gap-3.5" :class="{ 'is-dark': themeStore.darkMode }">
-          <div class="grid grid-cols-3 gap-2.5">
-            <div class="proc-recessed px-3.5 py-2.5">
-              <div class="text-xs proc-ink-2">历史对标经验</div>
-              <div class="mt-0.5 flex items-baseline gap-2">
-                <span class="text-lg font-semibold proc-ink-1 proc-tabular">
-                  {{ alignMetrics.globalKbCount ?? consensusList.length }}
-                </span>
-                <span class="text-xs proc-ink-3 proc-tabular">
-                  一致率 {{ Number(alignMetrics.consensusAdoptRate ?? 100).toFixed(0) }}%
-                </span>
-              </div>
-            </div>
-
-            <div class="proc-recessed px-3.5 py-2.5">
-              <div class="text-xs proc-ink-2">业务同义词库</div>
-              <div class="mt-0.5 flex items-baseline gap-2">
-                <span class="text-lg font-semibold proc-ink-1 proc-tabular">
-                  {{ alignMetrics.activeSynonymCount ?? 0 }}
-                </span>
-                <span class="text-xs proc-ink-3 proc-tabular">
-                  首选采纳率 {{ Number(alignMetrics.top1AcceptRate ?? 0).toFixed(1) }}%
-                </span>
-              </div>
-            </div>
+      <!-- 右侧双页签主工作区 -->
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <!-- 双页签切换栏 -->
+        <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--proc-border)] px-3.5">
+          <div class="flex items-center gap-4">
+            <button
+              type="button"
+              class="proc-icon-square-btn"
+              :title="treeCollapsed ? '展开同步目录树' : '收起同步目录树'"
+              @click="handleTreeToggleClick"
+            >
+              <icon-carbon-side-panel-open v-if="treeCollapsed" class="text-14px" />
+              <icon-carbon-side-panel-close v-else class="text-14px" />
+            </button>
 
             <button
               type="button"
-              class="proc-recessed px-3.5 py-2.5 text-left transition-colors"
-              :class="
-                candidateSynonymCount > 0
-                  ? 'cursor-pointer !border-[var(--proc-warn-border)] !bg-[var(--proc-warn-soft)]'
-                  : 'cursor-default'
-              "
-              @click="candidateSynonymCount > 0 && openSynonymDrawer('synonyms', true)"
+              class="proc-queue-tab !py-2"
+              :class="{ 'is-active': activeMainTab === 'tasks' }"
+              @click="activeMainTab = 'tasks'"
             >
-              <div class="text-xs proc-ink-2">待审候选同义词</div>
-              <div class="mt-0.5 flex items-baseline gap-2">
-                <span
-                  class="text-lg font-semibold proc-tabular"
-                  :class="candidateSynonymCount > 0 ? 'text-amber-700 dark:text-amber-400' : 'proc-ink-1'"
-                >
-                  {{ candidateSynonymCount }}
-                </span>
-                <span class="text-xs proc-ink-3">
-                  {{ candidateSynonymCount > 0 ? '点击审核生效' : '暂无待审' }}
-                </span>
-              </div>
+              <span>已建标任务</span>
+              <span class="font-mono text-[11px] proc-ink-3 proc-tabular">{{ shapeCounts.all }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="proc-queue-tab !py-2"
+              :class="{ 'is-active': activeMainTab === 'unstandardized' }"
+              @click="activeMainTab = 'unstandardized'"
+            >
+              <span>待标准化贴源表</span>
+              <span
+                class="rounded-full px-1.5 font-mono text-[11px] proc-tabular"
+                :class="
+                  shapeCounts.unstandardizedCount > 0
+                    ? 'bg-amber-500/15 font-semibold text-amber-700 dark:text-amber-300'
+                    : 'proc-ink-3'
+                "
+              >
+                {{ shapeCounts.unstandardizedCount }}
+              </span>
             </button>
           </div>
 
-          <NTabs v-model:value="knowledgeDrawerTab" type="line" size="small" animated>
-            <NTabPane name="consensus" :tab="`历史对标经验 (${consensusList.length})`">
-              <div class="mb-3 flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <NInput
-                    v-model:value="consensusKeyword"
-                    size="small"
-                    clearable
-                    placeholder="搜索字段名、注释、数据元或支撑表"
-                    :style="{ width: '250px' }"
-                    @clear="loadConsensus"
-                    @keyup.enter="loadConsensus"
-                  >
-                    <template #prefix>
-                      <icon-carbon-search class="text-14px proc-ink-3" />
-                    </template>
-                  </NInput>
-                  <NSelect
-                    v-model:value="consensusTypeFilter"
-                    size="small"
-                    clearable
-                    placeholder="全部类型"
-                    :style="{ width: '120px' }"
-                    :options="[
-                      { label: '全局共识', value: '0' },
-                      { label: '业务特例', value: '1' }
-                    ]"
-                    @update:value="loadConsensus"
-                  />
-                  <button type="button" class="proc-tool-btn !h-7" @click="loadConsensus">查询</button>
-                </div>
-
-                <NPopconfirm @positive-click="handleRebuildConsensus">
-                  <template #trigger>
-                    <NTooltip trigger="hover">
-                      <template #trigger>
-                        <button type="button" class="proc-tool-btn !h-7" :disabled="consensusRebuilding">
-                          <icon-carbon-renew class="text-13px" :class="{ 'animate-spin': consensusRebuilding }" />
-                          <span>重建共识</span>
-                        </button>
-                      </template>
-                      以现存已发布任务为真相源全量校准，自动清理草稿与已删除任务的失效记录
-                    </NTooltip>
-                  </template>
-                  将基于当前所有未删除的已发布数据处理任务全量校准共识库，是否继续？
-                </NPopconfirm>
-              </div>
-
-              <NDataTable
-                :loading="consensusLoading"
-                :columns="consensusColumns"
-                :data="consensusList"
-                :row-key="row => row.kbId"
-                :bordered="false"
-                :theme-overrides="tableThemeOverrides"
-                size="small"
-                :max-height="540"
-              />
-            </NTabPane>
-
-            <NTabPane name="synonyms" :tab="`业务同义词库 (${synonymList.length})`">
-              <div class="mb-3 flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <NInput
-                    v-model:value="synonymKeyword"
-                    size="small"
-                    clearable
-                    placeholder="搜索规范词、简称、缩写或词簇"
-                    :style="{ width: '250px' }"
-                    @clear="loadSynonyms"
-                    @keyup.enter="loadSynonyms"
-                  >
-                    <template #prefix>
-                      <icon-carbon-search class="text-14px proc-ink-3" />
-                    </template>
-                  </NInput>
-                  <NSelect
-                    v-model:value="synonymStatus"
-                    size="small"
-                    clearable
-                    placeholder="全部状态"
-                    :style="{ width: '124px' }"
-                    :options="[
-                      { label: '候选待审', value: 'CANDIDATE' },
-                      { label: '已生效', value: 'ACTIVE' }
-                    ]"
-                    @update:value="loadSynonyms"
-                  />
-                  <button type="button" class="proc-tool-btn !h-7" @click="loadSynonyms">查询</button>
-                </div>
-                <span class="text-xs proc-ink-3">多人一致共识自动提炼候选词，审核后即时生效</span>
-              </div>
-
-              <NDataTable
-                :loading="synonymLoading"
-                :columns="synonymColumns"
-                :data="synonymList"
-                :row-key="row => row.synonymId"
-                :bordered="false"
-                :theme-overrides="tableThemeOverrides"
-                size="small"
-                :max-height="540"
-              />
-            </NTabPane>
-          </NTabs>
+          <button v-if="hasActiveFilter" type="button" class="proc-chip-btn" @click="handleResetFilters">
+            <icon-carbon-reset class="text-12px" />
+            <span>重置全部</span>
+          </button>
         </div>
-      </NDrawerContent>
-    </NDrawer>
 
-    <!-- 侧边抽屉 2：发布版本快照（双主题 CodeMirror 预览） -->
-    <NDrawer v-model:show="versionDrawerShow" width="min(820px, 94vw)" placement="right">
-      <NDrawerContent :title="`发布版本快照 · ${versionTaskName}`" closable :native-scrollbar="false">
-        <div class="proc-studio-scope" :class="{ 'is-dark': themeStore.darkMode }">
-          <NSpin :show="versionLoading">
-            <NEmpty
-              v-if="!versionLoading && !versionList.length"
-              description="当前任务尚未发布正式版本"
-              class="py-12"
-            />
-
-            <div v-else-if="activeVersion" class="flex flex-col gap-3.5">
-              <!-- 版本切换条 -->
-              <div class="flex flex-wrap items-center gap-2">
+        <!-- Tab 1：已建标任务 -->
+        <div v-if="activeMainTab === 'tasks'" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <!-- 单行筛选条：与同步任务一致的凹槽分段器 + 异常胶囊 + 筛选按钮 + 刷新按钮 -->
+          <div
+            class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--proc-border)] px-3.5 py-2"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="proc-seg-track" role="tablist" aria-label="依赖触发形态筛选">
                 <button
-                  v-for="(v, idx) in versionList"
-                  :key="v.versionId"
+                  v-for="seg in depShapeSegments"
+                  :key="seg.value"
                   type="button"
-                  class="proc-tool-btn !h-8 !px-2.5 !text-xs"
-                  :class="{ 'is-active': String(v.versionId) === String(activeVersion.versionId) }"
-                  @click="selectVersion(v)"
+                  role="tab"
+                  :aria-selected="dependencyModeFilter === seg.value"
+                  class="proc-seg-item proc-tabular"
+                  :class="{ 'is-selected': dependencyModeFilter === seg.value }"
+                  @click="
+                    dependencyModeFilter = seg.value;
+                    triggerReload(false);
+                  "
                 >
-                  <span class="font-mono font-semibold">v{{ v.versionNo }}</span>
-                  <span v-if="idx === 0" class="proc-pill proc-pill-ok !px-1.5 !py-0 !text-[10.5px]">最新</span>
-                  <span class="font-mono text-[11px] proc-ink-3 proc-tabular">
-                    {{ formatCompactTime(v.createTime) }}
-                  </span>
+                  <span>{{ seg.label }}</span>
+                  <span class="ml-1 font-mono text-[11px] opacity-70">{{ seg.count }}</span>
                 </button>
               </div>
 
-              <!-- 当前版本元数据摘要 -->
-              <div class="proc-recessed flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 proc-ink-2">
-                  <span>
-                    版本
-                    <strong class="ml-1 font-mono proc-ink-1">v{{ activeVersion.versionNo }}</strong>
-                  </span>
-                  <span>
-                    发布人
-                    <strong class="ml-1 font-medium proc-ink-1">{{ activeVersion.publishedByName || '系统' }}</strong>
-                  </span>
-                  <span class="font-mono proc-ink-3 proc-tabular">{{ activeVersion.createTime || '—' }}</span>
-                </div>
-                <span v-if="activeVersion.engineType" class="proc-pill proc-pill-neutral !text-[11px]">
-                  {{ formatEngineType(activeVersion.engineType) }}
+              <button
+                type="button"
+                class="proc-chip-btn"
+                :class="{ 'is-danger-active': onlyAbnormal }"
+                @click="
+                  onlyAbnormal = !onlyAbnormal;
+                  triggerReload(false);
+                "
+              >
+                <span>仅看异常/阻断</span>
+                <span v-if="shapeCounts.abnormalTasks > 0" class="font-mono text-[10.5px] font-semibold">
+                  {{ shapeCounts.abnormalTasks }}
                 </span>
-                <div
-                  v-if="activeVersion.publishRemark"
-                  class="w-full border-t border-[var(--proc-border)] pt-2 proc-ink-2"
-                >
-                  发布说明：{{ activeVersion.publishRemark }}
-                </div>
-              </div>
-
-              <!-- 双主题自适应 SQL 快照面板 -->
-              <ProcSqlViewer :model-value="activeVersionSqlContent" min-height="360px" max-height="560px">
-                <template #header-left>
-                  <div class="proc-segmented !h-6.5">
-                    <button
-                      type="button"
-                      class="proc-seg-btn !h-5.5 !px-2 !text-[11.5px]"
-                      :class="{ 'is-selected': activeSqlTab === 'main' }"
-                      @click="activeSqlTab = 'main'"
-                    >
-                      主处理脚本
-                    </button>
-                    <button
-                      v-if="activeVersion.reconcileSql"
-                      type="button"
-                      class="proc-seg-btn !h-5.5 !px-2 !text-[11.5px]"
-                      :class="{ 'is-selected': activeSqlTab === 'reconcile' }"
-                      @click="activeSqlTab = 'reconcile'"
-                    >
-                      数据对账脚本
-                    </button>
-                    <button
-                      v-if="activeVersion.quarantineSql"
-                      type="button"
-                      class="proc-seg-btn !h-5.5 !px-2 !text-[11.5px]"
-                      :class="{ 'is-selected': activeSqlTab === 'quarantine' }"
-                      @click="activeSqlTab = 'quarantine'"
-                    >
-                      问题库分流脚本
-                    </button>
-                  </div>
-                </template>
-              </ProcSqlViewer>
+              </button>
             </div>
-          </NSpin>
+
+            <div class="flex items-center gap-1.5">
+              <NPopover trigger="click" placement="bottom-end">
+                <template #trigger>
+                  <NButton size="small" :type="statusFilter ? 'primary' : 'default'" secondary>
+                    <template #icon>
+                      <icon-carbon-filter class="text-14px" />
+                    </template>
+                    <span>筛选</span>
+                    <span v-if="statusFilter" class="ml-1 font-mono text-[11px]">1</span>
+                  </NButton>
+                </template>
+                <div class="flex w-[200px] flex-col gap-2 p-1">
+                  <div class="text-xs font-medium proc-ink-2">生命周期状态</div>
+                  <NSelect
+                    v-model:value="statusFilter"
+                    size="small"
+                    clearable
+                    placeholder="全部状态"
+                    :options="statusOptions"
+                    @update:value="() => triggerReload(false)"
+                  />
+                </div>
+              </NPopover>
+
+              <NTooltip trigger="hover">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="proc-icon-square-btn"
+                    aria-label="刷新任务列表"
+                    :disabled="loading"
+                    @click="loadData(true)"
+                  >
+                    <icon-carbon-renew class="text-14px" :class="{ 'animate-spin': loading }" />
+                  </button>
+                </template>
+                刷新任务与目录树
+              </NTooltip>
+            </div>
+          </div>
+
+          <!-- 勾选后按需浮现的批量治理条（静息 0px 占位） -->
+          <div
+            v-if="checkedRowKeys.length > 0"
+            class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--proc-accent-border)] bg-[var(--proc-accent-soft)] px-3.5 py-1.5 text-xs"
+          >
+            <span class="font-medium text-[var(--proc-accent)] proc-tabular">
+              已选择 {{ checkedRowKeys.length }} 个单表标准化任务
+            </span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <NButton
+                v-if="canHandover"
+                size="tiny"
+                type="primary"
+                secondary
+                @click="
+                  handoverInitialTab = 'handover';
+                  handoverShow = true;
+                "
+              >
+                转交责任人
+              </NButton>
+              <NButton
+                v-if="canOpsControl || canPublish"
+                size="tiny"
+                secondary
+                :loading="batchOperating"
+                @click="handleBatchSchedule(true)"
+              >
+                批量上线调度
+              </NButton>
+              <NButton
+                v-if="canOpsControl || canPublish"
+                size="tiny"
+                secondary
+                :loading="batchOperating"
+                @click="handleBatchSchedule(false)"
+              >
+                批量下线调度
+              </NButton>
+              <NButton
+                v-if="canRemove"
+                size="tiny"
+                type="error"
+                secondary
+                :loading="batchOperating"
+                @click="handleBatchDelete"
+              >
+                批量删除
+              </NButton>
+              <NButton size="tiny" quaternary @click="checkedRowKeys = []">取消</NButton>
+            </div>
+          </div>
+
+          <!-- 6 列自适应任务表（1366 零溢出） -->
+          <div class="min-h-0 flex-1 overflow-hidden">
+            <NDataTable
+              v-model:checked-row-keys="checkedRowKeys"
+              :loading="loading"
+              :columns="columns"
+              :data="taskList"
+              :row-key="row => row.taskId!"
+              :row-props="
+                row => ({
+                  style: 'cursor: pointer;',
+                  onClick: () => openInspector(row)
+                })
+              "
+              :bordered="false"
+              :flex-height="true"
+              :scroll-x="1040"
+              :theme-overrides="tableThemeOverrides"
+              size="small"
+              class="h-full"
+            />
+          </div>
+
+          <!-- 受控底部分页栏 -->
+          <footer
+            class="flex shrink-0 flex-wrap items-center justify-between gap-8px border-t border-[var(--proc-border)] bg-[#FAFBFD] px-16px py-8px rd-br-12px dark:bg-white/[0.02]"
+          >
+            <span class="text-xs proc-ink-3 proc-tabular">共 {{ total }} 个单表标准化任务</span>
+            <NPagination
+              v-model:page="pageNum"
+              v-model:page-size="pageSize"
+              size="small"
+              :item-count="total"
+              show-size-picker
+              :page-sizes="[20, 50, 100]"
+              @update:page="
+                () => {
+                  syncRouteQuery();
+                  loadData(false);
+                }
+              "
+              @update:page-size="() => triggerReload(false)"
+            />
+          </footer>
         </div>
+
+        <!-- Tab 2：待标准化贴源表发现与一键批量建标 -->
+        <StdUnstandardizedTab
+          v-else
+          ref="unstdTabRef"
+          :view-scope="viewScope"
+          :group-id="selectedGroupId"
+          :keyword="keyword"
+          :can-batch-create="canBatchCreate"
+          :can-add="canAdd"
+          @created="
+            () => {
+              activeMainTab = 'tasks';
+              loadData(true);
+            }
+          "
+          @open-wizard-with-table="item => openWizard(null, item.targetTableId)"
+          @open-sync-job="openSyncJob"
+        />
+      </div>
+    </section>
+
+    <!-- 窄屏左侧目录树抽屉 -->
+    <NDrawer v-model:show="mobileTreeShow" placement="left" :width="276">
+      <NDrawerContent title="同步来源目录" closable body-content-style="padding: 0">
+        <StdMirrorTreePanel
+          :tree="mirrorTree"
+          :selected-group-id="selectedGroupId"
+          :total-std-count="totalStdCount"
+          :total-unstandardized-count="totalUnstandardizedCount"
+          :loading="treeLoading"
+          @select="handleTreeSelect"
+          @open-unstandardized="handleOpenUnstandardized"
+        />
       </NDrawerContent>
     </NDrawer>
 
-    <!-- 已发布任务代码字段翻译率专属抽屉 -->
+    <!-- 460px Apple 速览与 1 跳依赖链路抽屉 -->
+    <ProcTaskInspectorDrawer
+      v-model:show="inspectorShow"
+      :task="inspectedTask"
+      :can-manage-dep="canManageDep"
+      :can-run="canRun"
+      :running-task-id="runningTaskId"
+      :chain-running-task-id="chainRunningTaskId"
+      @updated="loadData(true)"
+      @open-editor="t => openWizard(t.taskId)"
+      @open-versions="openVersions"
+      @open-transcode="openTranscodeReport"
+      @open-logs="openLogs"
+      @run-now="handleRunNow"
+      @chain-run="handleChainRun"
+      @open-sync-job="openSyncJob"
+      @open-downstream-task="
+        dn =>
+          dn.taskMode === 'FUSION_MATRIX'
+            ? router.push({ name: 'processing_fusion', query: { taskId: String(dn.taskId) } })
+            : openWizard(dn.taskId)
+      "
+    />
+
+    <!-- Ctrl+K 毫秒快搜弹窗 -->
+    <ProcQuickSearchModal
+      v-model:show="quickSearchShow"
+      task-mode="SINGLE_STD"
+      :view-scope="viewScope"
+      @select="openInspector"
+      @open-editor="t => openWizard(t.taskId)"
+    />
+
+    <!-- 责任人批量交接弹窗 -->
+    <ProcOwnerHandoverModal
+      v-model:show="handoverShow"
+      task-mode="SINGLE_STD"
+      :task-ids="checkedRowKeys"
+      :initial-tab="handoverInitialTab"
+      @done="
+        () => {
+          checkedRowKeys = [];
+          loadData(false);
+        }
+      "
+    />
+
+    <!-- 对标知识库 & 版本快照抽屉 -->
+    <ProcKnowledgeVersionDrawers
+      v-model:kb-show="kbDrawerShow"
+      v-model:version-show="versionDrawerShow"
+      :align-metrics="alignMetrics"
+      :version-task-id="versionTaskId"
+      :version-task-name="versionTaskName"
+      @kb-updated="loadData(false)"
+    />
+
+    <!-- 代码转换率详细抽屉 -->
     <ProcTaskTranscodeReportDrawer
       v-model:show="transcodeDrawerShow"
       :task-id="transcodeTaskId"
       :task-name="transcodeTaskName"
-      @changed="loadData"
+      @changed="loadData(false)"
     />
   </div>
 </template>

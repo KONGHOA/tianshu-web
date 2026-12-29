@@ -35,6 +35,7 @@ export interface IndexedDe {
   identLower: string;
   internalLower: string;
   pinyinLower: string;
+  pinyinInitials: string;
   synonymsLower: string;
   descLower: string;
   metaLower: string;
@@ -173,6 +174,25 @@ export function classifyDqFacet(dq: Api.GovernanceStandard.StdQualifier): { face
   return { facet: 'OTHER', label: cat || '通用限定' };
 }
 
+function extractPinyinInitials(pinyin?: string | null): string {
+  const cleaned = norm(pinyin);
+  if (!cleaned) return '';
+  return cleaned
+    .split(/[\s\-_]+/)
+    .filter(Boolean)
+    .map(part => part[0])
+    .join('');
+}
+
+const COMMON_SHORTHAND_TO_SYNONYM: Record<string, string[]> = {
+  sjhm: ['手机号码', '移动电话'],
+  sjh: ['手机号码', '移动电话'],
+  sfzh: ['身份证号', '公民身份号码'],
+  sfz: ['身份证号', '公民身份号码'],
+  dh: ['电话', '联系电话'],
+  cph: ['车牌号', '号牌号码']
+};
+
 export function buildDeIndex(list: Api.GovernanceStandard.StdDataElement[]): IndexedDe[] {
   return list.map(raw => ({
     raw,
@@ -180,7 +200,8 @@ export function buildDeIndex(list: Api.GovernanceStandard.StdDataElement[]): Ind
     cnLower: norm(raw.cnName),
     identLower: norm(raw.identifier),
     internalLower: norm(raw.internalId),
-    pinyinLower: norm(raw.cnPinyin).replace(/\s+/g, ''),
+    pinyinLower: norm(raw.cnPinyin).replace(/[\s-]+/g, ''),
+    pinyinInitials: extractPinyinInitials(raw.cnPinyin),
     synonymsLower: norm(raw.synonyms),
     descLower: norm(raw.description),
     metaLower: norm(
@@ -222,14 +243,32 @@ export function buildCodeSetIndex(list: Api.GovernanceStandard.StdCodeSet[]): In
 }
 
 function scoreSingleTokenDe(item: IndexedDe, token: string): number {
-  if (item.cnLower === token || item.identLower === token || item.internalLower === token) return 1000;
-  if (item.cnLower.startsWith(token) || item.identLower.startsWith(token) || item.internalLower.startsWith(token))
+  if (
+    item.cnLower === token ||
+    item.identLower === token ||
+    item.internalLower === token ||
+    item.pinyinInitials === token
+  ) {
+    return 1000;
+  }
+  if (
+    item.cnLower.startsWith(token) ||
+    item.identLower.startsWith(token) ||
+    item.internalLower.startsWith(token) ||
+    (item.pinyinInitials && item.pinyinInitials.startsWith(token))
+  ) {
     return 760;
+  }
   if (item.pinyinLower && item.pinyinLower.startsWith(token)) return 680;
   if (item.cnLower.includes(token)) return 560;
   if (item.identLower.includes(token) || item.internalLower.includes(token)) return 520;
+  if (item.pinyinInitials && item.pinyinInitials.includes(token)) return 490;
   if (item.pinyinLower && item.pinyinLower.includes(token)) return 460;
   if (item.synonymsLower && item.synonymsLower.includes(token)) return 420;
+  const aliasTerms = COMMON_SHORTHAND_TO_SYNONYM[token];
+  if (aliasTerms?.some(term => item.cnLower.includes(term) || item.synonymsLower.includes(term))) {
+    return 440;
+  }
   if (item.descLower && item.descLower.includes(token)) return 260;
   if (item.metaLower && item.metaLower.includes(token)) return 180;
   return 0;

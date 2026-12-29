@@ -1922,6 +1922,98 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// ---------- 24. 单表标准化与多表融合分离 + 同步联动依赖编排守卫 ----------
+{
+  const stdTasksSrc = fs.readFileSync(path.join(rootDir, 'src/views/processing/tasks/index.vue'), 'utf8');
+  const fusionTasksSrc = fs.readFileSync(path.join(rootDir, 'src/views/processing/fusion-tasks/index.vue'), 'utf8');
+  const fusionStudioSrc = fs.readFileSync(path.join(rootDir, 'src/views/processing/fusion/index.vue'), 'utf8');
+  const step4Src = fs.readFileSync(
+    path.join(rootDir, 'src/views/processing/wizard/modules/step4-sql-schedule.vue'),
+    'utf8'
+  );
+  const intJobsSrc = fs.readFileSync(path.join(rootDir, 'src/views/integration/jobs/index.vue'), 'utf8');
+  const opsMonSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/governance/overview/modules/ops-monitor-tab.vue'),
+    'utf8'
+  );
+
+  assert.ok(
+    stdTasksSrc.includes("taskMode: 'SINGLE_STD'") &&
+      stdTasksSrc.includes('StdMirrorTreePanel') &&
+      stdTasksSrc.includes('StdUnstandardizedTab') &&
+      stdTasksSrc.includes('ProcTaskInspectorDrawer') &&
+      stdTasksSrc.includes('route.query.taskId'),
+    '单表标准化页必须锁定 SINGLE_STD、具备同步镜像目录树、待标准化贴源表页签、1跳依赖速览抽屉与 taskId 深链支持'
+  );
+  assert.ok(
+    fusionTasksSrc.includes("taskMode: 'FUSION_MATRIX'") &&
+      fusionTasksSrc.includes('fetchGetProcFusionOrgTree') &&
+      fusionTasksSrc.includes('ProcTaskInspectorDrawer'),
+    '多表融合独立列表页必须锁定 FUSION_MATRIX、具备目标数据组织分层树与速览抽屉'
+  );
+  assert.ok(
+    fusionStudioSrc.includes("'/processing/fusion-tasks'") && fusionStudioSrc.includes('useAppStore'),
+    '多表融合矩阵工作台必须回退至 /processing/fusion-tasks 且挂载时自动收窄全局侧栏'
+  );
+  assert.ok(
+    step4Src.includes('UPSTREAM_EVENT') && step4Src.includes('WATERMARK_MICRO_BATCH'),
+    '标准化向导第 4 步必须支持随同步自动触发与实时水位微批触发配置'
+  );
+  assert.ok(
+    intJobsSrc.includes('downstreamStdCount') && intJobsSrc.includes('/processing/tasks'),
+    '同步任务速览抽屉必须透出下游单表标准化衔接状态与直达入口'
+  );
+  assert.equal(
+    opsMonSrc.includes("'/processing/jobs'"),
+    false,
+    'governance/overview/modules/ops-monitor-tab.vue 禁止回归历史死链 /processing/jobs'
+  );
+}
+
+// ---------- 25. 主题库按标准要素反查源表与大规模 DAG 编排守卫 ----------
+{
+  const discoverySrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/processing/fusion/modules/theme-element-discovery-drawer.vue'),
+    'utf8'
+  );
+  const dagCanvasSrc = fs.readFileSync(
+    path.join(rootDir, 'src/views/processing/fusion/modules/fusion-dag-canvas.vue'),
+    'utf8'
+  );
+  const fusionIdxSrc = fs.readFileSync(path.join(rootDir, 'src/views/processing/fusion/index.vue'), 'utf8');
+  const fusionTasksSrc = fs.readFileSync(path.join(rootDir, 'src/views/processing/fusion-tasks/index.vue'), 'utf8');
+  const sseMsgSrc = fs.readFileSync(path.join(rootDir, 'src/utils/sse-message.ts'), 'utf8');
+
+  assert.ok(
+    discoverySrc.includes('fetchDiscoverThemeSources') &&
+      discoverySrc.includes('fetchAutoGenerateThemeFusion') &&
+      discoverySrc.includes('excludeInternalOfficerRoles') &&
+      discoverySrc.includes('expandEquivalenceFamily'),
+    'theme-element-discovery-drawer.vue 必须具备要素反查、等价展开、内部办案角色隔离与一键生成主题 DAG 能力'
+  );
+  assert.ok(
+    dagCanvasSrc.includes('GRID_BUS') &&
+      dagCanvasSrc.includes('GROUP_COLLAPSE') &&
+      dagCanvasSrc.includes('RETRY_FAILED') &&
+      dagCanvasSrc.includes('tianshu:theme-dag-event') &&
+      dagCanvasSrc.includes('maxParallelBranches') &&
+      dagCanvasSrc.includes('maxPerDatasource'),
+    'fusion-dag-canvas.vue 必须具备网格总线/按域折叠排版、动态双级并发池配置、仅重跑失败与 SSE 实时节点推送'
+  );
+  assert.ok(
+    fusionIdxSrc.includes('FusionDagCanvas') &&
+      fusionIdxSrc.includes('ThemeElementDiscoveryDrawer') &&
+      fusionTasksSrc.includes('ThemeElementDiscoveryDrawer'),
+    '多表融合工作台与列表页必须完整挂载要素发现抽屉与大规模 DAG 画布'
+  );
+  assert.ok(sseMsgSrc.includes('proc_theme_dag'), 'sse-message.ts 必须注册 proc_theme_dag 遥测主题');
+  assert.equal(
+    /GA\/DSJ|GA\/T\s*\d+/i.test(discoverySrc + dagCanvasSrc),
+    false,
+    '主题要素发现与 DAG 画布界面文案严禁暴露 GA/DSJ 或 GA/T 标准编号'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 大字段转存对象存储守卫 + 公共管理列与工作台重构守卫 + 接入总览去重瘦身守卫 + 智能标准数据项自动决策守卫 + 数据处理中心精炼工作室视觉与文案守卫 + Step2 行内直搜/空值率/全模块专业术语纯净度守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 大字段转存对象存储守卫 + 公共管理列与工作台重构守卫 + 接入总览去重瘦身守卫 + 智能标准数据项自动决策守卫 + 数据处理中心精炼工作室视觉与文案守卫 + Step2 行内直搜/空值率/全模块专业术语纯净度守卫 + 单表标准化与多表融合分离及同步依赖编排守卫 + 主题要素反查与大规模DAG编排守卫）\n'
 );

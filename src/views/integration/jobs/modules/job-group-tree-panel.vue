@@ -304,7 +304,7 @@ function nodeTypeTip(node: Api.Integration.JobGroupNode): string {
           >
             {{ failedJobs }}
           </span>
-          <span class="text-11.5px text-[#64748B] dark:text-[#98A2B3]">{{ totalJobs }}</span>
+          <span class="font-mono text-11.5px text-[#64748B] dark:text-[#98A2B3]">{{ totalJobs }}</span>
         </span>
       </button>
     </div>

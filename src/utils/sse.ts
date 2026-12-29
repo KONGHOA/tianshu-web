@@ -51,6 +51,8 @@ export const initSSE = (url: string) => {
         telemetryStore.pushMetrics(parsed.payload);
       } else if (parsed.topic === 'int_log') {
         telemetryStore.pushLog(parsed.payload);
+      } else if (parsed.topic === 'proc_theme_dag') {
+        window.dispatchEvent(new CustomEvent('tianshu:theme-dag-event', { detail: parsed.payload }));
       }
       return;
     }

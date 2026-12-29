@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuth } from '@/hooks/business/auth';
+import { useAppStore } from '@/store/modules/app';
 import { useThemeStore } from '@/store/modules/theme';
 import {
   fetchAutoMapFusionBranch,
@@ -26,13 +27,18 @@ import FusionBranchJoinDrawer from './modules/branch-join-drawer.vue';
 import FusionCellMappingModal from './modules/cell-mapping-modal.vue';
 import FusionPreviewDrawer from './modules/fusion-preview-drawer.vue';
 import FusionDdlPublishDrawer from './modules/fusion-ddl-publish-drawer.vue';
+import FusionDagCanvas from './modules/fusion-dag-canvas.vue';
+import FusionScheduleDrawer from './modules/fusion-schedule-drawer.vue';
+import ThemeElementDiscoveryDrawer from './modules/theme-element-discovery-drawer.vue';
 
 defineOptions({ name: 'ProcessingFusionDesignerPage' });
 
 const route = useRoute();
 const router = useRouter();
+const appStore = useAppStore();
 const themeStore = useThemeStore();
 const { hasAuth } = useAuth();
+let prevSiderCollapse: boolean | null = null;
 const canAdd = computed(() => hasAuth('processing:task:add'));
 const canEdit = computed(() => hasAuth('processing:task:edit'));
 const canSave = computed(() => hasAuth(['processing:task:add', 'processing:task:edit']));
@@ -59,6 +65,9 @@ const ddlCfg = ref<Api.Processing.ProcTaskTargetDdl>(createEmptyDdl());
 const compliance = ref<Api.Processing.FusionCompliance | null>(null);
 
 const filterMode = ref<'ALL' | 'UNMAPPED' | 'WARN'>('ALL');
+const studioViewMode = ref<'DAG' | 'MATRIX' | 'LIST'>('MATRIX');
+const discoveryDrawerShow = ref(false);
+const listSearchKeyword = ref('');
 
 // 抽屉与弹窗状态
 const fieldPickerShow = ref(false);
@@ -87,6 +96,8 @@ const loadingSql = ref(false);
 
 const ddlPublishDrawerShow = ref(false);
 const ddlPublishTab = ref<'ddl' | 'publish'>('ddl');
+const scheduleDrawerShow = ref(false);
+const ddlReady = computed(() => ddlCfg.value.executeStatus === 'SUCCESS' || ddlCfg.value.executeStatus === 'ALTERED');
 
 const targetMetaModalShow = ref(false);
 const complianceModalShow = ref(false);
@@ -507,9 +518,37 @@ async function loadFusionTask(taskId: CommonType.IdType) {
         await loadTargetDatabases(task.value.targetDsId);
       }
       await loadAvailableTables();
+      if (route.query.view === 'dag' || task.value.executionMode === 'DAG_PARTITIONED' || branches.value.length >= 6) {
+        studioViewMode.value = 'DAG';
+      } else if (route.query.view === 'matrix') {
+        studioViewMode.value = 'MATRIX';
+      }
+      if (route.query.discover === '1') {
+        discoveryDrawerShow.value = true;
+      }
     }
   } finally {
     loading.value = false;
+  }
+}
+
+const filteredBranchesForList = computed(() => {
+  const kw = listSearchKeyword.value.trim().toLowerCase();
+  if (!kw) return branches.value;
+  return branches.value.filter(
+    b =>
+      (b.branchName || '').toLowerCase().includes(kw) ||
+      (b.mainTableName || '').toLowerCase().includes(kw) ||
+      (b.sourceDomainLabel || '').toLowerCase().includes(kw) ||
+      (b.roleDqLabel || '').toLowerCase().includes(kw)
+  );
+});
+
+async function handleThemeSourcesGenerated(detail: Api.Processing.ProcFusionDetail) {
+  if (detail.task?.taskId) {
+    await loadFusionTask(detail.task.taskId);
+    studioViewMode.value = 'DAG';
+    router.replace({ name: 'processing_fusion', query: { taskId: String(detail.task.taskId), view: 'dag' } });
   }
 }
 
@@ -969,6 +1008,10 @@ watch(
 );
 
 onMounted(async () => {
+  prevSiderCollapse = appStore.siderCollapse;
+  if (!appStore.siderCollapse) {
+    appStore.setSiderCollapse(true);
+  }
   window.addEventListener('keydown', handleKeydown);
   await loadMetaBootstrap();
   if (route.query.taskId) {
@@ -981,6 +1024,9 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  if (prevSiderCollapse !== null && appStore.siderCollapse !== prevSiderCollapse) {
+    appStore.setSiderCollapse(prevSiderCollapse);
+  }
   window.removeEventListener('keydown', handleKeydown);
   if (complianceTimer) clearTimeout(complianceTimer);
 });
@@ -991,9 +1037,13 @@ onBeforeUnmount(() => {
     <div class="proc-studio-frame">
       <!-- 单行 48px 工作室顶栏 -->
       <FusionHeaderBar
+        v-model:view-mode="studioViewMode"
         :task="task"
         :fusion-task-options="fusionTaskOptions"
         :compliance="compliance"
+        :branch-count="branches.length"
+        :ddl-ready="ddlReady"
+        :new-candidate-count="task.newCandidateSourceCount"
         :can-add="canAdd"
         :can-edit="canEdit"
         :can-save="canSave"
@@ -1003,12 +1053,14 @@ onBeforeUnmount(() => {
         :saving="saving"
         :loading-dry-run="loadingDryRun"
         :running-now="runningNow"
-        @back="router.push({ name: 'processing_tasks' })"
+        @back="router.push('/processing/fusion-tasks')"
         @switch-task="handleSwitchFusionTask"
         @new-task="resetNewFusionTask"
         @update-task-name="val => (task.taskName = val)"
+        @open-discover="discoveryDrawerShow = true"
         @open-target-meta="targetMetaModalShow = true"
         @open-compliance="complianceModalShow = true"
+        @open-schedule="scheduleDrawerShow = true"
         @dry-run="handleDryRun()"
         @compile-sql="handleCompileSqlPreview"
         @open-ddl="openDdlOrPublish('ddl')"
@@ -1018,63 +1070,195 @@ onBeforeUnmount(() => {
         @open-ops="openOpsInstances"
       />
 
-      <!-- 单行 40px 融合收敛模式与筛选子工具条 -->
-      <FusionCanvasToolbar
-        v-model:fusion-strategy="fusionStrategy"
-        v-model:dedup-key-cols="dedupKeyCols"
-        v-model:dedup-order-col="dedupOrderCol"
-        v-model:dedup-order-dir="dedupOrderDir"
-        v-model:filter-null-entity-keys="filterNullEntityKeys"
-        v-model:filter-mode="filterMode"
-        :include-public-cols="task.includePublicCols || '1'"
-        :total-col-count="activeBizColumns.length"
-        :unmapped-row-count="unmappedRowCount"
-        :warn-cell-count="warnCellCount"
-        :warn-row-count="warnRowCount"
-        :target-col-select-options="targetColSelectOptions"
-        :survivorship-policy-options="survivorshipPolicyOptions"
-        @update:include-public-cols="val => (task.includePublicCols = val)"
-        @apply-batch-policy="applyBatchSurvivorshipPolicy"
-        @open-field-picker="openFieldPicker"
-        @open-standard-center="openStandardCenterNewTab"
-        @open-add-branch="openAddBranchModal"
+      <!-- 视图 1：大规模主题 DAG 编排工作室（50~300 源表：6列总线 / 按域折叠 / 并发池 / 双击节点编辑 SQL） -->
+      <FusionDagCanvas
+        v-if="studioViewMode === 'DAG'"
+        :task="task"
+        :target-columns="activeBizColumns"
+        :branches="branches"
+        :cells="cells"
+        :ddl-ready="ddlReady"
+        :can-edit="canEdit"
+        :can-run="canRun"
+        @open-discover="discoveryDrawerShow = true"
+        @open-ddl="openDdlOrPublish('ddl')"
+        @open-schedule="scheduleDrawerShow = true"
+        @edit-branch-in-matrix="
+          () => {
+            studioViewMode = 'MATRIX';
+          }
+        "
+        @open-branch-join="br => openBranchDrawer(br, 'join')"
+        @remove-branch="
+          br => {
+            const idx = branches.findIndex(b => b.branchCode === br.branchCode);
+            if (idx >= 0) removeBranch(idx);
+          }
+        "
+        @refresh-task="() => (task.taskId ? loadFusionTask(task.taskId) : undefined)"
       />
 
-      <!-- 全高吸顶可视化融合矩阵 -->
-      <FusionMatrixGrid
-        :loading="loading"
-        :task="task"
-        :visible-biz-columns="visibleBizColumns"
-        :active-biz-count="activeBizColumns.length"
-        :branches="branches"
-        :is-field-survivorship="isFieldSurvivorship"
-        :entity-key-lower-set="entityKeyLowerSet"
-        :type-presets="typePresets"
-        :survivorship-policy-options="survivorshipPolicyOptions"
-        :target-col-select-options="targetColSelectOptions"
-        :six-public-cols="sixPublicCols"
-        :can-edit="canEdit"
-        :can-dry-run="canDryRun"
-        :auto-mapping-branch-code="autoMappingBranchCode"
-        :dry-running-branch-code="dryRunningBranchCode"
-        :get-cell="getCell"
-        :get-branch-coverage="getBranchCoverage"
-        :is-branch-same-warehouse="isBranchSameWarehouse"
-        :has-pre-dedup-join="hasPreDedupJoin"
-        :is-order-aware-policy="isOrderAwarePolicy"
-        @toggle-key-col="toggleKeyCol"
-        @move-target-col="moveTargetColByObj"
-        @remove-target-col="removeTargetColByObj"
-        @open-cell-editor="openCellEditor"
-        @open-field-picker="openFieldPicker"
-        @open-add-branch="openAddBranchModal"
-        @move-branch="moveBranchPriority"
-        @toggle-branch-enabled="toggleBranchEnabled"
-        @remove-branch="removeBranch"
-        @open-branch-drawer="openBranchDrawer"
-        @auto-map-branch="br => handleAutoMapBranch(br, true)"
-        @dry-run-branch="br => handleDryRun(br)"
-      />
+      <!-- 视图 2：二维字段矩阵工作室（精细调整字段级表达式与 11 种黄金记录裁决策略） -->
+      <template v-else-if="studioViewMode === 'MATRIX'">
+        <FusionCanvasToolbar
+          v-model:fusion-strategy="fusionStrategy"
+          v-model:dedup-key-cols="dedupKeyCols"
+          v-model:dedup-order-col="dedupOrderCol"
+          v-model:dedup-order-dir="dedupOrderDir"
+          v-model:filter-null-entity-keys="filterNullEntityKeys"
+          v-model:filter-mode="filterMode"
+          :include-public-cols="task.includePublicCols || '1'"
+          :total-col-count="activeBizColumns.length"
+          :unmapped-row-count="unmappedRowCount"
+          :warn-cell-count="warnCellCount"
+          :warn-row-count="warnRowCount"
+          :target-col-select-options="targetColSelectOptions"
+          :survivorship-policy-options="survivorshipPolicyOptions"
+          @update:include-public-cols="val => (task.includePublicCols = val)"
+          @apply-batch-policy="applyBatchSurvivorshipPolicy"
+          @open-field-picker="openFieldPicker"
+          @open-standard-center="openStandardCenterNewTab"
+          @open-add-branch="openAddBranchModal"
+        />
+
+        <FusionMatrixGrid
+          :loading="loading"
+          :task="task"
+          :visible-biz-columns="visibleBizColumns"
+          :active-biz-count="activeBizColumns.length"
+          :branches="branches"
+          :is-field-survivorship="isFieldSurvivorship"
+          :entity-key-lower-set="entityKeyLowerSet"
+          :type-presets="typePresets"
+          :survivorship-policy-options="survivorshipPolicyOptions"
+          :target-col-select-options="targetColSelectOptions"
+          :six-public-cols="sixPublicCols"
+          :can-edit="canEdit"
+          :can-dry-run="canDryRun"
+          :auto-mapping-branch-code="autoMappingBranchCode"
+          :dry-running-branch-code="dryRunningBranchCode"
+          :get-cell="getCell"
+          :get-branch-coverage="getBranchCoverage"
+          :is-branch-same-warehouse="isBranchSameWarehouse"
+          :has-pre-dedup-join="hasPreDedupJoin"
+          :is-order-aware-policy="isOrderAwarePolicy"
+          @toggle-key-col="toggleKeyCol"
+          @move-target-col="moveTargetColByObj"
+          @remove-target-col="removeTargetColByObj"
+          @open-cell-editor="openCellEditor"
+          @open-field-picker="openFieldPicker"
+          @open-add-branch="openAddBranchModal"
+          @move-branch="moveBranchPriority"
+          @toggle-branch-enabled="toggleBranchEnabled"
+          @remove-branch="removeBranch"
+          @open-branch-drawer="openBranchDrawer"
+          @auto-map-branch="br => handleAutoMapBranch(br, true)"
+          @dry-run-branch="br => handleDryRun(br)"
+        />
+      </template>
+
+      <!-- 视图 3：大规模源表批量管理清单（百表快速检索、启停、权威度与覆盖率巡检） -->
+      <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--proc-bg-surface)]">
+        <div
+          class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--proc-border)] px-4 py-2.5"
+        >
+          <div class="flex items-center gap-2 text-xs">
+            <span class="font-semibold proc-ink-1">主题来源表清单（共 {{ branches.length }} 路）</span>
+            <NInput
+              v-model:value="listSearchKeyword"
+              size="small"
+              clearable
+              placeholder="搜索源表名、来源域或角色..."
+              style="width: 240px"
+            />
+          </div>
+          <div class="flex items-center gap-2">
+            <NButton v-if="canEdit" size="small" secondary @click="discoveryDrawerShow = true">
+              按要素发现新源表
+            </NButton>
+            <NButton v-if="canEdit" size="small" secondary @click="openAddBranchModal">手动添加分支</NButton>
+          </div>
+        </div>
+        <div class="min-h-0 flex-1 overflow-auto p-3">
+          <NEmpty v-if="filteredBranchesForList.length === 0" description="暂无匹配的来源表分支" class="py-16" />
+          <table v-else class="w-full border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-[var(--proc-border)] text-left proc-ink-3">
+                <th class="px-3 py-2 font-medium">编码 / 源表</th>
+                <th class="px-3 py-2 font-medium">来源域</th>
+                <th class="px-3 py-2 font-medium">表内角色槽位</th>
+                <th class="px-3 py-2 font-medium">字段映射率</th>
+                <th class="px-3 py-2 font-medium">权威度</th>
+                <th class="px-3 py-2 font-medium">最近 DAG 状态</th>
+                <th class="px-3 py-2 font-medium">启用</th>
+                <th class="px-3 py-2 text-right font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="br in filteredBranchesForList"
+                :key="br.branchCode"
+                class="border-b border-[var(--proc-border)] hover:bg-[var(--proc-bg-hover)]"
+              >
+                <td class="px-3 py-2.5">
+                  <div class="font-semibold proc-ink-1">{{ br.branchName || br.mainTableName }}</div>
+                  <div class="font-mono text-[11px] proc-ink-3">
+                    {{ br.branchCode }} · {{ br.mainDbName ? `${br.mainDbName}.` : '' }}{{ br.mainTableName }}
+                  </div>
+                </td>
+                <td class="px-3 py-2.5 proc-ink-2">{{ br.sourceDomainLabel || br.mainDsName || '标准来源域' }}</td>
+                <td class="px-3 py-2.5">
+                  <span
+                    class="rounded-full px-2 py-0.5 text-[11px]"
+                    :class="
+                      Array.isArray(br.roleSlotsJson) && br.roleSlotsJson.length > 1
+                        ? 'bg-amber-500/12 font-medium text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-500/10 proc-ink-2'
+                    "
+                  >
+                    {{ br.roleDqLabel || '主实体' }}
+                  </span>
+                </td>
+                <td class="px-3 py-2.5 font-mono proc-tabular">
+                  {{ getBranchCoverage(br).mapped }}/{{ getBranchCoverage(br).total }} ({{
+                    getBranchCoverage(br).pct
+                  }}%)
+                </td>
+                <td class="px-3 py-2.5 font-mono proc-tabular">{{ br.authorityWeight ?? 60 }}</td>
+                <td class="px-3 py-2.5 font-mono text-[11px] proc-tabular">
+                  <span
+                    :class="
+                      br.lastRunStatus === 'FAILED'
+                        ? 'text-rose-600'
+                        : br.lastRunStatus === 'SUCCESS'
+                          ? 'text-emerald-600'
+                          : 'proc-ink-3'
+                    "
+                  >
+                    {{ br.lastRunStatus ? formatRunStatus(br.lastRunStatus) : '未执行' }}
+                  </span>
+                  <span v-if="br.lastRunRows" class="ml-1.5 proc-ink-3">{{ br.lastRunRows.toLocaleString() }}行</span>
+                </td>
+                <td class="px-3 py-2.5">
+                  <NSwitch
+                    :value="br.enabled !== '0'"
+                    size="small"
+                    :disabled="!canEdit"
+                    @update:value="() => toggleBranchEnabled(br)"
+                  />
+                </td>
+                <td class="px-3 py-2.5 text-right">
+                  <div class="inline-flex items-center gap-1.5">
+                    <NButton size="tiny" quaternary @click="openBranchDrawer(br, 'join')">配置</NButton>
+                    <NButton size="tiny" quaternary @click="studioViewMode = 'MATRIX'">矩阵</NButton>
+                    <NButton size="tiny" quaternary @click="studioViewMode = 'DAG'">DAG 定位</NButton>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <!-- 弹窗 1：新增来源分支表 -->
@@ -1290,6 +1474,27 @@ onBeforeUnmount(() => {
       "
       @ddl-executed="handleDdlExecuted"
       @published="handlePublished"
+    />
+
+    <!-- 统一调度触发与分区写入策略抽屉 -->
+    <FusionScheduleDrawer
+      v-model:show="scheduleDrawerShow"
+      :task="task"
+      @saved="
+        updated => {
+          task = { ...task, ...updated };
+        }
+      "
+    />
+
+    <!-- 按标准要素倒排反查源表并一键生成/追加主题 DAG 抽屉 -->
+    <ThemeElementDiscoveryDrawer
+      v-model:show="discoveryDrawerShow"
+      :task-id="task.taskId ?? null"
+      :task="task"
+      :existing-target-columns="activeBizColumns"
+      :target-ds-id="task.targetDsId ?? null"
+      @generated="handleThemeSourcesGenerated"
     />
   </div>
 </template>

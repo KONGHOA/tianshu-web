@@ -64,6 +64,7 @@ declare module "@elegant-router/types" {
     "ops_schedules": "/ops/schedules";
     "processing": "/processing";
     "processing_fusion": "/processing/fusion";
+    "processing_fusion-tasks": "/processing/fusion-tasks";
     "processing_ops": "/processing/ops";
     "processing_reconcile": "/processing/reconcile";
     "processing_tasks": "/processing/tasks";
@@ -224,6 +225,7 @@ declare module "@elegant-router/types" {
     | "ops_alerts"
     | "ops_instances"
     | "ops_schedules"
+    | "processing_fusion-tasks"
     | "processing_fusion"
     | "processing_ops"
     | "processing_reconcile"

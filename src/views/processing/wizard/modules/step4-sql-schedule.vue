@@ -478,32 +478,101 @@ onMounted(() => {
         </NForm>
       </section>
 
-      <!-- 分节 2：可视化定时调度配置 -->
+      <!-- 分节 2：上游依赖与触发调度配置 -->
       <section class="p-5">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 class="proc-section-title">定时调度配置</h2>
+          <h2 class="proc-section-title">上游依赖与触发调度</h2>
           <div class="proc-segmented">
             <button
               type="button"
               class="proc-seg-btn"
-              :class="{ 'is-selected': task.triggerMode === 'CRON' }"
-              @click="task.triggerMode = 'CRON'"
+              :class="{ 'is-selected': task.triggerMode === 'UPSTREAM_EVENT' }"
+              @click="
+                task.triggerMode = 'UPSTREAM_EVENT';
+                task.dependencyMode = 'EVENT_AFTER_SUCCESS';
+              "
             >
-              周期定时执行
+              随同步自动触发
             </button>
             <button
               type="button"
               class="proc-seg-btn"
-              :class="{ 'is-selected': task.triggerMode !== 'CRON' }"
-              @click="task.triggerMode = 'MANUAL'"
+              :class="{ 'is-selected': task.triggerMode === 'WATERMARK_MICRO_BATCH' }"
+              @click="
+                task.triggerMode = 'WATERMARK_MICRO_BATCH';
+                task.dependencyMode = 'WATERMARK_MICRO_BATCH';
+                task.microBatchIntervalMin = task.microBatchIntervalMin || 15;
+              "
+            >
+              实时水位微批
+            </button>
+            <button
+              type="button"
+              class="proc-seg-btn"
+              :class="{ 'is-selected': task.triggerMode === 'CRON' }"
+              @click="
+                task.triggerMode = 'CRON';
+                task.dependencyMode = 'CRON';
+              "
+            >
+              周期定时
+            </button>
+            <button
+              type="button"
+              class="proc-seg-btn"
+              :class="{
+                'is-selected':
+                  task.triggerMode !== 'CRON' &&
+                  task.triggerMode !== 'UPSTREAM_EVENT' &&
+                  task.triggerMode !== 'WATERMARK_MICRO_BATCH'
+              }"
+              @click="
+                task.triggerMode = 'MANUAL';
+                task.dependencyMode = 'MANUAL';
+              "
             >
               仅手动触发
             </button>
           </div>
         </div>
 
-        <div v-if="task.triggerMode !== 'CRON'" class="proc-recessed px-4 py-3 text-xs proc-ink-2">
-          发布后可在「数据处理任务」或「任务运维」页随时按需触发执行与历史补数。
+        <div
+          v-if="task.triggerMode === 'UPSTREAM_EVENT'"
+          class="proc-recessed flex flex-col gap-1.5 px-4 py-3 text-xs proc-ink-2"
+        >
+          <div class="font-medium proc-ink-1">批同步完成即自动衔接标准化（推荐）</div>
+          <div>
+            上游批同步任务成功写入贴源表后，系统将在秒级自动拉起本单表标准化任务；默认开启 0
+            行增量自动跳过与上游对账差异阻断，可在单表标准化速览抽屉中随时调整精细策略。
+          </div>
+        </div>
+
+        <div
+          v-else-if="task.triggerMode === 'WATERMARK_MICRO_BATCH'"
+          class="proc-recessed flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs proc-ink-2"
+        >
+          <div class="flex flex-col gap-1">
+            <div class="font-medium proc-ink-1">适配实时常驻流上游（按高水位微批增量处理）</div>
+            <div>按设定周期轻量探查贴源表高水位，无新增变更时零算力跳过，有新数据时幂等拉起增量标准化。</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="proc-ink-3">微批巡检周期</span>
+            <NSelect
+              v-model:value="task.microBatchIntervalMin"
+              size="small"
+              style="width: 128px"
+              :options="[
+                { label: '每 5 分钟', value: 5 },
+                { label: '每 15 分钟', value: 15 },
+                { label: '每 30 分钟', value: 30 },
+                { label: '每 60 分钟', value: 60 }
+              ]"
+            />
+          </div>
+        </div>
+
+        <div v-else-if="task.triggerMode !== 'CRON'" class="proc-recessed px-4 py-3 text-xs proc-ink-2">
+          发布后可在「单表标准化」或「任务运维」页随时按需触发执行、一键联跑与历史补数。
         </div>
 
         <div v-else class="flex flex-col gap-4">

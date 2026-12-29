@@ -843,6 +843,273 @@
   background-color: var(--proc-bg-recessed);
 }
 
+/* ==================== 统一工作台外壳（同步任务 / 单表标准化 / 多表融合 100% 同源视觉） ==================== */
+.proc-floating-shell,
+.proc-floating-panel {
+  background: var(--proc-bg-surface);
+  border: 1px solid var(--proc-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.proc-studio-scope.is-dark .proc-floating-shell,
+.proc-studio-scope.is-dark .proc-floating-panel {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.proc-seg-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #eef2f6;
+}
+
+.proc-studio-scope.is-dark .proc-seg-track {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.proc-seg-item {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--proc-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.proc-seg-item:hover:not(.is-selected) {
+  color: var(--proc-ink-1);
+}
+
+.proc-seg-item.is-selected {
+  background: var(--proc-bg-surface);
+  color: var(--proc-ink-1);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.09),
+    0 0 0 0.5px rgba(15, 23, 42, 0.05);
+}
+
+.proc-studio-scope.is-dark .proc-seg-item.is-selected {
+  background: #323236;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.proc-metric-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--proc-ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.proc-metric-btn:hover {
+  background: var(--proc-row-hover);
+  color: var(--proc-ink-1);
+}
+
+.proc-metric-btn.is-active {
+  border-color: var(--proc-accent-border);
+  background: var(--proc-accent-soft);
+  color: var(--proc-accent);
+  font-weight: 600;
+}
+
+.proc-metric-btn.is-warn {
+  border-color: var(--proc-warn-border);
+  background: var(--proc-warn-soft);
+  color: var(--proc-warn);
+  font-weight: 600;
+}
+
+.proc-metric-btn.is-danger {
+  color: var(--proc-err);
+}
+
+.proc-metric-btn.is-danger-active {
+  border-color: var(--proc-err-border);
+  background: var(--proc-err-soft);
+  color: var(--proc-err);
+  font-weight: 600;
+}
+
+.proc-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--proc-border-strong);
+  background: var(--proc-bg-surface);
+  color: var(--proc-ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.proc-chip-btn:hover {
+  border-color: var(--proc-accent-border);
+  color: var(--proc-accent);
+}
+
+.proc-chip-btn.is-danger-active {
+  border-color: var(--proc-err-border);
+  background: var(--proc-err-soft);
+  color: var(--proc-err);
+  font-weight: 600;
+}
+
+.proc-icon-square-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--proc-border-strong);
+  background: var(--proc-bg-surface);
+  color: var(--proc-ink-2);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.proc-icon-square-btn:hover:not(:disabled) {
+  background: var(--proc-row-hover);
+  color: var(--proc-ink-1);
+}
+
+.proc-icon-square-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.proc-kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--proc-border-strong);
+  background: var(--proc-bg-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--proc-ink-3);
+}
+
+/* ==================== 统一左侧资产/组织目录树（同步任务 / 单表标准化 / 多表融合 100% 同源） ==================== */
+.proc-tree-panel {
+  background-color: #f8fafc;
+}
+
+.proc-studio-scope.is-dark .proc-tree-panel,
+.proc-tree-panel.is-dark {
+  background-color: #18181b;
+}
+
+.proc-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #334155;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    opacity 0.14s ease;
+}
+
+.proc-tree-row.is-empty-node {
+  opacity: 0.64;
+}
+
+.proc-tree-row.is-empty-node:hover {
+  opacity: 1;
+}
+
+.proc-tree-row:hover {
+  background-color: rgba(15, 23, 42, 0.045);
+  color: #0f172a;
+}
+
+.proc-tree-row.is-selected {
+  background-color: rgba(var(--primary-color), 0.1);
+  color: rgb(var(--primary-color));
+  font-weight: 600;
+}
+
+.proc-studio-scope.is-dark .proc-tree-row,
+.proc-tree-panel.is-dark .proc-tree-row {
+  color: #cbd5e1;
+}
+
+.proc-studio-scope.is-dark .proc-tree-row:hover,
+.proc-tree-panel.is-dark .proc-tree-row:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+}
+
+.proc-studio-scope.is-dark .proc-tree-row.is-selected,
+.proc-tree-panel.is-dark .proc-tree-row.is-selected {
+  background-color: rgba(var(--primary-color), 0.2);
+  color: #93c5fd;
+}
+
+.proc-tree-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.proc-tree-scroll:hover {
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
+}
+
+.proc-tree-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.proc-tree-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background-color: transparent;
+}
+
+.proc-tree-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.28);
+}
+
 /* 键盘焦点与系统减弱动效适配 */
 .proc-focus-ring:focus-visible,
 .proc-rail-item:focus-visible,

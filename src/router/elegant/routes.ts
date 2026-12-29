@@ -421,6 +421,15 @@ export const generatedRoutes: GeneratedRoute[] = [
         }
       },
       {
+        name: 'processing_fusion-tasks',
+        path: '/processing/fusion-tasks',
+        component: 'view.processing_fusion-tasks',
+        meta: {
+          title: 'processing_fusion-tasks',
+          i18nKey: 'route.processing_fusion-tasks'
+        }
+      },
+      {
         name: 'processing_ops',
         path: '/processing/ops',
         component: 'view.processing_ops',

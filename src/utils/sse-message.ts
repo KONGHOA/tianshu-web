@@ -1,6 +1,6 @@
 export type NoticeSeverity = 'CRITICAL' | 'WARN' | 'INFO';
 
-export type TelemetryTopic = 'int_heartbeat' | 'int_metrics' | 'int_log';
+export type TelemetryTopic = 'int_heartbeat' | 'int_metrics' | 'int_log' | 'proc_theme_dag';
 
 export type ParsedSseMessage =
   | {
@@ -23,7 +23,7 @@ export type ParsedSseMessage =
       content: string;
     };
 
-const TELEMETRY_TOPICS = new Set<string>(['int_heartbeat', 'int_metrics', 'int_log']);
+const TELEMETRY_TOPICS = new Set<string>(['int_heartbeat', 'int_metrics', 'int_log', 'proc_theme_dag']);
 
 const ALERT_CATEGORY_LABEL: Record<string, string> = {
   CHANNEL_DOWN: '通道断连',
