@@ -1701,6 +1701,227 @@ function transpileAndRun(source, extraGlobals = {}) {
   );
 }
 
+// 22. 数据处理中心 Apple HIG 视觉、WCAG 对比度、双主题 SQL 与业务文案净化守卫
+{
+  const procRoot = path.join(rootDir, 'src/views/processing');
+  const walkVueFiles = dir => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkVueFiles(full));
+      else if (entry.name.endsWith('.vue')) out.push(full);
+    }
+    return out;
+  };
+  const procVueFiles = walkVueFiles(procRoot);
+  assert.ok(procVueFiles.length >= 22, '数据处理中心应包含拆分后的完整工作台组件集');
+
+  const visualBanRe =
+    /text-slate-400|text-neutral-400|dark:text-neutral-500|dark:bg-neutral-950|bg-slate-900|icon-mdi-|rgb\(15 23 42\)|⚡|🛡️|⚠/;
+  for (const filePath of procVueFiles) {
+    const rel = path.relative(rootDir, filePath).replace(/\\/g, '/');
+    const src = fs.readFileSync(filePath, 'utf8');
+    assert.equal(
+      visualBanRe.test(src),
+      false,
+      `${rel} 禁止回潮低对比度类名、暗色反转 bg-neutral-950、硬编码黑底 bg-slate-900、混系 icon-mdi 或原始 Emoji`
+    );
+    const tplMatch = src.match(/<template>([\s\S]*?)<\/template>/);
+    if (tplMatch) {
+      const tplWithoutComments = tplMatch[1].replace(/<!--[\s\S]*?-->/g, '');
+      assert.equal(
+        /Apache Doris|Doris\s*标准|目标\s*Doris|Doris\s*SQL|Doris\s*存储|Doris\s*类型|Doris\s*数据源|Doris\s*数据库/.test(
+          tplWithoutComments
+        ),
+        false,
+        `${rel} 界面模板禁止直接暴露底层引擎品牌词 Doris，应使用直观业务中文`
+      );
+    }
+  }
+
+  const fusionMain = fs.readFileSync(path.join(procRoot, 'fusion/index.vue'), 'utf8');
+  assert.ok(
+    fusionMain.includes('FusionHeaderBar') &&
+      fusionMain.includes('FusionCanvasToolbar') &&
+      fusionMain.includes('FusionMatrixGrid'),
+    'fusion/index.vue 必须保持模块化拆分（HeaderBar / CanvasToolbar / MatrixGrid）'
+  );
+  assert.ok(
+    fs.existsSync(path.join(procRoot, 'components/proc-sql-viewer.vue')) &&
+      fs.existsSync(path.join(procRoot, 'styles/processing-studio.css')) &&
+      fs.existsSync(path.join(procRoot, 'utils/proc-copy.ts')),
+    '数据处理中心共享精炼底座文件（proc-sql-viewer / processing-studio.css / proc-copy.ts）必须齐全'
+  );
+}
+
+// 23. Step 2 行内直显直搜标准库 + 双层空值率与一键不对标 + 全处理中心专业术语纯净度守卫
+{
+  const procRoot = path.join(rootDir, 'src/views/processing');
+  const step2Src = fs.readFileSync(path.join(procRoot, 'wizard/modules/step2-data-align.vue'), 'utf8');
+  const pickerPath = path.join(procRoot, 'wizard/components/std-inline-picker-popover.vue');
+  const dockPath = path.join(procRoot, 'wizard/components/std-catalog-dock-panel.vue');
+  const searchPath = path.join(procRoot, 'wizard/components/use-standard-catalog-search.ts');
+
+  assert.ok(
+    fs.existsSync(pickerPath) && fs.existsSync(dockPath) && fs.existsSync(searchPath),
+    'Step 2 必须具备单实例共享虚拟检索浮层、右侧标准库速查栏与五维本地检索引擎'
+  );
+  assert.ok(
+    step2Src.includes('StdInlinePickerPopover') &&
+      step2Src.includes('StdCatalogDockPanel') &&
+      step2Src.includes('fetchPreviewTableSample') &&
+      step2Src.includes('batchExcludeByNullThreshold') &&
+      step2Src.includes('batchConfirmAllSoftReview') &&
+      step2Src.includes('sanitizeAlignReason'),
+    'step2-data-align.vue 必须串联行内检索浮层、右侧标准库速查、实时抽样空值率兜底、高空值批量不对标与批量确认待复核'
+  );
+
+  // 校验单实例浮层与速查栏使用虚拟滚动且严禁 v-html / :global(.dark) / 裸标准号
+  const pickerSrc = fs.readFileSync(pickerPath, 'utf8');
+  const dockSrc = fs.readFileSync(dockPath, 'utf8');
+  assert.ok(
+    pickerSrc.includes('NVirtualList') && dockSrc.includes('NVirtualList'),
+    '标准库选择器与速查栏必须采用 NVirtualList 虚拟滚动支撑 1,500+ 数据元零卡顿检索'
+  );
+  assert.equal(
+    /\bv-html\s*=|:global\(\.dark\)|GA\/T\s*\d+|GA\/DSJ|GADSJ/i.test(pickerSrc + dockSrc),
+    false,
+    '标准库选择器与速查栏严禁使用 v-html、:global(.dark) 或暴露裸标准号'
+  );
+
+  // 全数据处理中心模板文案纯净度守卫（禁止生硬英译、算法黑话与研发迁移注记回潮）
+  const walkVueFiles = dir => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkVueFiles(full));
+      else if (entry.name.endsWith('.vue')) out.push(full);
+    }
+    return out;
+  };
+  const jargonBanRe =
+    /智能标准成项|全部自动成项|重新智能成项|弱复核已落定|弱复核|自动落定|精炼阶段|客户源字典|字段级黄金记录|历史示范任务清洗修复|合规门禁就绪|已接入贴源表|数据采集手段|存储保存期限|预期更新频率|公共管理列|伴生列|写时合并加速|一键演进表结构|脏数据熔断|守恒平账|守恒统计|代码翻译率|行业语义词林|生效群体共识|首推采纳|上级锚点表|去防膨胀|沙盒试算|手工覆写生效中/;
+
+  for (const filePath of walkVueFiles(procRoot)) {
+    const rel = path.relative(rootDir, filePath).replace(/\\/g, '/');
+    const src = fs.readFileSync(filePath, 'utf8');
+    // 剥离 HTML 注释与 JS 注释后再检查用户可见文案
+    const tplMatch = src.match(/<template>([\s\S]*?)<\/template>/);
+    const tplClean = tplMatch ? tplMatch[1].replace(/<!--[\s\S]*?-->/g, '') : '';
+    const scriptMatch = src.match(/<script[^>]*>([\s\S]*?)<\/script>/);
+    const scriptClean = scriptMatch
+      ? scriptMatch[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+      : '';
+    const combined = `${tplClean}\n${scriptClean}`;
+    const hit = combined.match(jargonBanRe);
+    assert.equal(
+      hit,
+      null,
+      `${rel} 界面或脚本字符串中检测到禁用的生硬/机翻术语「${hit?.[0] || ''}」，请改用规范公安治理术语`
+    );
+  }
+
+  // 运行时行为单测：验证五维检索引擎、双层抽样空值率计算与遗留文案清洗函数
+  const { transformSync } = await import('esbuild');
+  const loadTsExports = async relPath => {
+    const abs = path.join(rootDir, relPath);
+    const tsCode = fs.readFileSync(abs, 'utf8');
+    const jsCode = transformSync(tsCode, { loader: 'ts', format: 'esm' }).code;
+    const dataUrl = `data:text/javascript;base64,${Buffer.from(jsCode, 'utf8').toString('base64')}`;
+    return import(dataUrl);
+  };
+
+  const searchMod = await loadTsExports('src/views/processing/wizard/components/use-standard-catalog-search.ts');
+  const copyMod = await loadTsExports('src/views/processing/utils/proc-copy.ts');
+
+  const deIdx = searchMod.buildDeIndex([
+    {
+      deId: '1',
+      internalId: 'DE00001',
+      cnName: '公民身份号码',
+      cnPinyin: 'gongminshenfenhaoma',
+      identifier: 'GMSFHM',
+      synonyms: '身份证号,证件号',
+      description: '公安机关赋予公民的唯一法定身份识别码',
+      dataType: 'C',
+      dataFormat: 'c18',
+      refCount: 98
+    },
+    {
+      deId: '2',
+      internalId: 'DE00002',
+      cnName: '住宿日期',
+      cnPinyin: 'zhusuriqi',
+      identifier: 'ZSRQ',
+      synonyms: '入住时间',
+      description: '旅客办理入住登记的日期',
+      dataType: 'D',
+      dataFormat: 'd8',
+      refCount: 15
+    }
+  ]);
+  assert.equal(searchMod.searchDataElements(deIdx, 'gmsfhm')[0].idStr, '1', '应支持拼音首字母标识符精确置顶');
+  assert.equal(searchMod.searchDataElements(deIdx, '身份证号')[0].idStr, '1', '应支持同义词命中');
+  assert.equal(searchMod.searchDataElements(deIdx, '法定身份识别码')[0].idStr, '1', '应支持业务定义全文命中');
+  assert.equal(searchMod.searchDataElements(deIdx, '', 'TIME').length, 1, '分类胶囊 TIME 应精准筛出日期时间类数据元');
+
+  const sampleStats = searchMod.computeSampleColumnStats({
+    tableId: '10',
+    tableName: 'ods_test',
+    limit: 50,
+    returnedRows: 4,
+    maskedColumnCount: 1,
+    durationMs: 25,
+    columns: [{ columnName: 'bz_empty' }, { columnName: 'xm' }],
+    rows: [
+      { bz_empty: null, xm: '张*' },
+      { bz_empty: '   ', xm: '李*' },
+      { bz_empty: '', xm: '张*' },
+      { bz_empty: null, xm: null }
+    ]
+  });
+  assert.equal(sampleStats.bz_empty.effectiveNullRate, 100, 'NULL + 空格 + 空串合并空值率应为 100%');
+  assert.equal(sampleStats.xm.effectiveNullRate, 25, '4 行中 1 行空值应算出 25% 空值率');
+  assert.deepEqual(sampleStats.xm.sampleValues, ['张*', '李*'], '应按频次降序提取脱敏样例');
+
+  const qFromSample = searchMod.resolveEffectiveColumnQuality(null, sampleStats.xm);
+  assert.equal(qFromSample.source, 'SAMPLE', '无持久化探查时应自动回退到即时抽样');
+  const qFromProfile = searchMod.resolveEffectiveColumnQuality(
+    {
+      dataDate: '2026-12-28',
+      scannedRows: 1000,
+      nullRate: 12.5,
+      blankRate: 7.5,
+      topNValues: [{ value: '王*', count: 50, ratio: 5 }]
+    },
+    sampleStats.xm
+  );
+  assert.equal(qFromProfile.source, 'PROFILE', '存在全量探查时必须优先采用全量探查口径');
+  assert.equal(qFromProfile.effectiveNullRate, 20, '全量探查综合空值率应等于互斥的 nullRate + blankRate');
+
+  assert.equal(
+    copyMod.sanitizeAlignReason('历史示范任务清洗修复：lgdr_id 对齐信息主键编号'),
+    '',
+    'sanitizeAlignReason 必须彻底静音历史演示迁移注记与同义反复套话'
+  );
+  assert.equal(
+    copyMod.sanitizeAlignReason('已完成标准映射（lgdr_id 对齐信息主键编号）'),
+    '',
+    'sanitizeAlignReason 必须静音无信息量的“已完成标准映射”套话'
+  );
+  assert.equal(
+    copyMod.sanitizeAlignReason('警务语义词林同义/近义识别命中[SEM_MOBILE]'),
+    '字段名称命中业务同义词库',
+    'sanitizeAlignReason 必须清除内部语义簇编码与词林字样并保留有效业务依据'
+  );
+  assert.ok(
+    step2Src.includes("title: '数据元'") &&
+      step2Src.includes("title: '限定词'") &&
+      step2Src.includes("title: '标准数据项'"),
+    'Step 2 对标主表必须将「数据元」「限定词」「标准数据项」拆分为三列独立展示'
+  );
+}
+
 process.stdout.write(
-  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 大字段转存对象存储守卫 + 公共管理列与工作台重构守卫 + 接入总览去重瘦身守卫 + 智能标准数据项自动决策守卫）\n'
+  '天枢前端核心不变量回归测试全部通过（OPS 视角与跨域权限 + 算子词典 + 同步任务 PUBLISHED 运行白名单 + 服务页文案 + 深色对比度 + RBAC 政法安全脱敏与互斥 + 数据目录 ABAC + 数据服务 ABAC + 数据质量 ABAC 与文案合规 + 接入对账运维收口守卫 + 数据处理与元数据血缘全局清零守卫 + P1 治理全景/首页/分类分级/生命周期/工单收口守卫 + Phase 1/2/3/4 智能数据工作台守卫 + 全站路由单根节点防切页白屏守卫 + 大字段转存对象存储守卫 + 公共管理列与工作台重构守卫 + 接入总览去重瘦身守卫 + 智能标准数据项自动决策守卫 + 数据处理中心精炼工作室视觉与文案守卫 + Step2 行内直搜/空值率/全模块专业术语纯净度守卫）\n'
 );

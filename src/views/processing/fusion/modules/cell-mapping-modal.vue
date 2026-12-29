@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { fetchGetFusionTableColumns } from '@/service/api/processing';
+import { useThemeStore } from '@/store/modules/theme';
+import ProcSqlViewer from '../../components/proc-sql-viewer.vue';
 
 defineOptions({ name: 'FusionCellMappingModal' });
 
@@ -21,7 +23,9 @@ const emit = defineEmits<{
   (e: 'save', cell: Api.Processing.ProcFusionCell): void;
 }>();
 
+const themeStore = useThemeStore();
 const loadingCols = ref(false);
+const colSearch = ref('');
 const mode = ref<'COL' | 'CONSTANT' | 'EXPRESSION' | 'NULL_VAL'>('COL');
 const selectedAlias = ref('t0');
 const selectedColName = ref<string | null>(null);
@@ -44,9 +48,18 @@ const activeGroup = computed(
 
 const sortedColumnsInActiveGroup = computed(() => {
   const cols = activeGroup.value?.columns || [];
+  const kw = colSearch.value.trim().toLowerCase();
+  const filtered = kw
+    ? cols.filter(
+        c =>
+          c.columnName.toLowerCase().includes(kw) ||
+          (c.deCnName || '').toLowerCase().includes(kw) ||
+          (c.comment || '').toLowerCase().includes(kw)
+      )
+    : cols;
   const targetDeId = props.targetCol?.deId ? String(props.targetCol.deId) : '';
   const targetName = (props.targetCol?.targetColName || '').toLowerCase();
-  return [...cols].sort((a, b) => {
+  return [...filtered].sort((a, b) => {
     const aDe =
       targetDeId && String(a.deId || '') === targetDeId ? 2 : a.columnName.toLowerCase() === targetName ? 1 : 0;
     const bDe =
@@ -56,11 +69,11 @@ const sortedColumnsInActiveGroup = computed(() => {
 });
 
 const exprTemplates = [
-  { label: '字符串拼接 CONCAT', snippet: "CONCAT(t0.`col1`, '-', t0.`col2`)" },
-  { label: '空值兜底 COALESCE', snippet: "COALESCE(t0.`col1`, t1.`col2`, '')" },
-  { label: '去空格转大写 UPPER(TRIM)', snippet: 'UPPER(TRIM(t0.`col1`))' },
-  { label: '子串截取 SUBSTR', snippet: 'SUBSTR(t0.`col1`, 1, 6)' },
-  { label: '条件分支 CASE WHEN', snippet: "CASE WHEN t0.`col1` IS NOT NULL THEN '1' ELSE '0' END" }
+  { label: '文本拼接', snippet: "CONCAT(t0.`col1`, '-', t0.`col2`)" },
+  { label: '空值回退', snippet: "COALESCE(t0.`col1`, t1.`col2`, '')" },
+  { label: '去空格转大写', snippet: 'UPPER(TRIM(t0.`col1`))' },
+  { label: '截取子串', snippet: 'SUBSTR(t0.`col1`, 1, 6)' },
+  { label: '条件分支', snippet: "CASE WHEN t0.`col1` IS NOT NULL THEN '1' ELSE '0' END" }
 ];
 
 async function loadBranchTables() {
@@ -105,7 +118,6 @@ function handleSelectAlias(alias: string) {
     selectedColName.value = null;
     return;
   }
-  // 切换关联表别名时，若原列名在新表中不存在，优先自动选中同 DE 或同名列，否则清空防止误提交旧表列名
   if (selectedColName.value && grp.columns.some(c => c.columnName === selectedColName.value)) {
     return;
   }
@@ -155,7 +167,7 @@ function handleConfirm() {
     out.constantValue = constantValue.value;
   } else if (mode.value === 'EXPRESSION') {
     if (!expressionSql.value.trim()) {
-      window.$message?.warning('请输入安全的 Doris SQL 表达式');
+      window.$message?.warning('请输入安全的计算表达式');
       return;
     }
     out.mappingMode = 'EXPRESSION';
@@ -172,6 +184,7 @@ watch(
   () => [props.show, props.cell, props.branch] as const,
   async ([visible, cell, branch]) => {
     if (!visible || !branch) return;
+    colSearch.value = '';
     await loadBranchTables();
     const curMode = (cell?.mappingMode || 'UNMAPPED').toUpperCase();
     if (curMode === 'CONSTANT') {
@@ -201,151 +214,203 @@ watch(
   <NModal
     :show="show"
     preset="card"
-    :style="{ width: '680px' }"
-    :title="`单元格映射 · ${targetCol?.targetColName || ''} (${targetCol?.deCnName || targetCol?.targetColComment || ''}) ← ${branch?.branchName || ''}`"
+    class="max-w-[94vw] w-[680px]"
+    :title="`字段映射 · ${targetCol?.targetColName || ''} (${targetCol?.deCnName || targetCol?.targetColComment || ''}) ← ${branch?.branchName || ''}`"
     @update:show="emit('update:show', $event)"
   >
-    <div
-      v-if="targetCol"
-      class="mb-3 flex flex-wrap items-center gap-2 rounded-md bg-slate-50 px-3 py-1.5 text-xs dark:bg-neutral-900"
-    >
-      <NTag size="tiny" type="success" :bordered="false">✓ {{ targetCol.deInternalId || '标准DE' }}</NTag>
-      <span>
-        目标类型：
-        <strong class="font-mono">{{ targetCol.targetDataType }}</strong>
-      </span>
-      <span class="text-neutral-400">·</span>
-      <span>
-        当前分支：
-        <strong>{{ branch?.branchCode }} ({{ branch?.mainTableName }})</strong>
-      </span>
+    <div class="proc-studio-scope flex flex-col gap-3" :class="{ 'is-dark': themeStore.darkMode }">
+      <div v-if="targetCol" class="proc-recessed flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
+        <span class="proc-pill proc-pill-ok !py-0 !text-[11px]">
+          <icon-carbon-checkmark class="text-12px" />
+          {{ targetCol.deInternalId || '已审标准数据元' }}
+        </span>
+        <span class="proc-ink-2">
+          目标类型：
+          <strong class="font-mono proc-ink-1">{{ targetCol.targetDataType }}</strong>
+        </span>
+        <span class="proc-ink-3">·</span>
+        <span class="proc-ink-2">
+          当前分支：
+          <strong class="proc-ink-1">{{ branch?.branchCode }} ({{ branch?.mainTableName }})</strong>
+        </span>
+      </div>
+
+      <div class="proc-segmented w-full">
+        <button
+          type="button"
+          class="proc-seg-btn flex-1 justify-center"
+          :class="{ 'is-selected': mode === 'COL' }"
+          @click="mode = 'COL'"
+        >
+          主表 / 关联表字段
+        </button>
+        <button
+          type="button"
+          class="proc-seg-btn flex-1 justify-center"
+          :class="{ 'is-selected': mode === 'CONSTANT' }"
+          @click="mode = 'CONSTANT'"
+        >
+          固定常量
+        </button>
+        <button
+          type="button"
+          class="proc-seg-btn flex-1 justify-center"
+          :class="{ 'is-selected': mode === 'EXPRESSION' }"
+          @click="mode = 'EXPRESSION'"
+        >
+          计算表达式
+        </button>
+        <button
+          type="button"
+          class="proc-seg-btn flex-1 justify-center"
+          :class="{ 'is-selected': mode === 'NULL_VAL' }"
+          @click="mode = 'NULL_VAL'"
+        >
+          显式置空
+        </button>
+      </div>
+
+      <NSpin :show="loadingCols">
+        <!-- 模式 1：选字段 -->
+        <div v-if="mode === 'COL'" class="flex flex-col gap-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="g in aliasGroups"
+                :key="g.alias"
+                type="button"
+                class="proc-tool-btn !h-7 !px-2.5 !text-xs"
+                :class="{ 'is-active': selectedAlias === g.alias }"
+                @click="handleSelectAlias(g.alias)"
+              >
+                {{ g.alias }} · {{ g.tableName }} {{ g.isMain ? '(主表)' : '(关联表)' }}
+              </button>
+            </div>
+            <NInput
+              v-model:value="colSearch"
+              size="small"
+              clearable
+              placeholder="筛选来源字段..."
+              :style="{ width: '180px' }"
+            >
+              <template #prefix>
+                <icon-carbon-search class="text-13px proc-ink-3" />
+              </template>
+            </NInput>
+          </div>
+
+          <div class="max-h-[300px] space-y-1 overflow-auto rounded-lg border border-[var(--proc-border)] p-2">
+            <div
+              v-for="col in sortedColumnsInActiveGroup"
+              :key="String(col.columnId)"
+              class="flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-xs transition-colors"
+              :class="
+                selectedColName === col.columnName
+                  ? 'bg-[var(--proc-accent-soft)] font-medium text-[var(--proc-accent)]'
+                  : 'hover:bg-[var(--proc-bg-hover)]'
+              "
+              @click="selectedColName = col.columnName"
+            >
+              <div class="min-w-0 flex items-center gap-2">
+                <span class="font-mono font-semibold">{{ col.columnName }}</span>
+                <span class="truncate proc-ink-2">{{ col.deCnName || col.comment }}</span>
+                <span
+                  v-if="targetCol?.deId && col.deId && String(targetCol.deId) === String(col.deId)"
+                  class="proc-pill proc-pill-ok !px-1.5 !py-0 !text-[10.5px]"
+                >
+                  同数据元精准匹配
+                </span>
+              </div>
+              <span class="shrink-0 font-mono text-[11px] proc-ink-3">{{ col.rawDataType || col.dataType }}</span>
+            </div>
+            <NEmpty v-if="!sortedColumnsInActiveGroup.length" size="small" description="该表无匹配物理列" />
+          </div>
+        </div>
+
+        <!-- 模式 2：固定常量 -->
+        <div v-else-if="mode === 'CONSTANT'" class="flex flex-col gap-2.5">
+          <div class="text-xs proc-ink-2">
+            适用于多源融合的来源标记、业务类型编码等固定值（编译时自动安全转义并适配目标列类型）
+          </div>
+          <NInput v-model:value="constantValue" placeholder="如：旅馆住宿 / 01 / 430100" />
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-if="branch?.branchName"
+              type="button"
+              class="proc-tool-btn !h-7 !text-xs"
+              @click="constantValue = branch.branchName"
+            >
+              填入分支名：{{ branch.branchName }}
+            </button>
+            <button
+              v-if="branch?.mainTableName"
+              type="button"
+              class="proc-tool-btn !h-7 !text-xs"
+              @click="constantValue = branch.mainTableName"
+            >
+              填入主表名：{{ branch.mainTableName }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 模式 3：安全计算表达式（复用双主题 CodeMirror 6） -->
+        <div v-else-if="mode === 'EXPRESSION'" class="flex flex-col gap-2.5">
+          <ProcSqlViewer
+            v-model="expressionSql"
+            title="字段计算表达式"
+            :readonly="false"
+            :show-copy="false"
+            min-height="110px"
+            max-height="180px"
+            placeholder="示例：CONCAT(t0.`lgdm`, '-', t0.`fjh`) 或 COALESCE(t1.`xm`, t0.`lkxm`)"
+          />
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs proc-ink-3">常用模板：</span>
+            <button
+              v-for="tpl in exprTemplates"
+              :key="tpl.label"
+              type="button"
+              class="proc-tool-btn !h-6.5 !px-2 !text-[11.5px]"
+              @click="expressionSql = tpl.snippet"
+            >
+              {{ tpl.label }}
+            </button>
+          </div>
+          <div class="proc-recessed max-h-32 overflow-auto p-2.5">
+            <div class="mb-1.5 text-[11.5px] proc-ink-3">点击下方字段快速插入表达式：</div>
+            <div class="flex flex-wrap gap-1">
+              <template v-for="g in aliasGroups" :key="g.alias">
+                <button
+                  v-for="c in g.columns.slice(0, 20)"
+                  :key="`${g.alias}-${c.columnName}`"
+                  type="button"
+                  class="proc-pill cursor-pointer border-0 !px-1.5 !py-0.5 !text-[11px] font-mono transition-opacity hover:opacity-80"
+                  :class="g.isMain ? 'proc-pill-ok' : 'proc-pill-accent'"
+                  @click="insertColIntoExpr(g.alias, c.columnName)"
+                >
+                  {{ g.alias }}.{{ c.columnName }}
+                </button>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- 模式 4：显式置空 -->
+        <div v-else class="proc-recessed p-3.5 text-xs proc-ink-2 leading-relaxed">
+          该分支不提供「
+          <strong class="proc-ink-1">{{ targetCol?.targetColName }}</strong>
+          」字段，编译时将显式按目标类型
+          <code class="font-mono proc-ink-1">{{ targetCol?.targetDataType || 'VARCHAR(255)' }}</code>
+          补空，保障多路汇聚列结构严格对齐。
+        </div>
+      </NSpin>
     </div>
 
-    <NRadioGroup v-model:value="mode" size="small" class="mb-3 !flex w-full">
-      <NRadioButton value="COL" class="flex-1 text-center">主表 / 关联表字段</NRadioButton>
-      <NRadioButton value="CONSTANT" class="flex-1 text-center">固定常量</NRadioButton>
-      <NRadioButton value="EXPRESSION" class="flex-1 text-center">SQL 表达式</NRadioButton>
-      <NRadioButton value="NULL_VAL" class="flex-1 text-center">显式置空 (NULL)</NRadioButton>
-    </NRadioGroup>
-
-    <NSpin :show="loadingCols">
-      <!-- 模式 1：选字段 -->
-      <div v-if="mode === 'COL'" class="space-y-2.5">
-        <div class="flex flex-wrap gap-1.5">
-          <NButton
-            v-for="g in aliasGroups"
-            :key="g.alias"
-            size="tiny"
-            :type="selectedAlias === g.alias ? 'primary' : 'default'"
-            :secondary="selectedAlias !== g.alias"
-            @click="handleSelectAlias(g.alias)"
-          >
-            {{ g.alias }} · {{ g.tableName }} {{ g.isMain ? '(主表)' : '(JOIN)' }}
-          </NButton>
-        </div>
-
-        <div
-          class="max-h-[300px] space-y-1 overflow-auto rounded-lg border border-slate-200 p-2 dark:border-neutral-800"
-        >
-          <div
-            v-for="col in sortedColumnsInActiveGroup"
-            :key="String(col.columnId)"
-            class="flex cursor-pointer items-center justify-between rounded px-2.5 py-1.5 text-xs transition"
-            :class="
-              selectedColName === col.columnName
-                ? 'bg-primary/12 text-primary font-medium'
-                : 'hover:bg-slate-100 dark:hover:bg-neutral-800'
-            "
-            @click="selectedColName = col.columnName"
-          >
-            <div class="flex items-center gap-2">
-              <span class="font-mono font-semibold">{{ col.columnName }}</span>
-              <span class="text-neutral-500">{{ col.deCnName || col.comment }}</span>
-              <NTag
-                v-if="targetCol?.deId && col.deId && String(targetCol.deId) === String(col.deId)"
-                size="tiny"
-                type="success"
-                :bordered="false"
-              >
-                同 DE 精准匹配
-              </NTag>
-            </div>
-            <span class="font-mono text-[11px] text-neutral-400">{{ col.rawDataType || col.dataType }}</span>
-          </div>
-          <NEmpty v-if="!sortedColumnsInActiveGroup.length" size="small" description="该表无可用物理列" />
-        </div>
-      </div>
-
-      <!-- 模式 2：固定常量 -->
-      <div v-else-if="mode === 'CONSTANT'" class="space-y-2">
-        <div class="text-xs text-neutral-500">
-          适用于多源融合的来源标记、业务类型编码等固定值（编译时自动安全转义与类型 CAST）
-        </div>
-        <NInput v-model:value="constantValue" placeholder="如：旅馆住宿 / 01 / 430100" />
-        <div class="flex flex-wrap gap-1.5 pt-1">
-          <NButton v-if="branch?.branchName" size="tiny" secondary @click="constantValue = branch.branchName">
-            填入分支名：{{ branch.branchName }}
-          </NButton>
-          <NButton v-if="branch?.mainTableName" size="tiny" secondary @click="constantValue = branch.mainTableName">
-            填入主表名：{{ branch.mainTableName }}
-          </NButton>
-        </div>
-      </div>
-
-      <!-- 模式 3：安全 SQL 表达式 -->
-      <div v-else-if="mode === 'EXPRESSION'" class="space-y-2.5">
-        <NInput
-          v-model:value="expressionSql"
-          type="textarea"
-          :rows="3"
-          class="font-mono text-xs"
-          placeholder="示例：CONCAT(t0.`lgdm`, '-', t0.`fjh`) 或 COALESCE(t1.`xm`, t0.`lkxm`)"
-        />
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[11px] text-neutral-400">常用模板：</span>
-          <NButton
-            v-for="tpl in exprTemplates"
-            :key="tpl.label"
-            size="tiny"
-            secondary
-            @click="expressionSql = tpl.snippet"
-          >
-            {{ tpl.label }}
-          </NButton>
-        </div>
-        <div class="max-h-32 overflow-auto rounded border border-slate-200 p-2 dark:border-neutral-800">
-          <div class="mb-1 text-[11px] text-neutral-400">点击下方字段快速插入表达式：</div>
-          <div class="flex flex-wrap gap-1">
-            <template v-for="g in aliasGroups" :key="g.alias">
-              <NTag
-                v-for="c in g.columns.slice(0, 20)"
-                :key="`${g.alias}-${c.columnName}`"
-                size="tiny"
-                class="cursor-pointer hover:opacity-80"
-                :type="g.isMain ? 'success' : 'info'"
-                :bordered="false"
-                @click="insertColIntoExpr(g.alias, c.columnName)"
-              >
-                {{ g.alias }}.{{ c.columnName }}
-              </NTag>
-            </template>
-          </div>
-        </div>
-      </div>
-
-      <!-- 模式 4：显式置空 -->
-      <NAlert v-else type="info" :bordered="false" class="text-xs">
-        该分支不提供「{{ targetCol?.targetColName }}」字段，编译时将显式生成
-        <code class="font-mono">CAST(NULL AS {{ targetCol?.targetDataType || 'VARCHAR(255)' }})</code>
-        以保障 UNION ALL 列结构严格对齐。
-      </NAlert>
-    </NSpin>
-
     <template #footer>
-      <NSpace justify="end">
-        <NButton size="small" @click="emit('update:show', false)">取消</NButton>
-        <NButton size="small" type="primary" @click="handleConfirm">确认映射</NButton>
-      </NSpace>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="proc-tool-btn" @click="emit('update:show', false)">取消</button>
+        <button type="button" class="proc-primary-btn" @click="handleConfirm">确认映射</button>
+      </div>
     </template>
   </NModal>
 </template>

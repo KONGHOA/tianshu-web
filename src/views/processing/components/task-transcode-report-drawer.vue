@@ -10,6 +10,7 @@ import {
 import { useAuth } from '@/hooks/business/auth';
 import CodeMappingWorkbenchDrawer from '@/views/governance/standard/components/code-mapping-workbench-drawer.vue';
 import '@/views/standard/components/standard-workspace.css';
+import { formatRunStatus } from '../utils/proc-copy';
 
 defineOptions({ name: 'ProcTaskTranscodeReportDrawer' });
 
@@ -96,10 +97,10 @@ function formatRate(rate?: number | null) {
 }
 
 function rateToneClass(rate?: number | null) {
-  if (rate === null || rate === undefined) return 'text-slate-500 dark:text-slate-400';
-  if (rate < 85) return 'text-rose-600 dark:text-rose-400';
-  if (rate < 98) return 'text-amber-600 dark:text-amber-400';
-  return 'text-emerald-600 dark:text-emerald-400';
+  if (rate === null || rate === undefined) return 'text-slate-600 dark:text-slate-300';
+  if (rate < 85) return 'text-rose-700 dark:text-rose-400';
+  if (rate < 98) return 'text-amber-700 dark:text-amber-400';
+  return 'text-emerald-700 dark:text-emerald-400';
 }
 
 function barToneClass(rate?: number | null) {
@@ -159,7 +160,9 @@ async function handleRerunTask() {
   try {
     const { data, error } = await fetchRunProcTaskNow(props.taskId);
     if (!error && data) {
-      window.$message?.success(`批次 ${data.batchNo} 执行完成（状态：${data.status}），已刷新代码字段翻译率`);
+      window.$message?.success(
+        `批次 ${data.batchNo} 执行完成（状态：${formatRunStatus(data.status)}），已刷新代码字段翻译率`
+      );
       await loadReport();
       emit('changed');
     }
@@ -293,7 +296,7 @@ watch(
               >
                 <div class="px-16px py-14px">
                   <div class="dict-muted flex items-center justify-between text-12px">
-                    <span>任务综合代码翻译率</span>
+                    <span>任务综合代码转换率</span>
                     <span class="font-mono">红线 {{ report.targetRate }}%</span>
                   </div>
                   <div class="mt-6px flex items-baseline gap-6px tabular-nums">

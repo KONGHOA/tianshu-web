@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { fetchRunStdRuleSandbox, fetchStdUdfRules } from '@/service/api/governance';
+import { useThemeStore } from '@/store/modules/theme';
+import ProcSqlViewer from '../../components/proc-sql-viewer.vue';
 
 defineOptions({ name: 'ProcCleanRuleChainDrawer' });
 
@@ -15,6 +17,7 @@ const emit = defineEmits<{
   (e: 'save', rules: Api.Processing.CleanRuleStep[]): void;
 }>();
 
+const themeStore = useThemeStore();
 const loadingRules = ref(false);
 const allUdfRules = ref<Api.GovernanceStandard.StdUdfRule[]>([]);
 const ruleSteps = ref<Api.Processing.CleanRuleStep[]>([]);
@@ -33,15 +36,15 @@ const ruleOptions = computed(() =>
 );
 
 const stageOptions = [
-  { label: '转码前清洗 (PRE_TRANSCODE)', value: 'PRE_TRANSCODE' },
-  { label: '转码后校验 (POST_VALIDATE)', value: 'POST_VALIDATE' },
-  { label: '输出脱敏 (EXPORT_MASK)', value: 'EXPORT_MASK' }
+  { label: '转码前清洗', value: 'PRE_TRANSCODE' },
+  { label: '转码后校验', value: 'POST_VALIDATE' },
+  { label: '输出脱敏处理', value: 'EXPORT_MASK' }
 ];
 
 const errorPolicyOptions = [
-  { label: '隔离问题库 (QUARANTINE)', value: 'QUARANTINE' },
-  { label: '保留原值 (KEEP_RAW)', value: 'KEEP_RAW' },
-  { label: '置空通过 (NULLIFY)', value: 'NULLIFY' }
+  { label: '转入问题库', value: 'QUARANTINE' },
+  { label: '保留原值继续流转', value: 'KEEP_RAW' },
+  { label: '置空并通过', value: 'NULLIFY' }
 ];
 
 async function loadRuleLibrary() {
@@ -131,151 +134,127 @@ onMounted(() => {
 </script>
 
 <template>
-  <NDrawer v-model:show="show" :width="660" placement="right">
+  <NDrawer v-model:show="show" width="min(660px, 94vw)" placement="right">
     <NDrawerContent :title="`字段清洗规则链 · ${column?.sourceColName || ''}`" closable :native-scrollbar="false">
-      <!-- 追加规则栏 -->
-      <div class="mb-4 flex items-center gap-2">
-        <NSelect
-          v-model:value="selectedAddRuleCode"
-          size="small"
-          filterable
-          clearable
-          :loading="loadingRules"
-          :options="ruleOptions"
-          placeholder="从标准清洗规则库选择规则追加至流水线"
-          class="min-w-0 flex-1"
-        />
-        <NButton size="small" type="primary" :disabled="!selectedAddRuleCode" @click="handleAddRule">
-          <template #icon>
-            <icon-carbon-add />
-          </template>
-          追加
-        </NButton>
-      </div>
-
-      <!-- 规则流水线 -->
-      <div
-        v-if="!ruleSteps.length"
-        class="my-4 rounded-xl border border-slate-200/80 border-dashed py-8 dark:border-neutral-800"
-      >
-        <NEmpty description="暂未绑定清洗规则，可从上方规则库追加或采纳探查建议" />
-      </div>
-
-      <div v-else class="flex flex-col gap-2.5">
-        <div
-          v-for="(step, idx) in ruleSteps"
-          :key="`${step.ruleCode}-${idx}`"
-          class="rounded-xl border border-slate-200/90 bg-slate-50/45 p-3 dark:border-neutral-800 dark:bg-neutral-900/45"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <div class="min-w-0 flex items-center gap-2">
-              <span
-                class="h-5 w-5 inline-flex shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] text-white font-mono font-semibold dark:bg-neutral-100 dark:text-neutral-900"
-              >
-                {{ idx + 1 }}
-              </span>
-              <span class="truncate text-xs text-slate-900 font-semibold dark:text-neutral-100">
-                {{ step.ruleName }}
-              </span>
-              <span class="truncate text-[11px] text-slate-400 font-mono">{{ step.ruleCode }}</span>
-            </div>
-
-            <div class="flex shrink-0 items-center gap-0.5">
-              <NButton size="tiny" quaternary circle aria-label="上移" :disabled="idx === 0" @click="moveStep(idx, -1)">
-                <template #icon>
-                  <icon-mdi-arrow-up-thin class="text-15px" />
-                </template>
-              </NButton>
-              <NButton
-                size="tiny"
-                quaternary
-                circle
-                aria-label="下移"
-                :disabled="idx === ruleSteps.length - 1"
-                @click="moveStep(idx, 1)"
-              >
-                <template #icon>
-                  <icon-mdi-arrow-down-thin class="text-15px" />
-                </template>
-              </NButton>
-              <NButton size="tiny" quaternary circle aria-label="移除规则" @click="removeStep(idx)">
-                <template #icon>
-                  <icon-carbon-trash-can class="text-14px text-slate-400 hover:text-rose-500" />
-                </template>
-              </NButton>
-            </div>
-          </div>
-
-          <div class="mt-2.5 grid grid-cols-2 gap-2">
-            <NSelect v-model:value="step.triggerStage" size="tiny" :options="stageOptions" />
-            <NSelect v-model:value="step.onErrorPolicy" size="tiny" :options="errorPolicyOptions" />
-          </div>
-        </div>
-      </div>
-
-      <!-- 实时沙盒试算 -->
-      <div class="mt-5 border-t border-slate-100 pt-4 dark:border-neutral-800/80">
-        <div class="mb-2.5 flex items-center justify-between">
-          <span class="text-xs text-slate-700 font-semibold dark:text-neutral-200">规则链实时沙盒试算</span>
-          <span class="text-[11px] text-slate-400">即时预览清洗输出与编译 SQL</span>
-        </div>
-
-        <div class="flex gap-2">
-          <NInput
-            v-model:value="sandboxInput"
+      <div class="proc-studio-scope flex flex-col gap-4" :class="{ 'is-dark': themeStore.darkMode }">
+        <!-- 追加规则栏 -->
+        <div class="flex items-center gap-2">
+          <NSelect
+            v-model:value="selectedAddRuleCode"
             size="small"
-            placeholder="输入样本值，如：'  43010219900101123x  ' 或 '2026/05/01'"
-            class="flex-1"
-            @keyup.enter="runSandboxTest"
+            filterable
+            clearable
+            :loading="loadingRules"
+            :options="ruleOptions"
+            placeholder="从标准清洗规则库选择规则追加至流水线"
+            class="min-w-0 flex-1"
           />
-          <NButton size="small" secondary :loading="sandboxLoading" @click="runSandboxTest">
-            <template #icon>
-              <icon-carbon-play />
-            </template>
-            试算
-          </NButton>
+          <button type="button" class="proc-primary-btn" :disabled="!selectedAddRuleCode" @click="handleAddRule">
+            <icon-carbon-add class="text-14px" />
+            <span>追加</span>
+          </button>
         </div>
 
-        <div
-          v-if="sandboxResult"
-          class="mt-3 flex flex-col gap-2.5 rounded-lg border border-slate-200/80 bg-slate-50/70 p-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50"
-        >
-          <div class="flex items-center gap-2">
-            <span class="text-slate-500">试算结果</span>
-            <span
-              class="rounded bg-emerald-50 px-2 py-0.5 text-emerald-700 font-semibold font-mono dark:bg-emerald-950/60 dark:text-emerald-300"
-            >
-              {{ sandboxResult.sandboxResult?.cleanedValue ?? sandboxResult.normalizedValue ?? '(空)' }}
-            </span>
+        <!-- 规则流水线 -->
+        <div v-if="!ruleSteps.length" class="proc-recessed border-dashed py-8">
+          <NEmpty description="暂未绑定清洗规则，可从上方规则库追加或采纳探查建议" />
+        </div>
+
+        <div v-else class="flex flex-col gap-2.5">
+          <div v-for="(step, idx) in ruleSteps" :key="`${step.ruleCode}-${idx}`" class="proc-recessed p-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-2">
+                <span
+                  class="h-5 w-5 inline-flex shrink-0 items-center justify-center rounded-full bg-[var(--proc-accent-soft)] font-mono text-[11px] font-semibold text-[var(--proc-accent)] proc-tabular"
+                >
+                  {{ idx + 1 }}
+                </span>
+                <span class="truncate text-xs font-semibold proc-ink-1">{{ step.ruleName }}</span>
+                <span class="truncate font-mono text-[11px] proc-ink-3">{{ step.ruleCode }}</span>
+              </div>
+
+              <div class="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  class="proc-row-icon-btn"
+                  aria-label="上移规则"
+                  :disabled="idx === 0"
+                  @click="moveStep(idx, -1)"
+                >
+                  <icon-carbon-arrow-up class="text-14px" />
+                </button>
+                <button
+                  type="button"
+                  class="proc-row-icon-btn"
+                  aria-label="下移规则"
+                  :disabled="idx === ruleSteps.length - 1"
+                  @click="moveStep(idx, 1)"
+                >
+                  <icon-carbon-arrow-down class="text-14px" />
+                </button>
+                <button
+                  type="button"
+                  class="proc-row-icon-btn is-danger"
+                  aria-label="移除规则"
+                  @click="removeStep(idx)"
+                >
+                  <icon-carbon-trash-can class="text-14px" />
+                </button>
+              </div>
+            </div>
+
+            <div class="mt-2.5 grid grid-cols-2 gap-2">
+              <NSelect v-model:value="step.triggerStage" size="tiny" :options="stageOptions" />
+              <NSelect v-model:value="step.onErrorPolicy" size="tiny" :options="errorPolicyOptions" />
+            </div>
           </div>
-          <div v-if="sandboxResult.compiledChain?.compiledSelectSql">
-            <div class="mb-1 text-[11px] text-slate-400">编译表达式</div>
-            <pre class="proc-sandbox-sql">{{ sandboxResult.compiledChain.compiledSelectSql }}</pre>
+        </div>
+
+        <!-- 实时样本试算 -->
+        <div class="border-t border-[var(--proc-border)] pt-4">
+          <div class="mb-2.5 flex items-center justify-between">
+            <span class="text-xs font-semibold proc-ink-1">规则链即时试算验证</span>
+            <span class="text-xs proc-ink-3">实时预览清洗结果与转换表达式</span>
+          </div>
+
+          <div class="flex gap-2">
+            <NInput
+              v-model:value="sandboxInput"
+              size="small"
+              placeholder="输入样本值，如：'  43010219900101123x  ' 或 '2026/05/01'"
+              class="flex-1"
+              @keyup.enter="runSandboxTest"
+            />
+            <button type="button" class="proc-tool-btn" :disabled="sandboxLoading" @click="runSandboxTest">
+              <icon-carbon-play class="text-14px" />
+              <span>{{ sandboxLoading ? '试算中...' : '试算' }}</span>
+            </button>
+          </div>
+
+          <div v-if="sandboxResult" class="mt-3 flex flex-col gap-2.5">
+            <div class="proc-recessed flex items-center gap-2 px-3 py-2 text-xs">
+              <span class="proc-ink-2">试算结果</span>
+              <span class="proc-pill proc-pill-ok font-mono font-semibold">
+                {{ sandboxResult.sandboxResult?.cleanedValue ?? sandboxResult.normalizedValue ?? '(空)' }}
+              </span>
+            </div>
+            <ProcSqlViewer
+              v-if="sandboxResult.compiledChain?.compiledSelectSql"
+              :model-value="sandboxResult.compiledChain.compiledSelectSql"
+              title="清洗转换表达式"
+              min-height="90px"
+              max-height="180px"
+            />
           </div>
         </div>
       </div>
 
       <template #footer>
         <div class="flex justify-end gap-2">
-          <NButton size="small" quaternary @click="show = false">取消</NButton>
-          <NButton size="small" type="primary" @click="handleConfirm">应用规则链</NButton>
+          <button type="button" class="proc-tool-btn" @click="show = false">取消</button>
+          <button type="button" class="proc-primary-btn" @click="handleConfirm">应用规则链</button>
         </div>
       </template>
     </NDrawerContent>
   </NDrawer>
 </template>
-
-<style scoped>
-.proc-sandbox-sql {
-  margin: 0;
-  overflow: auto;
-  white-space: pre-wrap;
-  border-radius: 6px;
-  background-color: rgb(15 23 42);
-  padding: 10px 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  line-height: 1.55;
-  color: rgb(110 231 183);
-}
-</style>
